@@ -39,8 +39,11 @@ import { gitSync } from '../util/git.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
-// a request answered by the tools replaces the calls the agent would otherwise make, so it may say more
-const MAX_PROMPT_CONTEXT = 6000;
+// a request answered by the tools replaces calls the agent would otherwise make, so it may say more,
+// though not much more: in local use, 95% of the answers for names written as code took under
+// 3,000 characters, and agents still searched for the same names after one in six of them. A
+// longer answer lists fewer lines, as the tool does with a smaller `limit`
+const MAX_PROMPT_CONTEXT = 3000;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write', 'apply_patch', 'replace', 'write_file']);
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);

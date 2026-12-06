@@ -94,7 +94,7 @@ export async function promptTargets(intel, text) {
  * The context for a request: each tool's answer as the tool gives it, within `budget` characters,
  * or null when the request names no definition.
  */
-export async function promptContext(intel, prompt, { budget = 6000 } = {}) {
+export async function promptContext(intel, prompt, { budget = 3000 } = {}) {
     const text = userText(prompt);
     const targets = await promptTargets(intel, text);
     if (!targets.length) return null;
