@@ -202,7 +202,7 @@ export function grepPattern(command) {
 const hasIndex = (root) => fs.existsSync(path.join(root, DATA_DIR_NAME, 'index.db'));
 
 /** The index for one hook call when no resident process answers: opened, synced, closed after. */
-function localIndex(root) {
+export function localIndex(root) {
     return async () => {
         if (!hasIndex(root)) return null; // never build a whole index inside a tool hook
         const { CodeIntel } = await import('../query/intel.mjs');
@@ -372,15 +372,21 @@ function shellEdits(root, state) {
  */
 export const programDriven = (env = process.env) => /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '') && env.GRAPH_INDEXER_PROMPT_HOOK !== 'all';
 
+/** Whether the request may name code (promptNames), before anything opens the index. */
+async function namesCode(input) {
+    const { userText, promptNames } = await import('./prompt.mjs');
+    return promptNames(userText(input.prompt ?? input.user_prompt)).length > 0;
+}
+
 /**
  * Before the first turn: the tools' answers for the code the request names. Never waits for the
  * index: while its first build runs this says nothing, and otherwise it brings the index up to
  * date first, as the MCP server does before every tool call.
  */
 async function beforePrompt(input, acquire) {
-    const { userText, promptNames, promptContext } = await import('./prompt.mjs');
+    if (!(await namesCode(input))) return null; // nothing that may name code: do not open the index
+    const { userText, promptContext } = await import('./prompt.mjs');
     const text = userText(input.prompt ?? input.user_prompt);
-    if (!promptNames(text).length) return null; // nothing that may name code: do not open the index
     const ix = await acquire();
     if (!ix) return null;
     const { intel } = ix;
@@ -472,22 +478,50 @@ function spawnResident(root, event) {
     } catch { /* optional */ }
 }
 
+/**
+ * handleHook on an index opened by a child process (src/cli/hook-local.mjs): opening and syncing an
+ * index can take seconds on a large or stale one, or wait on another process's lock, and a process
+ * can be stopped at the deadline wherever it is, a thread blocked in SQLite cannot. Resolves to
+ * what the hook prints, or null; `started(child)` gets the process, to stop it.
+ */
+function handleInChild(event, input, root, started) {
+    return new Promise((resolve) => {
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./hook-local.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+        started(child);
+        let out = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (d) => { out += d; });
+        child.on('error', () => resolve(null));
+        child.on('close', (code) => resolve(code === 0 && out ? out : null));
+        child.stdin.on('error', () => { /* it went away; 'close' resolves */ });
+        child.stdin.end(JSON.stringify({ event, input, root }));
+    });
+}
+
 export async function runHook(event, { repo = null, version = null } = {}) {
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
-    const timer = setTimeout(() => process.exit(0), deadlineMs); // fail open: never hold the agent up
+    let root = null, local = null;
+    // fail open: never hold the agent up. The index is opened in a child process, so this fires on
+    // time and stops it; a resident is started for the calls that follow
+    const timer = setTimeout(() => {
+        local?.kill('SIGKILL');
+        if (root) spawnResident(root, event);
+        process.exit(0);
+    }, deadlineMs);
     try {
         const input = await readStdin();
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
-        const root = findRepoRoot(repo || input.cwd || process.cwd());
+        root = findRepoRoot(repo || input.cwd || process.cwd());
         const { askResident, residentRequired } = await import('./resident.mjs');
-        // a prompt in a session a program drives is a brief it wrote: nothing to add
-        const skip = event === 'prompt' && programDriven();
+        // a prompt in a session a program drives is a brief it wrote, and one that names no code
+        // has nothing to look up: nothing to add, and no resident or index to ask
+        const skip = event === 'prompt' && (programDriven() || !(await namesCode(input)));
         const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
         let out = null;
         if (reply) out = reply.out;
         else if (!skip && !residentRequired()) {
-            out = await handleHook(event, input, { root, acquire: localIndex(root) });
+            out = await handleInChild(event, input, root, (c) => { local = c; });
             spawnResident(root, event);
         }
         if (out) process.stdout.write(out + '\n');

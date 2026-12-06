@@ -235,3 +235,23 @@ test('the index is brought up to date before answering', async () => {
         assert.match(JSON.parse(out).hookSpecificOutput.additionalContext, /src\/b\.ts\n +2 +call +in load/);
     } finally { ix.close(); rmrf(dir); }
 });
+
+test('it gives up at its deadline, with nothing printed, even while the index is slow to open', async () => {
+    const dir = makeRepo({ 'src/a.ts': 'export function getUserById(id: number) { return id; }\nexport const b = () => getUserById(1);\n' });
+    const ix = new CodeIntel({ root: dir });
+    await ix.open();
+    ix.close();
+    // another process holds the index: the hook's update waits on SQLite's busy timeout (5 s), a
+    // wait that holds the thread it runs on
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(path.join(dir, '.graph-indexer', 'index.db'));
+    try {
+        db.exec('BEGIN EXCLUSIVE');
+        const t0 = Date.now();
+        const r = spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls getUserById?' }), encoding: 'utf8', env: LOCAL });
+        const ms = Date.now() - t0;
+        assert.equal(r.status, 0);
+        assert.equal(r.stdout, '');
+        assert.ok(ms < 4500, `answered in ${ms} ms, past the 3 s deadline`);
+    } finally { db.exec('ROLLBACK'); db.close(); rmrf(dir); }
+});
