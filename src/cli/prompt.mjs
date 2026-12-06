@@ -4,9 +4,10 @@
  * from find_references instead of a search.
  *
  * A thin layer over what the tools already do, so it never says more than they would:
- *   names    the identifiers analyzeQuery finds in the request, kept the way explore keeps them
- *            (namedInQuery), plus a lone name written in backticks; a bare name that several
- *            definitions share is left out, since find_references would have to pick one
+ *   names    the identifiers analyzeQuery finds in the request that are written the way code is
+ *            (CODE_SHAPE), kept the way explore keeps them (namedInQuery), plus a lone name written
+ *            in backticks or as a call; a bare name that several definitions share is left out,
+ *            since find_references would have to pick one
  *   content  find_references on each (at most 3), and call_graph's callers too when the request
  *            asks about paths or impact, as those tools word it: completeness, parse gaps,
  *            unbound calls, string mentions and injection included
@@ -17,7 +18,7 @@
  *            drives (programDriven in src/cli/hook.mjs)
  */
 import { analyzeQuery } from '../search/tokenize.mjs';
-import { codeSpecForPath } from '../parse/languages.mjs';
+import { codeSpecForPath, specForPath } from '../parse/languages.mjs';
 
 const MAX_TARGETS = 3;
 const MAX_PROMPT = 20_000;
@@ -29,6 +30,11 @@ const LIMITS = [40, 12, 4];
 // the opening tag of a block a host adds, named in kebab or snake case (<system-reminder>)
 const HOST_TAG = /<([a-z]+(?:[-_][a-z]+)+)(?:\s[^<>]*)?>/g;
 const CODE_SPAN = /`([^`\s]{3,120})`/g;
+// a name written the way code is: words run together (getUserById, DbStore, HTTPServer), joined by
+// underscores (report_status, MAX_USERS) or qualified (DbStore.save, Type::m). A lone capitalized
+// word or acronym (a product, a person, PNG, CLI) is prose as often as code, even when some class
+// in the repository carries it: it counts only written as code, in backticks or as a call
+const CODE_SHAPE = /[a-z][A-Z]|\d[A-Z][a-z]|[A-Z]{2}[a-z]{2}|[A-Za-z\d]_[A-Za-z\d]|[.:#>]/;
 // a request about chains of calls or the effect of a change (English and Spanish)
 const CALLERS = /\b(affect\w*|impact\w*|break(s|ing)?|callers of (the )?callers|call (chain|path)s?|chains? of calls|entry points?|ends? up calling|reach(es|ed)?|transitive(ly)?|indirect(ly)?|afecta\w*|impacto|rompe\w*|puntos? de entrada|cadena de llamadas|acaba\w* llamando|llega\w*)\b/i;
 
@@ -55,9 +61,13 @@ export function promptNames(text) {
         const a = analyzeQuery(m[1]);
         if (a.identifiers.length === 1) add(a.identifiers[0], true);
     }
-    // a request is prose: a plain lowercase word is a lookup only when written as code, `render`
-    // or render() (namedInQuery)
-    for (const id of analyzeQuery(text).identifiers) add(id, text.includes(`${id}()`));
+    // a request is prose: a single word is a lookup only when written as code, `render` or
+    // render() (namedInQuery for lowercase words, CODE_SHAPE for the rest)
+    for (const id of analyzeQuery(text).identifiers) {
+        const call = text.includes(`${id}()`);
+        // a file name (HANDOFF.md, check.sh) is a file, not a member of a type
+        if (call || (CODE_SHAPE.test(id) && !(/^[^.]+\.[^.]+$/.test(id) && specForPath(id)))) add(id, call);
+    }
     return names;
 }
 
