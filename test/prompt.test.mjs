@@ -151,8 +151,9 @@ test('a request about impact or paths ("affect", "afecta", "entry points") adds 
 
 test('trimmed to the budget at answer boundaries, saying what was left out', async () => {
     const p = 'What does changing getUserById affect, and who calls `DbStore.save` and review()?';
-    const full = await promptContext(intel, p);
+    const full = await promptContext(intel, p, { budget: 20_000 });
     assert.equal(answers(full).blocks.length, 6, 'find_references and call_graph for each');
+    assert.ok((await promptContext(intel, p)).length <= 3000, 'within 3,000 characters by default');
     for (const budget of [2600, 1600, 900]) {
         const text = await promptContext(intel, p, { budget });
         assert.ok(text.length <= budget, `${budget}: ${text.length} characters`);
