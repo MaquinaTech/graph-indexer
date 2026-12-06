@@ -47,6 +47,16 @@ const FILES = {
     'src/broken.ts': "import { DbStore, getUserById } from './store';\nexport function later(d: DbStore) {\n  const y = ) d.save(getUserById(;\n}\n",
     'src/audit.ts': `export function logEvent(n: number) { return n; }\nexport function busy() {\n${Array.from({ length: 30 }, (_, i) => `  logEvent(${i});`).join('\n')}\n}\n`,
     'docs/guide.md': '# Guide\n\n## Review\n\nHow a change is reviewed.\n',
+    // definitions named like the products, formats and tools that requests talk about
+    'src/brand.ts': [
+        'export class Atlas { render(): void {} }',
+        'export class Core {}',
+        "export const CLI = 'bin/cli';",
+        "export const PNG = 'image/png';",
+        'export function report_status(state: string): string { return state; }',
+        'export function evaArtSize(): number { return new Atlas() ? 1 : 0; }',
+        '',
+    ].join('\n'),
 };
 
 let root, intel;
@@ -106,6 +116,26 @@ test('prose words that look like code are not looked up', async () => {
     // a bare name several definitions share (`save`) would be a guess
     assert.equal(await promptContext(intel, 'Who calls `save`?'), null);
     assert.equal(await promptContext(intel, 'Explain the architecture of this project.'), null);
+});
+
+test('requests as they are written: a capitalized word or an acronym is prose, even when a definition carries it', async () => {
+    // shaped on prompts the hook saw (products, formats and tools named in passing), each of which
+    // names a definition of the fixture
+    for (const p of [
+        'Go ahead with delivery, plus a metrics system for the CLI. Nothing committed on this branch for it.',
+        'Sigue. Comprueba tú si `scripts/check.sh` terminó y cómo. Si falla, arréglalo; el avatar de Atlas tiene que verse en el PNG.',
+        'Cambio de dirección del tema: Atlas lo quiere elegante. Core y CLI quedan como están.',
+        'Checkpoint first: write down HEAD and what is open. Write it to HANDOFF.md, then Open the PR.',
+    ]) {
+        assert.deepEqual(promptNames(p).map(n => n.id), [], p);
+        assert.equal(await promptContext(intel, p), null, p);
+    }
+    // the same names written as code are looked up, and a name shaped as code still is
+    const labels = async (p) => answers(await promptContext(intel, p)).blocks.map(b => b[0]);
+    assert.deepEqual(await labels('Who uses `Atlas`?'), ['find_references "Atlas"']);
+    assert.deepEqual(await labels('Is Atlas() built anywhere but evaArtSize?'), ['find_references "Atlas"', 'find_references "evaArtSize"']);
+    assert.deepEqual(await labels('Al acabar, el avatar de Atlas: llama a report_status con state done.'), ['find_references "report_status"']);
+    assert.deepEqual(await labels('Does Atlas.render draw the PNG?'), ['find_references "Atlas.render"']);
 });
 
 test('a request about impact or paths ("affect", "afecta", "entry points") adds call_graph\'s callers', async () => {
