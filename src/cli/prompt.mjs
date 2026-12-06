@@ -13,9 +13,9 @@
  *            unbound calls, string mentions and injection included
  *   budget   whole answers only, with fewer lines listed where needed (the tools' own `limit` and
  *            "… more" line); an answer that does not fit is left out and named
- *   input    blocks a host adds to a prompt in tags (<system-reminder>, <task-notification>,
- *            <agent-message>, <command-message>…) are not read; runHook skips sessions a program
- *            drives (programDriven in src/cli/hook.mjs)
+ *   input    blocks the host adds to a prompt in its own tags (<system-reminder>, <task-notification>,
+ *            <agent-message>, <command-message>…: HOST_TAG) are not read, other tags are; runHook
+ *            skips sessions a program drives (programDriven in src/cli/hook.mjs)
  */
 import { analyzeQuery } from '../search/tokenize.mjs';
 import { codeSpecForPath, specForPath } from '../parse/languages.mjs';
@@ -27,15 +27,18 @@ const DEFINITIONS = new Set(['function', 'method', 'constructor', 'class', 'inte
 const CALLABLE = new Set(['function', 'method', 'constructor']);
 // lines listed per answer, tried in turn until the answer fits
 const LIMITS = [40, 12, 4];
-// the opening tag of a block a host adds, named in kebab or snake case (<system-reminder>)
-const HOST_TAG = /<([a-z]+(?:[-_][a-z]+)+)(?:\s[^<>]*)?>/g;
+// the opening tag of a block Claude Code adds to a prompt: reminders, background task and agent
+// messages, a slash command's name and arguments, the output of a `!` command. Only these: a tag
+// the user writes (<my-component>, a placeholder such as <repo-root>) is part of the request
+const HOST_TAG = /<(system-reminder|task-notification|agent-message|teammate-message|user-prompt-submit-hook|(?:local-)?command-[a-z]+(?:-[a-z]+)*|bash-(?:input|stdout|stderr))(?:\s[^<>]*)?>/g;
 const CODE_SPAN = /`([^`\s]{3,120})`/g;
 // a name written the way code is: words run together (getUserById, DbStore, HTTPServer), joined by
 // underscores (report_status, MAX_USERS) or qualified (DbStore.save, Type::m). A lone capitalized
 // word or acronym (a product, a person, PNG, CLI) is prose as often as code, even when some class
 // in the repository carries it: it counts only written as code, in backticks or as a call
 const CODE_SHAPE = /[a-z][A-Z]|\d[A-Z][a-z]|[A-Z]{2}[a-z]{2}|[A-Za-z\d]_[A-Za-z\d]|[.:#>]/;
-// a request about chains of calls or the effect of a change (English and Spanish)
+// a request about chains of calls or the effect of a change (English and Spanish). Conservative on
+// purpose: a word missing here only skips call_graph, and find_references is still given
 const CALLERS = /\b(affect\w*|impact\w*|break(s|ing)?|callers of (the )?callers|call (chain|path)s?|chains? of calls|entry points?|ends? up calling|reach(es|ed)?|transitive(ly)?|indirect(ly)?|afecta\w*|impacto|rompe\w*|puntos? de entrada|cadena de llamadas|acaba\w* llamando|llega\w*)\b/i;
 
 /** The part of a prompt the user wrote: without the blocks a host adds in tags (one left open runs to the end). */
