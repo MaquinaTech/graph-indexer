@@ -12,24 +12,34 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   it adds the answers graph-indexer's own tools give for the code a request names, so a "who calls
   X" question starts from them instead of a search (#7).
   - Names are read as `explore` reads a query (`analyzeQuery`): lowerCamelCase, `Type.member`,
-    `Type::m`, `CONSTANTS`, `foo()`, and a plain word only when written as code. A bare name that
-    several definitions outside tests share is left out.
+    `Type::m`, `CONSTANTS`, `foo()`, and a plain word only when written as code. A lone capitalized
+    word or acronym (a product, a format, a tool: `CLI`, `PNG`) counts only in backticks or as a
+    call, even when a class carries it: in local use, such words made most of the hook's answers.
+    A bare name that several definitions outside tests share is left out.
   - For each name (at most 3), `find_references`; when the request asks what a change affects or
     which paths reach it ("affect", "impact", "entry points", "afecta"…), `call_graph`'s callers
     too, two levels, tests left out. The answers are the tools' own, so what they say about
     completeness, parse gaps, unbound calls, string mentions and injection comes with them.
-  - Within 6,000 characters, answers are given whole: a long one is asked again with a smaller
-    `limit` (the tool says how many it left out), and one that still does not fit is named.
-  - It reads only what the user wrote: blocks the host adds in tags (`<system-reminder>`,
-    `<task-notification>`, `<agent-message>`, slash-command expansions) are left out, and sessions a
-    program drives (`claude -p`, the Agent SDK, which Claude Code names in
-    `CLAUDE_CODE_ENTRYPOINT`) are skipped unless `GRAPH_INDEXER_PROMPT_HOOK=all`.
+  - Within 3,000 characters, answers are given whole: a long one is asked again with a smaller
+    `limit` (the tool says how many it left out), and one that still does not fit is named. In
+    local use, 95% of the answers for names written as code took under 3,000 characters.
+  - It reads only what the user wrote: blocks Claude Code adds in its own tags (`<system-reminder>`,
+    `<task-notification>`, `<agent-message>`, `<command-*>`, `<local-command-*>`, `<bash-*>`) are
+    left out, other tags (`<my-component>`) are read, and sessions a program drives (`claude -p`,
+    the Agent SDK, which Claude Code names in `CLAUDE_CODE_ENTRYPOINT`) are skipped unless
+    `GRAPH_INDEXER_PROMPT_HOOK=all`.
   - It never waits for the index: while it is missing or its first build runs, it says nothing.
     Otherwise the index is brought up to date first, as before every MCP tool call.
+  - It gives up after 3 seconds. A prompt that names no code is answered before any index is
+    opened; `bench/eval-prompt-hook.mjs` measures the time it adds, with and without a resident.
   - `init --hooks` does not add it; the README shows the entry for `.claude/settings.json`.
 
 ### Fixed
 
+- **A hook could run past its deadline.** Without a resident, it opened and synced the index on its
+  own thread, synchronous work that also waits on SQLite's lock while another process writes, so
+  the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
+  hook at 10 s. The index is now opened by a child process the deadline stops.
 - **A query naming a function as a call (`render()`) did not take it as an identifier.** The
   closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
   on the function. No query of the search benchmark is written that way.

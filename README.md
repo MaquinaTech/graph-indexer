@@ -100,13 +100,17 @@ same context to their tool output. Flags: `--agents claude,cursor,vscode,gemini,
 
 One hook is opt-in and `--hooks` does not add it: `hook prompt`, for Claude Code's
 `UserPromptSubmit`. Before the agent's first turn it runs `find_references` on the code a request
-names (`getUserById`, `Type.member`, `Type::m`, `MAX_SIZE`, `render()` or a name in backticks), and
+names (`getUserById`, `Type.member`, `Type::m`, `MAX_SIZE`, `render()` or a name in backticks; a lone
+capitalized word or acronym, such as a product's name, counts only in backticks or as a call), and
 `call_graph`'s callers too when the request asks what a change affects or which paths reach it, and
-adds those answers as the tools give them, whole, within 6,000 characters; an answer that does not
-fit is named instead. It reads only what the user wrote: blocks the host adds in tags (system
-reminders, task notifications) are left out, and so are sessions a program drives (`claude -p`, the
-Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says nothing while the index is missing
-or its first build runs. To use it, add it to `.claude/settings.json`:
+adds those answers as the tools give them, whole, within 3,000 characters; an answer that does not
+fit is named instead. It reads only what the user wrote: blocks Claude Code adds in its own tags
+(system reminders, task notifications, slash-command expansions) are left out, and so are sessions a
+program drives (`claude -p`, the Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says
+nothing while the index is missing or its first build runs, and gives up after 3 seconds, a deadline
+that holds while the index is opened. A prompt that names no code costs the start of the command
+(about 65 ms); one that does, about 70 ms with a resident and 0.4 s without, on graph-indexer's own
+repository (`node bench/eval-prompt-hook.mjs`). To use it, add it to `.claude/settings.json`:
 
 ```json
 "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "npx -y --prefix / graph-indexer@3 hook prompt", "timeout": 10 }] }]
