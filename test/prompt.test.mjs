@@ -184,9 +184,14 @@ test('text the user did not write is not read', async () => {
     assert.equal(userText('<system-reminder>getUserById</system-reminder>\nWho calls `DbStore.save`?'), 'Who calls `DbStore.save`?');
     assert.equal(userText('Who calls it?\n<system-reminder>getUserById, cut short'), 'Who calls it?');
     assert.equal(userText('a <b> c <x-y d'), 'a <b> c <x-y d', 'not a tag');
-    const many = '<x-y '.repeat(4000);
+    assert.equal(userText('<local-command-stdout>getUserById</local-command-stdout>\n<bash-input>ls</bash-input>Why?'), 'Why?');
+    // the user's own tags are part of the request: only the host's are dropped
+    assert.equal(userText('Why does <my-component :id="x"> not render?\n<my-component>getUserById</my-component>'), 'Why does <my-component :id="x"> not render?\n<my-component>getUserById</my-component>');
+    assert.equal(userText('Copy it to <repo-root>/out, then read <data_dir>/a.json'), 'Copy it to <repo-root>/out, then read <data_dir>/a.json', 'a placeholder left open is not a block');
+    assert.deepEqual(answers(await promptContext(intel, 'In <my-component>, who calls getUserById?')).blocks.map(b => b[0]), ['find_references "getUserById"']);
+    const many = '<agent-message '.repeat(2000);
     const t0 = Date.now();
-    userText(many + '<x-y>' + many);
+    userText(many + '<agent-message>' + many);
     assert.ok(Date.now() - t0 < 200, 'linear in the length of the prompt');
     // a session a program drives (`claude -p`, the Agent SDK) sends briefs it wrote
     assert.equal(programDriven({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), true);
