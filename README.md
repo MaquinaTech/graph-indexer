@@ -11,7 +11,18 @@
   <a href="https://www.npmjs.com/package/graph-indexer"><img src="https://img.shields.io/npm/dt/graph-indexer?color=4caf50&style=for-the-badge" alt="NPM Downloads"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-22.23.5%2B%20%7C%2024.22.3%2B%20%7C%2026.13.1%2B-brightgreen?style=for-the-badge&logo=nodedotjs" alt="Node.js 22.23.5+, 24.22.3+ or 26.13.1+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License: MIT"></a>
+  <a href="https://github.com/MaquinaTech/graph-indexer/stargazers"><img src="https://img.shields.io/github/stars/MaquinaTech/graph-indexer?style=for-the-badge&color=f5c518" alt="GitHub stars"></a>
 </div>
+
+<p align="center">
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%5D%7D"><img src="https://img.shields.io/badge/VS_Code-Install_graph--indexer-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code"></a>
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%5D%7D&quality=insiders"><img src="https://img.shields.io/badge/VS_Code_Insiders-Install_graph--indexer-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code Insiders"></a>
+  <a href="https://cursor.com/en-US/install-mcp?name=graph-indexer&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi0tcHJlZml4IiwiLyIsImdyYXBoLWluZGV4ZXJAMyIsInNlcnZlIl19"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add graph-indexer to Cursor" height="20"></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/demo.svg" alt="graph-indexer on Flask: grep -w redirect returns 95 lines in 31 files; graph-indexer binds 12 calls in 6 files to flask.redirect, lists them with their enclosing functions and leaves none unresolved" width="100%" />
+</p>
 
 <br />
 
@@ -82,7 +93,10 @@ npx -y --prefix / graph-indexer@3 index   # optional: build the index now (the s
 ```
 
 `--prefix /` makes npx run the published package even in a repository that ships its own
-`node_modules/graph-indexer`.
+`node_modules/graph-indexer`. On Windows `/` is `C:\`, where any user may create a `node_modules`,
+so use your own profile there (`--prefix %USERPROFILE%`); `init` does this by itself, and so should
+the one-click buttons above on Windows: after installing, replace `/` in the server's `--prefix`
+with your profile folder.
 
 `init` writes project-level MCP configuration for the agents it finds (`.mcp.json` for Claude
 Code, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `opencode.json` for
@@ -126,8 +140,9 @@ command = "npx"
 args = ["-y", "--prefix", "/", "graph-indexer@3", "serve", "--repo", "/path/to/repo"]
 ```
 
-Without `--repo` the server indexes the git repository containing its working directory
-(`GRAPH_INDEXER_REPO` also works).
+Without `--repo` the server indexes the folder the client says is open (MCP roots), else the git
+repository containing its working directory; it never indexes the home directory or the filesystem
+root (`GRAPH_INDEXER_REPO` also works).
 </details>
 
 ## The tools
@@ -314,6 +329,15 @@ run and all 17 after one fix to the Go engine
 files are re-parsed. Warm tool calls take 1–4 ms for the graph tools, about 30 ms for search and
 18 ms for a repository outline.
 
+### The benchmark is open
+
+Any code-intelligence tool with an MCP server can be scored against the same compiler and
+type-checker oracles, with the same samples, answer-size and speed measurements, in a few commands.
+[docs/LEADERBOARD.md](docs/LEADERBOARD.md) has every result, with the losses next to the wins.
+Maintainers can add their tool or correct their entry ([bench/arena/CONTRIBUTING.md](bench/arena/CONTRIBUTING.md),
+or the "Add or correct a tool in the arena" issue form): it is re-run with their recommended
+installation, and disagreements are published next to the numbers.
+
 ## How it works
 
 1. **Parse.** tree-sitter (WebAssembly) with one query per language extracts definitions,
@@ -377,15 +401,46 @@ graph-indexer index [--repo DIR]            build or update the index
 graph-indexer status [--repo DIR]
 graph-indexer search <query> [--path P] [--kind K] [--limit N]
 graph-indexer symbol <name> [--no-code]
-graph-indexer refs <name> [--kind call|type|inherit|new|value|decorator] [--no-tests]
-graph-indexer callgraph <name> [--direction callers|callees|both] [--depth N]
-graph-indexer impact [--symbols a,b] [--files x,y] [--diff] [--depth N]
+graph-indexer refs <name> [--kind call|type|inherit|new|value|decorator] [--no-tests] [--format mermaid|json]
+graph-indexer callgraph <name> [--direction callers|callees|both] [--depth N] [--format mermaid|json]
+graph-indexer impact [<symbol>…] [--files x,y] [--diff] [--depth N] [--format mermaid|json]
+graph-indexer check [--files x,y] [--base REV] [--format mermaid|json]
+graph-indexer viz [symbol] [--out file.html] [--no-open]
 graph-indexer rename <symbol> <new-name> [--write] [--min-confidence exact|high]
 graph-indexer outline [path] [--focus TEXT] [--max-tokens N]
 ```
 
 The index lives in `<repo>/.graph-indexer/` (git-ignored). It contains excerpts of your code, so
 treat it like the repository itself.
+
+### See it
+
+`graph-indexer viz` opens a local page (127.0.0.1, a random token, nothing leaves the machine) with
+the map of the repository and, for a symbol, how grep and the index read it and what a change to it
+reaches; `--out file.html` writes the same page as one file. In MCP clients that show apps (Claude,
+VS Code, ChatGPT, Goose), the reference, call-graph, impact and check tools show the same views next
+to their answer, at no extra token cost. `--format mermaid` prints any of them as a Mermaid chart.
+
+### On pull requests
+
+A GitHub Action comments on each pull request what the change breaks or should be reviewed, who
+depends on the changed files and which tests cover them, and updates the comment on every push:
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: MaquinaTech/graph-indexer@v3
+        # with: { fail-on: breaks }   fail the job when a use the index sees is broken
+```
+
+It runs from the action's own copy (no download, no dependencies) and needs no secret. On pull
+requests from forks GitHub grants no write token, so the report goes to the job summary.
 
 ## Privacy and security
 

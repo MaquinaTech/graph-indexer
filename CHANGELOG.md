@@ -4,6 +4,55 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [3.3.0] — 2026-12-07
+
+### Added
+- **See what the index knows.** `graph-indexer viz [symbol]` opens a local page (127.0.0.1 only, a
+  random token in the URL, GET only, closes after 30 minutes idle; nothing leaves the machine) with
+  four views: *Atlas*, the repository as a map of files and the references that cross them (WebGL,
+  tens of thousands of files); *Reveal*, what grep returns for a name next to what the index binds
+  to that one definition, with the uses it cannot be sure of shown as such; *Ripple*, what a change
+  to a symbol reaches (callers by distance, overrides, subclasses, tests); *Check*, what uncommitted
+  edits left behind. `--out file.html` writes the same page as one self-contained file. No new
+  dependency: the page is written by hand, with a Content-Security-Policy and no network access.
+- **MCP Apps.** In clients that show apps (the `io.modelcontextprotocol/ui` extension: Claude, VS
+  Code, ChatGPT, Goose), `find_references`, `call_graph`, `change_impact` and `check_changes` show
+  the same views next to their answer. The text the model reads is unchanged, so it costs no tokens;
+  clients without the extension see exactly what they saw before.
+- **Mermaid and JSON.** `--format mermaid|json` on `refs`, `callgraph`, `impact` and `check`: a
+  Mermaid chart ready to paste into an issue or a pull request, or the view's data. `impact` also
+  takes symbols as plain arguments.
+- **A GitHub Action** (`uses: MaquinaTech/graph-indexer@v3`): on each pull request, one comment, kept
+  up to date, with what the change breaks or should be reviewed, who depends on the changed files
+  and which tests cover them. It reports only the pull request's own change (also on the merge commit
+  `actions/checkout` makes), runs from the action's own copy, needs no secret, writes the job summary
+  when it cannot comment (pull requests from forks), fails when the check itself cannot run, and
+  `fail-on: breaks` can fail the job. Names from the repository are quoted inert: no markup, links
+  or mentions.
+- **The benchmark is open.** `docs/LEADERBOARD.md` gathers every published comparison with its date,
+  versions, sample and source, the losses next to the wins, and `bench/arena/CONTRIBUTING.md` explains
+  how another tool's maintainers can enter it or correct their entry. Results also as
+  `bench/arena/results/leaderboard.json`. `arena.mjs exactness` now fails when an oracle is missing
+  instead of printing nothing, and finds a global TypeScript on its own.
+- Listed in the official MCP Registry as `io.github.maquinatech/graph-indexer` (`mcpName` and
+  `server.json`), as a Gemini CLI extension (`gemini-extension.json`, which runs npx with the
+  folder inside the extension as `--prefix`, safe on Windows too) and on Glama (`glama.json`).
+  README: one-click install buttons for VS Code, VS Code Insiders and Cursor, and an animated example
+  on Flask.
+- npm releases are published from GitHub Actions with provenance.
+
+### Changed
+- **The server indexes the folder the client has open.** Started without `--repo`, it asks the
+  client for its roots (MCP roots) and indexes the first one inside a git repository (the whole
+  repository), follows the client when the open folders change, and only without roots falls back to
+  the repository around its working directory, as before. It never indexes the home directory or the
+  filesystem root: a client that starts it there without roots gets a message saying how to point it
+  at a project, where it used to index the whole home directory. This is what lets one installation
+  (the registry, the install buttons, a user-level configuration) serve every project.
+- The block `graph-indexer init` writes into `CLAUDE.md` / `AGENTS.md` links to the project.
+
+---
+
 ## [3.2.1] — 2026-12-07
 
 A security release. Upgrading is recommended for everyone; apart from one Markdown fix (below), nothing

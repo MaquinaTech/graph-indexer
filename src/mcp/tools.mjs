@@ -242,7 +242,7 @@ function describe(r, max = 140) {
 }
 
 /** Matches for a target, with overloads of one method collapsed (they are one definition to an agent). */
-function pickSymbol(intel, target) {
+export function pickSymbol(intel, target) {
     const { matches, sameName } = intel.findSymbols(target);
     const seen = new Set();
     const out = matches.filter(m => { const k = `${m.file_id}|${m.qname}|${m.kind}|${m.is_static}`; return !seen.has(k) && seen.add(k); });

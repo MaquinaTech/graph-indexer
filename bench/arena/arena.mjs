@@ -77,7 +77,9 @@ if (cmd === 'tools') {
     const rest = args.includes('--') ? args.slice(args.indexOf('--') + 1) : [];
     for (const script of ['eval-graph.mjs', 'eval-graph-python.mjs']) {
         console.log(`\n## ${script}`);
-        spawnSync(process.execPath, [path.join(repoRoot, 'bench', script), '--systems', systemsFile, ...rest], { stdio: 'inherit' });
+        const r = spawnSync(process.execPath, [path.join(repoRoot, 'bench', script), '--systems', systemsFile, ...rest], { stdio: 'inherit' });
+        // a missing oracle (no TypeScript, no pyright-langserver) must not pass for an empty table
+        if (r.status !== 0) { console.error(`${script} failed (exit ${r.status ?? r.signal}): its oracle or fixture is missing, see bench/arena/CONTRIBUTING.md`); process.exitCode = 1; }
     }
 } else {
     console.error('Usage: arena.mjs tools|speed|exactness (see the header of bench/arena/arena.mjs)');

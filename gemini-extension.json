@@ -1,0 +1,10 @@
+{
+  "name": "graph-indexer",
+  "version": "3.3.0",
+  "mcpServers": {
+    "graph-indexer": {
+      "command": "npx",
+      "args": ["-y", "--prefix", "${extensionPath}${/}integrations", "graph-indexer@3", "serve"]
+    }
+  }
+}
