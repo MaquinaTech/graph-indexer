@@ -45,7 +45,9 @@ test('a removed function that is still called is reported as breaking, with outp
 });
 
 test('names from the repository cannot add markup, cells, links or mentions to the comment', () => {
-    const evil = 'src/<img src=x onerror=alert(1)>|[a](https:x)__init__*b* www.example.com @octocat';
+    // Windows refuses < > | * : in file names, so a repository there cannot carry them
+    const win = process.platform === 'win32';
+    const evil = win ? 'src/[a](https;x)__init__ www.example.com @octocat' : 'src/<img src=x onerror=alert(1)>|[a](https:x)__init__*b* www.example.com @octocat';
     const repo = makeRepo({ 'src/p.js': 'export function price(a) { return a * 2; }\n', [`${evil}/t.js`]: 'import { price } from "../p.js";\nexport function tax(a) { return price(a) * 0.2; }\n' });
     try {
         fs.writeFileSync(path.join(repo, 'src/p.js'), 'export function price(a, b, c) { return a * b * c; }\n');
@@ -54,10 +56,10 @@ test('names from the repository cannot add markup, cells, links or mentions to t
         assert.equal(r.status, 0, r.stdout);
         // what GitHub renders as text: not the Mermaid blocks, not inside an href (HTML attributes are not Markdown)
         const prose = r.summary.replace(/```mermaid[\s\S]*?```/g, '').replace(/ href="[^"]*"/g, '');
-        assert.match(prose, /<code>src&#47;&#60;img src&#61;x onerror&#61;alert&#40;1&#41;&#62;&#124;&#91;a&#93;/, 'the path is reported, every punctuation mark an entity');
-        for (const raw of ['<img', '[a](', '__init__', '*b*', 'www.example', '@octocat']) assert.ok(!prose.includes(raw), `no raw ${raw}`);
+        assert.match(prose, win ? /<code>src&#47;&#91;a&#93;&#40;https&#59;x&#41;/ : /<code>src&#47;&#60;img src&#61;x onerror&#61;alert&#40;1&#41;&#62;&#124;&#91;a&#93;/, 'the path is reported, every punctuation mark an entity');
+        for (const raw of ['<img', '[a](', '__init__', '*b*', 'www.example', '@octocat']) if (evil.includes(raw)) assert.ok(!prose.includes(raw), `no raw ${raw}`);
         for (const row of prose.split('\n').filter(l => l.startsWith('| 🔵') || l.startsWith('| 🔴'))) assert.equal(row.split('|').length, 5, `one row, three cells: ${row}`);
-        assert.match(r.summary, /blob\/[0-9a-f]+\/src\/%3Cimg%20src%3Dx%20onerror%3Dalert%281%29%3E%7C/, 'the link path is percent-encoded');
+        assert.match(r.summary, win ? /blob\/[0-9a-f]+\/src\/%5Ba%5D%28https%3Bx%29/ : /blob\/[0-9a-f]+\/src\/%3Cimg%20src%3Dx%20onerror%3Dalert%281%29%3E%7C/, 'the link path is percent-encoded');
     } finally { rmrf(repo); }
 });
 
