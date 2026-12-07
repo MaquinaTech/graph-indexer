@@ -4,6 +4,20 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [3.2.2] — 2026-12-07
+
+Distribution only: the server, the index and the tools are the same as in 3.2.1.
+
+### Added
+- Listed in the official MCP Registry as `io.github.maquinatech/graph-indexer`: `mcpName` in
+  `package.json` and a `server.json` at the repository root.
+- `gemini-extension.json`, so Gemini CLI can install graph-indexer as an extension.
+- `glama.json`, which lets the maintainer claim the Glama listing.
+- README: one-click install buttons for VS Code, VS Code Insiders and Cursor, and an animated
+  example on Flask (`assets/demo.svg`, real output of `graph-indexer demo` and `refs`).
+
+---
+
 ## [3.2.1] — 2026-12-07
 
 A security release. Upgrading is recommended for everyone; apart from one Markdown fix (below), nothing

@@ -11,7 +11,18 @@
   <a href="https://www.npmjs.com/package/graph-indexer"><img src="https://img.shields.io/npm/dt/graph-indexer?color=4caf50&style=for-the-badge" alt="NPM Downloads"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/Node.js-22.23.5%2B%20%7C%2024.22.3%2B%20%7C%2026.13.1%2B-brightgreen?style=for-the-badge&logo=nodedotjs" alt="Node.js 22.23.5+, 24.22.3+ or 26.13.1+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge" alt="License: MIT"></a>
+  <a href="https://github.com/MaquinaTech/graph-indexer/stargazers"><img src="https://img.shields.io/github/stars/MaquinaTech/graph-indexer?style=for-the-badge&color=f5c518" alt="GitHub stars"></a>
 </div>
+
+<p align="center">
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%2C%22--repo%22%2C%22%24%7BworkspaceFolder%7D%22%5D%7D"><img src="https://img.shields.io/badge/VS_Code-Install_graph--indexer-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code"></a>
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%2C%22--repo%22%2C%22%24%7BworkspaceFolder%7D%22%5D%7D&quality=insiders"><img src="https://img.shields.io/badge/VS_Code_Insiders-Install_graph--indexer-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code Insiders"></a>
+  <a href="https://cursor.com/en-US/install-mcp?name=graph-indexer&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi0tcHJlZml4IiwiLyIsImdyYXBoLWluZGV4ZXJAMyIsInNlcnZlIiwiLS1yZXBvIiwiJHt3b3Jrc3BhY2VGb2xkZXJ9Il19"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add graph-indexer to Cursor" height="20"></a>
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/demo.svg" alt="graph-indexer on Flask: grep -w add_url_rule returns 96 lines in 21 files; graph-indexer binds 15 calls in 7 files to App.add_url_rule and lists them with their enclosing functions" width="100%" />
+</p>
 
 <br />
 
