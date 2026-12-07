@@ -1,6 +1,6 @@
 {
   "name": "graph-indexer",
-  "version": "3.2.2",
+  "version": "3.3.0",
   "mcpServers": {
     "graph-indexer": {
       "command": "npx",

@@ -15,9 +15,9 @@
 </div>
 
 <p align="center">
-  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%2C%22--repo%22%2C%22%24%7BworkspaceFolder%7D%22%5D%7D"><img src="https://img.shields.io/badge/VS_Code-Install_graph--indexer-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code"></a>
-  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%2C%22--repo%22%2C%22%24%7BworkspaceFolder%7D%22%5D%7D&quality=insiders"><img src="https://img.shields.io/badge/VS_Code_Insiders-Install_graph--indexer-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code Insiders"></a>
-  <a href="https://cursor.com/en-US/install-mcp?name=graph-indexer&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi0tcHJlZml4IiwiLyIsImdyYXBoLWluZGV4ZXJAMyIsInNlcnZlIiwiLS1yZXBvIiwiJHt3b3Jrc3BhY2VGb2xkZXJ9Il19"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add graph-indexer to Cursor" height="20"></a>
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%5D%7D"><img src="https://img.shields.io/badge/VS_Code-Install_graph--indexer-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code"></a>
+  <a href="https://insiders.vscode.dev/redirect/mcp/install?name=graph-indexer&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--prefix%22%2C%22%2F%22%2C%22graph-indexer%403%22%2C%22serve%22%5D%7D&quality=insiders"><img src="https://img.shields.io/badge/VS_Code_Insiders-Install_graph--indexer-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white" alt="Install in VS Code Insiders"></a>
+  <a href="https://cursor.com/en-US/install-mcp?name=graph-indexer&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi0tcHJlZml4IiwiLyIsImdyYXBoLWluZGV4ZXJAMyIsInNlcnZlIl19"><img src="https://cursor.com/deeplink/mcp-install-dark.svg" alt="Add graph-indexer to Cursor" height="20"></a>
 </p>
 
 <p align="center">

@@ -49,10 +49,10 @@ const log = (m) => process.stderr.write(`[graph-indexer] ${m}\n`);
 // global options are consumed before any command joins the remaining words into a query
 const repoArg = opt('--repo') ?? process.env.GRAPH_INDEXER_REPO ?? process.env.MCP_PROJECT_ROOT ?? null;
 
-async function openIntel({ watch = false, background = false, quiet = false } = {}) {
+async function openIntel({ watch = false, background = false, quiet = false, at = null } = {}) {
     const { CodeIntel } = await import('../src/query/intel.mjs');
     const { findRepoRoot } = await import('../src/util/paths.mjs');
-    const root = repoArg ? path.resolve(repoArg) : findRepoRoot(process.cwd());
+    const root = at ?? (repoArg ? path.resolve(repoArg) : findRepoRoot(process.cwd()));
     const intel = new CodeIntel({ root, log, watch });
     let last = 0;
     const onProgress = quiet ? null : (d, n) => {
@@ -167,15 +167,41 @@ async function main() {
         case 'serve': {
             // --read-only: no tool writes (`rename_symbol` lists its edits, as it does without `apply`)
             const readOnly = flag('--read-only') || /^(1|true|yes)$/i.test(process.env.GRAPH_INDEXER_READ_ONLY ?? '');
-            const intel = await openIntel({ watch: true, background: true, quiet: true });
             const { McpServer } = await import('../src/mcp/server.mjs');
-            const server = new McpServer({ intel, version: pkg.version, log, ready: intel.ready, readOnly });
-            intel.ready.then((r) => r && log(`index ready: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
-            server.onClose = () => { intel.close(); process.exit(0); };
+            const { pickRoot } = await import('../src/mcp/roots.mjs');
+            // one index at a time: the folder named with --repo, else the one the client says is open
+            // (MCP roots), else the working directory's repository; never the home directory
+            let current = null;     // { root, intel, resident }
+            const openAt = async (root) => {
+                if (current?.root === root) return { intel: current.intel, ready: current.intel.ready };
+                const intel = await openIntel({ watch: true, background: true, quiet: true, at: root });
+                intel.ready.then((r) => r && log(`index ready: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
+                const prev = current;
+                current = { root, intel, resident: null };
+                const mine = current;
+                // a read-only server answers CLI queries over its socket read-only too: it never writes for a client that asks it to
+                serveResident(intel, { readOnly }).then((r) => { if (current === mine) mine.resident = r; else r?.close?.(); }).catch((e) => log(`resident: ${e.message}`));
+                if (prev) { log(`the client opened ${root}; indexing it instead of ${prev.root}`); prev.resident?.close?.(); prev.intel.close(); }
+                return { intel, ready: intel.ready };
+            };
+            const close = () => { current?.intel.close(); process.exit(0); };
+            let server;
+            if (repoArg) {
+                const opened = await openAt(path.resolve(repoArg));
+                server = new McpServer({ intel: opened.intel, version: pkg.version, log, ready: opened.ready, readOnly });
+            } else {
+                server = new McpServer({
+                    version: pkg.version, log, readOnly,
+                    openRoot: async (roots) => {
+                        const root = pickRoot(roots, process.cwd());
+                        if (!root) { log('no project folder: the client gave no roots and the server started in the home directory'); return null; }
+                        return openAt(root);
+                    },
+                });
+            }
+            server.onClose = close;
             server.listen();
-            for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { intel.close(); process.exit(0); });
-            // a read-only server answers CLI queries over its socket read-only too: it never writes for a client that asks it to
-            serveResident(intel, { readOnly }).catch((e) => log(`resident: ${e.message}`));
+            for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, close);
             return;
         }
         case 'daemon': {
