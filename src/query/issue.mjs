@@ -6,6 +6,7 @@
  * rarity (inverse document frequency) of the distinct terms its lines carry, plus the terms its
  * own name or its file's path is made of. Library code only: tests are left out.
  */
+import { readRepoFile } from '../util/paths.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -44,7 +45,9 @@ export function isIssueText(text) {
 
 /** The code-like names an issue uses: from its code spans and blocks, and identifier-shaped words of its prose. */
 export function issueTerms(text) {
-    const t = String(text ?? '');
+    // an issue is read up to 64 KB, and a "word" of 256 characters or more is no name: both keep the
+    // scans below linear (a long word made the dotted-path pattern quadratic)
+    const t = String(text ?? '').slice(0, 65536).replace(/[\w$]{256,}/g, ' ');
     const code = [];
     // a fence's language tag (```python) is not part of the code
     const prose = t.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, m) => { code.push(m); return ' '; })
@@ -90,7 +93,8 @@ export function issueSeeds(intel, text, { limit = 12, path: prefix = null } = {}
         total += syms.length;
         if (!syms.length) continue;
         let text;
-        try { text = fs.readFileSync(path.join(intel.root, f.path), 'utf8'); } catch { continue; }
+        text = readRepoFile(intel.root, f.path, MAX_FILE_BYTES);
+        if (text == null) continue;
         const lines = text.split('\n');
         // innermost definition of each line
         const owner = new Int32Array(lines.length + 2).fill(-1);

@@ -38,7 +38,7 @@ const realRoots = new Map();
 /**
  * `rel` names a file inside the repository once `..` and symlinks are resolved, so a tool target
  * like `../../etc/hosts` or a tracked link to ~/.ssh/… is never read. The index's own data and git's
- * internals are not served either.
+ * internals are not served either, nor those of a repository nested inside it.
  */
 export function withinRoot(root, rel) {
     let realRoot = realRoots.get(root);
@@ -48,8 +48,9 @@ export function withinRoot(root, rel) {
     // (macOS, Windows) `.GIT/config` resolves to `.git/config` and is refused like it
     try { real = fs.realpathSync.native(path.join(root, rel)); } catch { return false; }
     if (real !== realRoot && !real.startsWith(realRoot + path.sep)) return false;
-    const top = path.relative(realRoot, real).split(path.sep)[0].toLowerCase();
-    return top !== '.git' && top !== DATA_DIR_NAME;
+    // at any depth: a repository nested in the root (an indexed folder of projects) keeps its own
+    // .git/config, with its remote's token, and its own index
+    return !path.relative(realRoot, real).split(path.sep).some(c => { const l = c.toLowerCase(); return l === '.git' || l === DATA_DIR_NAME; });
 }
 
 /** A git revision given by a caller: never an option (`--output=…`), whitespace or NUL. */

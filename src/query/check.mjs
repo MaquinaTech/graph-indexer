@@ -26,6 +26,7 @@
  *                 then, apart, the test files that name a changed module in a string (dialect,
  *                 plugin or backend lookups such as `read="mysql"`, which no reference shows)
  */
+import { unsafeName } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { codeSpecForPath as specForPath, isConstructor } from '../parse/languages.mjs'; // documentation is not checked
@@ -50,8 +51,10 @@ const squash = (sig) => String(sig ?? '').replace(/\s+/g, ' ').trim();
 const destructured = (src, name) => new RegExp(`\\b(?:const|let|var)\\s*[{\\[][^=;]*(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])[^=;]*[}\\]]\\s*=`).test(src);
 const MEMBER_KINDS = new Set(['class', 'interface', 'struct', 'trait', 'enum', 'object', 'impl', 'module', 'type']);
 
+let lastGitError = '';
 function git(root, args) {
     const r = gitSync(root, args, { maxBuffer: 1 << 28 });
+    if (r.status !== 0) lastGitError = r.stderr ?? '';
     return r.status === 0 ? r.stdout : null;
 }
 
@@ -78,6 +81,7 @@ function changedFiles(root, base) {
     const status = (git(root, ['diff', '--relative', '--name-status', '-z', '--no-renames', base, '--']) ?? '').split('\0');
     for (let i = 0; i + 1 < status.length; i += 2) {
         const st = status[i], p = status[i + 1];
+        if (unsafeName(p)) continue;
         if (st === 'D') out.set(p, { ranges: [], status: 'D' });
         else if (st === 'A' && out.has(p)) out.get(p).status = 'A';
     }
@@ -89,7 +93,7 @@ function changedFiles(root, base) {
     }));
     // untracked, with the letter case compared exactly (on a file system that folds case git would not list a file
     // renamed only in its case, content unchanged, anywhere): such a file is the tracked one under its new name
-    let untracked = (git(root, ['-c', 'core.ignorecase=false', 'ls-files', '-z', '--others', '--exclude-standard']) ?? '').split('\0').filter(Boolean);
+    let untracked = (git(root, ['-c', 'core.ignorecase=false', 'ls-files', '-z', '--others', '--exclude-standard']) ?? '').split('\0').filter(p => p && !unsafeName(p));
     // compared exactly, an ignore rule written in another case misses: git's own matching decides, as discovery has it
     const ignored = untracked.length ? ignoredAmong(root, untracked, true) : null;
     if (ignored?.size) untracked = untracked.filter(f => !ignored.has(f));
@@ -205,7 +209,8 @@ function testsNamingModules(intel, files) {
     const out = [];
     for (const { path: p } of intel.store.all('SELECT path FROM files WHERE is_test = 1 ORDER BY path')) {
         let text;
-        try { text = fs.readFileSync(path.join(intel.root, p), 'utf8'); } catch { continue; }
+        text = readRepoFile(intel.root, p, 2_000_000);
+        if (text == null) continue;
         if (re.test(text)) out.push(p);
     }
     return out;
@@ -357,8 +362,13 @@ function throughClass(intel, { recv, recv_type: recvType }) {
 export async function checkChanges(intel, { base = 'HEAD', files = null, tests = true, byName = false } = {}) {
     const root = intel.root;
     if (!isRevision(base)) return { error: `Not a git revision: ${base}` };
+    lastGitError = '';
     const changed = changedFiles(root, base);
-    if (!changed) return { error: `git diff against ${base} failed — is this a git repository with that commit?` };
+    if (!changed) {
+        // a partial clone (blob:none) misses old file contents, and graph-indexer never lets git fetch them
+        if (/lazy fetching disabled/i.test(lastGitError)) return { error: `git diff against ${base} needs file contents this partial clone has not downloaded, and graph-indexer never lets git fetch (a fetch runs the repository's configured transport). Fetch them yourself (git fetch, or git checkout ${base}) or compare with a nearer base.` };
+        return { error: `git diff against ${base} failed — is this a git repository with that commit?` };
+    }
     // the edited files must be re-indexed now, whatever the file watcher has seen so far
     await intel.ensureFresh();
     await intel.ix.syncPaths([...changed].flatMap(([p, info]) => (info.was ? [info.was, p] : [p])));
@@ -377,14 +387,17 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
                 const { parser } = await prepareLanguage(spec);
                 v = { tree: parseSource(spec, parser, src), lines: src.split(/\r?\n/), src, spec };
             }
-        } catch { v = null; }
+        } catch { v = null; unparsable.add(rel); }
         treeCache.set(rel, v);
         return v;
     };
+    const unparsable = new Set();
     const analysed = async (rel) => {
         if (symCache.has(rel)) return symCache.get(rel);
         const t = await parsed(rel);
-        const v = t ? { ...t, ...(await analyse(t.spec, t.src, rel, t.tree)) } : null;
+        let v = null;
+        // a file the parser gives up on (pathological syntax) is not analysed; the rest still are
+        try { v = t ? { ...t, ...(await analyse(t.spec, t.src, rel, t.tree)) } : null; } catch { v = null; unparsable.add(rel); }
         symCache.set(rel, v);
         return v;
     };
@@ -395,8 +408,14 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         const info = changed.get(rel);
         const spec = specForPath(rel);
         const baseSrc = info.status === 'A' ? null : git(root, ['show', `${base}:./${info.was ?? rel}`]);
-        const baseA = baseSrc !== null ? await analyse(spec, baseSrc, rel) : null;
+        let baseA = null;
+        try { baseA = baseSrc !== null ? await analyse(spec, baseSrc, rel) : null; } catch { baseA = undefined; }
         const cur = info.status === 'D' ? null : await analysed(rel);
+        // either side unreadable: its definitions are not compared (they would all look removed)
+        if (baseA === undefined || unparsable.has(rel)) {
+            report.notes.push(`${rel} could not be parsed (given up: pathological syntax); its definitions were not compared`);
+            continue;
+        }
         if (cur) {
             const baseErr = baseA ? errorTexts(baseA.tree, baseSrc.split(/\r?\n/)) : new Set();
             for (const e of syntaxErrors(cur.tree, cur.lines, baseErr)) report.syntax.push({ path: rel, ...e });

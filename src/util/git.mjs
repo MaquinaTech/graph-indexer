@@ -3,8 +3,10 @@
  * fsmonitor, no hooks, no signature verification, no external diff or textconv, every
  * clean/smudge/process filter switched off, and no descent into submodules (whose own config the
  * overrides below do not cover). A repository copied with its .git directory (an archive, a shared
- * folder) is not trusted. Every git call graph-indexer makes goes through gitSync.
+ * folder) is not trusted, and git never fetches: a partial clone's lazy fetch would run the
+ * repository's own transport commands. Every git call graph-indexer makes goes through gitSync.
  */
+import { unsafeName } from './safe-text.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +19,7 @@ let gitBin = null;
  * so a `git.exe` committed at the repository root would run instead: look it up on PATH only.
  */
 export function gitExecutable() {
-    if (gitBin) return gitBin;
+    if (gitBin != null) return gitBin || null;
     gitBin = 'git';
     if (process.platform === 'win32') {
         const exts = (process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';').filter(Boolean);
@@ -26,9 +28,22 @@ export function gitExecutable() {
             const hit = exts.map(e => path.join(dir, 'git' + e.toLowerCase())).find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } });
             if (hit) { gitBin = hit; break; }
         }
+        // not on PATH: a bare `git` would be looked up in the working directory first, so run none
+        if (gitBin === 'git') gitBin = '';
     }
-    return gitBin;
+    return gitBin || null;
 }
+
+/**
+ * Always in git's environment. GIT_NO_LAZY_FETCH: a repository that declares itself a partial clone
+ * (extensions.partialClone, remote.*.promisor) makes git fetch a missing object on its own, and the
+ * fetch runs whatever that repository's config names (core.sshCommand, a remote helper). Read-only
+ * commands never need it. GIT_OPTIONAL_LOCKS: `status` would otherwise refresh and rewrite .git/index,
+ * and a user's own git command could fail on the lock (`diff` still refreshes it, git ignores the flag
+ * there). GIT_TERMINAL_PROMPT: never wait on a credential prompt.
+ */
+const SAFE_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' };
+const PROMISOR_KEY = /^extensions\.partialclone$|^remote\..+\.(promisor|partialclonefilter)$/i;
 
 let envConfig = null;
 /** git ≥ 2.31 takes config from GIT_CONFIG_COUNT/KEY/VALUE, which carry a key verbatim. */
@@ -36,6 +51,14 @@ function supportsEnvConfig() {
     if (envConfig != null) return envConfig;
     const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8' }).stdout ?? '');
     return (envConfig = !!m && (+m[1] > 2 || (+m[1] === 2 && +m[2] >= 31)));
+}
+
+let noLazy = null;
+/** git ≥ 2.44 honours GIT_NO_LAZY_FETCH. */
+function supportsNoLazyFetch() {
+    if (noLazy != null) return noLazy;
+    const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8' }).stdout ?? '');
+    return (noLazy = !!m && (+m[1] > 2 || (+m[1] === 2 && +m[2] >= 44)));
 }
 
 /**
@@ -49,8 +72,11 @@ function hardening(root) {
     const pairs = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['diff.external', ''], ['log.showSignature', 'false'], ['core.quotePath', 'false'],
         // the a/ and b/ prefixes the diff headers are read with: a user's diff.noprefix or diff.mnemonicPrefix would change them
         ['diff.noprefix', 'false'], ['diff.mnemonicPrefix', 'false']];
-    const r = spawnSync(gitExecutable(), ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff)\\.'], { cwd: root, encoding: 'utf8' });
-    for (const key of (r.status === 0 ? r.stdout : '').split('\0')) {
+    const r = spawnSync(gitExecutable(), ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff|extensions|remote)\\.'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...SAFE_ENV } });
+    const keys = (r.status === 0 ? r.stdout : '').split('\0');
+    // git < 2.44 does not know GIT_NO_LAZY_FETCH: a partial clone is not run there at all
+    if (!supportsNoLazyFetch() && keys.some(k => PROMISOR_KEY.test(k))) return null;
+    for (const key of keys) {
         const m = COMMAND_KEY.exec(key);
         if (!m) continue;
         pairs.push([key, '']);
@@ -73,12 +99,15 @@ const NO_TOOLS = {
     status: ['--ignore-submodules=all'],
 };
 
+const NO_GIT = { status: 1, stdout: '', stderr: 'git not found on PATH', error: null };
+
 /** spawnSync('git', args) in `root`, hardened as above; diff and log never run external tools. */
 export function gitSync(root, args, opts = {}) {
+    if (!gitExecutable()) return NO_GIT;
     const sub = NO_TOOLS[args[0]] ? [args[0], ...NO_TOOLS[args[0]], ...args.slice(1)] : args;
     const h = hardening(root);
-    if (!h) return { status: 1, stdout: '', stderr: 'git not run: the repository config names a filter or diff driver this git cannot switch off', error: null };
-    return spawnSync(gitExecutable(), [...h.args, ...sub], { cwd: root, encoding: 'utf8', ...opts, env: { ...process.env, ...opts.env, ...h.env } });
+    if (!h) return { status: 1, stdout: '', stderr: 'git not run: the repository config names a filter or diff driver, or a partial clone, this git cannot make safe', error: null };
+    return spawnSync(gitExecutable(), [...h.args, ...sub], { cwd: root, encoding: 'utf8', ...opts, env: { ...process.env, ...opts.env, ...SAFE_ENV, ...h.env } });
 }
 
 /**
@@ -101,5 +130,6 @@ export function diffHeaderPath(line) {
         }
         p = Buffer.from(bytes).toString('utf8');
     }
-    return p === '/dev/null' ? null : p.replace(/^[ab]\//, '');
+    // a name with a control character is not reported (null, like /dev/null): it could forge lines of an answer
+    return p === '/dev/null' || unsafeName(p) ? null : p.replace(/^[ab]\//, '');
 }
