@@ -1,0 +1,89 @@
+name: graph-indexer impact
+description: >-
+  Comments on each pull request what the change breaks or touches: callers whose call no longer fits,
+  uses of removed names, who depends on the changed files and which tests cover them, as Mermaid charts.
+author: MaquinaTech
+branding:
+  icon: git-pull-request
+  color: blue
+
+# Usage (the checkout needs the base commit, hence fetch-depth: 0; the default merge-commit checkout
+# and a checkout of the head commit both work):
+#
+#   on: pull_request
+#   permissions: { contents: read, pull-requests: write }
+#   jobs:
+#     impact:
+#       runs-on: ubuntu-latest
+#       steps:
+#         - uses: actions/checkout@v7
+#           with: { fetch-depth: 0 }
+#         - uses: MaquinaTech/graph-indexer@v3
+#
+# Runs on the `pull_request` event. Do not use `pull_request_target`: that would hand a write token to a
+# job that reads the pull request's code. On pull requests from forks GitHub gives a read-only token;
+# the report then goes to the job summary only.
+
+inputs:
+  base:
+    description: Revision to compare with. Default, the merge base of the pull request's base branch and its head.
+    required: false
+    default: ""
+  depth:
+    description: Levels of callers followed in the impact chart.
+    required: false
+    default: "2"
+  comment:
+    description: Post (and keep updated) one comment on the pull request. The job summary is always written.
+    required: false
+    default: "true"
+  fail-on:
+    description: "`breaks` fails the job when a change breaks a caller or a use the index sees; `none` never fails."
+    required: false
+    default: "none"
+  github-token:
+    description: Token used to post the comment.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  breaking:
+    description: Uses the index sees broken by the change.
+    value: ${{ steps.report.outputs.breaking }}
+  review:
+    description: Uses to review (a caller of something that changed shape).
+    value: ${{ steps.report.outputs.review }}
+
+runs:
+  using: composite
+  steps:
+    - name: A Node.js release graph-indexer supports
+      id: node
+      shell: bash
+      run: |
+        # the release lines graph-indexer's `engines` admits: ^22.23.5 || ^24.22.3 || >=26.13.1
+        ok=$(node -e 'const [a,b,c]=process.versions.node.split(".").map(Number), ge=(x,y,z)=>b>y||(b===y&&c>=z); console.log(a===22?ge(22,23,5):a===24?ge(24,22,3):a===26?ge(26,13,1):a>26)' 2>/dev/null || echo false)
+        echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+    - if: steps.node.outputs.ok != 'true'
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: "24"
+
+    # graph-indexer has no dependencies: it runs from the action's own checkout, at the version the
+    # workflow pinned with `@`, with nothing downloaded.
+    - name: Index and report
+      id: report
+      shell: bash
+      env:
+        GI_BIN: ${{ github.action_path }}/bin/graph-indexer.mjs
+        GI_BASE: ${{ inputs.base }}
+        GI_BASE_REF: ${{ github.event.pull_request.base.sha }}
+        GI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        GI_PR: ${{ github.event.pull_request.number }}
+        GI_DEPTH: ${{ inputs.depth }}
+        GI_COMMENT: ${{ inputs.comment }}
+        GI_FAIL_ON: ${{ inputs.fail-on }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GRAPH_INDEXER_RESIDENT: "0"
+      run: node "${{ github.action_path }}/integrations/github-action/report.mjs"

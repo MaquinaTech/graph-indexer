@@ -23,10 +23,24 @@ export function gitRootOf(dir) {
     }
 }
 
-/** Folders that are never a project: the home directory and the filesystem root. */
-export function tooBroad(dir) {
-    const d = path.resolve(dir);
-    return d === path.parse(d).root || d === path.resolve(os.homedir());
+/**
+ * Folders that are never a project: the home directory, anything above it (`/Users`, `C:\\Users`) and the
+ * filesystem root. Compared by real path, and without regard to case where the filesystem ignores it
+ * (Windows, macOS), because a client may spell the home directory `c:\\Users\\x` where the system says `C:\\Users\\x`.
+ * `platform`, `home` and `pathMod` can be injected for tests.
+ */
+export function tooBroad(dir, { platform = process.platform, home = os.homedir(), pathMod = path } = {}) {
+    const fold = platform === 'win32' || platform === 'darwin';
+    const norm = (p) => {
+        let r;
+        try { r = pathMod === path ? fs.realpathSync.native(p) : pathMod.resolve(p); } catch { r = pathMod.resolve(p); }
+        r = pathMod.resolve(r);
+        return fold ? r.toLowerCase() : r;
+    };
+    const d = norm(dir), h = norm(home), root = pathMod.parse(d).root;
+    if (d === root || d === h) return true;
+    const rel = pathMod.relative(d, h);
+    return rel !== '' && !rel.startsWith('..') && !pathMod.isAbsolute(rel);   // the home directory is inside it
 }
 
 /** A root's folder: only file:// URIs that name an existing directory. */

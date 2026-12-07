@@ -33,6 +33,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CodeIntel } from '../src/query/intel.mjs';
 import { tsSetup } from './agentic/tsconfig.mjs';
@@ -49,7 +50,13 @@ const scope = opt('--scope', 'packages/core,packages/common').split(',');
 const N = Number(opt('--n', 150));
 const seed = Number(opt('--seed', 7));
 const root = path.resolve(opt('--fixture-dir', path.join(here, '../test/fixtures')), fixture);
-const tsPath = opt('--typescript', process.env.TYPESCRIPT_PATH ?? '/opt/node22/lib/node_modules/typescript');
+// the oracle: --typescript, TYPESCRIPT_PATH, or a global install (npm install -g typescript)
+const tsPath = opt('--typescript', null) ?? process.env.TYPESCRIPT_PATH ?? (() => {
+    const globalRoot = spawnSync('npm', ['root', '-g'], { encoding: 'utf8', shell: process.platform === 'win32' }).stdout?.trim();
+    const found = ['/opt/node22/lib/node_modules/typescript', globalRoot && path.join(globalRoot, 'typescript')].find(p => p && fs.existsSync(path.join(p, 'package.json')));
+    if (!found) { console.error('TypeScript is the oracle: npm install -g typescript (or set TYPESCRIPT_PATH / --typescript)'); process.exit(2); }
+    return found;
+})();
 const ts = createRequire(import.meta.url)(tsPath);
 
 function rng(s) { return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; }

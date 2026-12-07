@@ -17,6 +17,7 @@
  *   graph-indexer outline  [path]   [--focus TEXT] [--max-tokens N]
  *   graph-indexer files    <text|glob> [--path P]
  *   graph-indexer demo                             grep versus exact uses, on this repository
+ *   graph-indexer viz      [symbol] [--out FILE] [--no-open]   the picture: atlas, reveal, ripple
  *
  * The query commands print exactly what the MCP tools return, so humans (and agents limited to a
  * shell) get the same answers.
@@ -98,6 +99,32 @@ async function runTools(calls) {
 }
 
 /**
+ * `--format mermaid|json` of refs, callgraph, impact and check: the view models of src/viz, from the
+ * same queries as the text. mermaid: one fenced block per model (ready for a GitHub comment); json:
+ * the model, or an array of them when several. Without the option the text output is untouched.
+ */
+function takeFormat() {
+    const f = opt('--format');
+    if (f == null) return null;
+    if (f !== 'mermaid' && f !== 'json') { process.stderr.write(`--format takes mermaid or json, not "${f}"\n`); process.exitCode = 2; return false; }
+    return f;
+}
+async function printModels(format, build) {
+    if (rejectUnknownOptions()) return;
+    const intel = await openIntel({ quiet: true });
+    try {
+        const models = (await build(intel)).filter(Boolean);
+        const { toMermaidBlocks } = await import('../src/viz/mermaid.mjs');
+        const { safeText } = await import('../src/util/safe-text.mjs');
+        if (!models.length) { process.stderr.write('graph-indexer: nothing found to draw (no such symbol?)\n'); process.exitCode = 1; return; }
+        // a model that carries an error (a failed check) is still printed, so a caller can read `.error`, but the exit code says it failed
+        for (const m of models) if (m.error) { process.stderr.write(`graph-indexer: ${safeText(m.error)}\n`); process.exitCode = 1; }
+        // safeText turns raw bidi/separator characters into `\uXXXX` text, which is also valid JSON
+        process.stdout.write(safeText(format === 'mermaid' ? toMermaidBlocks(models) : JSON.stringify(models.length === 1 ? models[0] : models, null, 2)) + '\n');
+    } finally { intel.close(); }
+}
+
+/**
  * Answer hooks and CLI queries for this index over the repository's local socket (see
  * src/cli/resident.mjs). Resolves to null when another process already does.
  */
@@ -139,6 +166,9 @@ Usage:
   graph-indexer grep <regex> [--path P] [--literal|-F] [-i] [--limit N]
   graph-indexer files <text|glob> [--path P] [--limit N]    find files by path or name
   graph-indexer demo                               a method that shares its name: grep versus its exact uses
+  graph-indexer viz [symbol] [--out file.html] [--no-open] [--depth N]
+                                                   the atlas of the repository and, for a symbol, how grep and the index read it
+                                                   and what changing it reaches: a local page (127.0.0.1, token in the URL), or a file
   graph-indexer report                             summary to paste into an issue (no paths, names or code)
   graph-indexer routes [path | METHOD /path]       HTTP routes and their handlers
   graph-indexer inject [token | class]             dependency injection: tokens, providers, injection points
@@ -146,12 +176,12 @@ Usage:
   graph-indexer read <target>… [--full] [--max-lines N]   symbols (Class.method), ranges (file:10-80) or files,
                                                    with where each name they use is defined
   graph-indexer symbol <name>… [--no-code]         one or several definitions
-  graph-indexer refs <name> [--kind call|type|inherit|new|value|decorator] [--path P] [--no-tests]
-  graph-indexer callgraph <name> [--direction callers|callees|both] [--depth N] [--no-tests]
-  graph-indexer impact [--symbols a,b] [--files x,y] [--diff] [--depth N]
+  graph-indexer refs <name> [--kind call|type|inherit|new|value|decorator] [--path P] [--no-tests] [--format mermaid|json]
+  graph-indexer callgraph <name> [--direction callers|callees|both] [--depth N] [--no-tests] [--format mermaid|json]
+  graph-indexer impact [<symbol>…] [--symbols a,b] [--files x,y] [--diff] [--depth N] [--format mermaid|json]
   graph-indexer rename <symbol> <new-name> [--write] [--min-confidence exact|high]
   graph-indexer outline [path] [--focus TEXT] [--max-tokens N]
-  graph-indexer check [--files x,y] [--base REV]     verify uncommitted edits
+  graph-indexer check [--files x,y] [--base REV] [--format mermaid|json]   verify uncommitted edits
   graph-indexer hook post-tool|session-start|subagent-start   agent hook (JSON on stdin)
   graph-indexer semantic install|status        optional static code-embedding model (32 MB, MIT) for
                                                    search in words; used with GRAPH_INDEXER_SEMANTIC=1
@@ -171,20 +201,28 @@ async function main() {
             const { pickRoot } = await import('../src/mcp/roots.mjs');
             // one index at a time: the folder named with --repo, else the one the client says is open
             // (MCP roots), else the working directory's repository; never the home directory
-            let current = null;     // { root, intel, resident }
+            let current = null;     // { root, intel, resident, close }
+            const records = new Map(); // root -> record, until closed: a root has one index at a time, even while retired
             const openAt = async (root) => {
-                if (current?.root === root) return { intel: current.intel, ready: current.intel.ready };
+                const known = records.get(root);
+                if (known) {   // the current index, or one the client left and has come back to (not closed yet): reuse it
+                    const prev = current; current = known;
+                    if (prev && prev !== known) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
+                    return { intel: known.intel, ready: known.intel.ready, close: known.close };
+                }
                 const intel = await openIntel({ watch: true, background: true, quiet: true, at: root });
                 intel.ready.then((r) => r && log(`index ready: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
                 const prev = current;
-                current = { root, intel, resident: null };
-                const mine = current;
+                const mine = { root, intel, resident: null, closed: false };
+                // the server calls this when it has moved away from this index and its last call has finished
+                mine.close = () => { if (mine.closed) return; mine.closed = true; if (records.get(root) === mine) records.delete(root); mine.resident?.close?.(); intel.close(); };
+                current = mine; records.set(root, mine);
                 // a read-only server answers CLI queries over its socket read-only too: it never writes for a client that asks it to
-                serveResident(intel, { readOnly }).then((r) => { if (current === mine) mine.resident = r; else r?.close?.(); }).catch((e) => log(`resident: ${e.message}`));
-                if (prev) { log(`the client opened ${root}; indexing it instead of ${prev.root}`); prev.resident?.close?.(); prev.intel.close(); }
-                return { intel, ready: intel.ready };
+                serveResident(intel, { readOnly }).then((r) => { if (mine.closed) r?.close?.(); else mine.resident = r; }).catch((e) => log(`resident: ${e.message}`));
+                if (prev) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
+                return { intel, ready: intel.ready, close: mine.close };
             };
-            const close = () => { current?.intel.close(); process.exit(0); };
+            const close = () => { current?.close(); process.exit(0); };
             let server;
             if (repoArg) {
                 const opened = await openAt(path.resolve(repoArg));
@@ -276,17 +314,49 @@ async function main() {
             return runTools((targets.length ? targets : ['']).map(t => ['get_symbol', { symbol: t, include_code: !noCode, max_lines: maxLines }]));
         }
         case 'refs': {
+            const format = takeFormat(); if (format === false) return;
+            if (format) {
+                const { revealModel } = await import('../src/viz/model.mjs');
+                const kind = opt('--kind', 'all'), pathF = opt('--path'), limitS = opt('--limit'), noTests = flag('--no-tests');
+                if (!['all', 'call', 'type', 'inherit', 'new', 'value', 'decorator'].includes(kind)) { process.stderr.write(`--kind takes all, call, type, inherit, new, value or decorator, not "${kind}"\n`); process.exitCode = 2; return; }
+                const limit = limitS == null ? undefined : Number(limitS);
+                if (limit !== undefined && !(limit >= 1)) { process.stderr.write('--limit takes a number of at least 1\n'); process.exitCode = 2; return; }
+                if (rejectUnknownOptions()) return;
+                const name = argv.join(' '); argv.length = 0;
+                return printModels(format, async (intel) => [await revealModel(intel, name, { kinds: kind === 'all' ? null : [kind], path: pathF || null, includeTests: !noTests, limit })]);
+            }
             const kind = opt('--kind', 'all'); const noTests = flag('--no-tests'); const limit = Number(opt('--limit', 80)); const pathF = opt('--path');
             return runTool('find_references', { symbol: argv.join(' '), kind, include_tests: !noTests, limit, ...(pathF ? { path: pathF } : {}) });
         }
         case 'callgraph': {
+            const format = takeFormat(); if (format === false) return;
+            if (format) {
+                const { rippleModel } = await import('../src/viz/model.mjs');
+                const depth = Number(opt('--depth', 2)), direction = opt('--direction'), limitS = opt('--limit'), noTests = flag('--no-tests');
+                // the picture is what a change reaches: callers. Callees are not drawn, so asking for them is refused, not ignored
+                if (direction != null && direction !== 'callers') { process.stderr.write(direction === 'callees' || direction === 'both' ? `--direction ${direction} is not drawn: --format shows the callers (use --direction callers, or leave it out)\n` : `--direction takes callers, callees or both, not "${direction}"\n`); process.exitCode = 2; return; }
+                const limit = limitS == null ? undefined : Number(limitS);
+                if (limit !== undefined && !(limit >= 1)) { process.stderr.write('--limit takes a number of at least 1\n'); process.exitCode = 2; return; }
+                if (rejectUnknownOptions()) return;
+                const name = argv.join(' '); argv.length = 0;
+                return printModels(format, async (intel) => [rippleModel(intel, name, depth, { includeTests: !noTests, ...(limit ? { maxNodes: limit } : {}) })]);
+            }
             const direction = opt('--direction', 'both'); const depth = Number(opt('--depth', 2)); const limit = Number(opt('--limit', 40)); const noTests = flag('--no-tests');
             return runTool('call_graph', { symbol: argv.join(' '), direction, depth, limit, include_tests: !noTests });
         }
         case 'impact': {
+            const format = takeFormat(); if (format === false) return;
             const symbols = (opt('--symbols') ?? '').split(',').filter(Boolean);
             const files = (opt('--files') ?? '').split(',').filter(Boolean);
             const diff = flag('--diff'); const depth = Number(opt('--depth', 3));
+            if (format) {
+                // `impact <symbol…> --format …`: one chart per symbol; --files / --diff: one chart for the change set
+                if (rejectUnknownOptions()) return;
+                const named = argv.filter(a => !a.startsWith('--')); argv.length = 0;
+                const { rippleModel } = await import('../src/viz/model.mjs');
+                return printModels(format, async (intel) => [...[...symbols, ...named].map(n => rippleModel(intel, n, depth)),
+                    ...(files.length || diff ? [rippleModel(intel, null, depth, { files, diff })] : [])]);
+            }
             return runTool('change_impact', { symbols, files, diff, depth });
         }
         case 'hook': {
@@ -294,12 +364,58 @@ async function main() {
             return runHook(argv.shift() ?? '', { repo: repoArg, version: pkg.version });
         }
         case 'check': {
+            const format = takeFormat(); if (format === false) return;
             const files = (opt('--files') ?? '').split(',').filter(Boolean); const base = opt('--base', 'HEAD');
+            if (format) { const { checkModel } = await import('../src/viz/model.mjs'); return printModels(format, async (intel) => [await checkModel(intel, { base, files })]); }
             return runTool('check_changes', { files, base });
         }
         case 'rename': {
             const write = flag('--write'); const min = opt('--min-confidence', 'exact');
             return runTool('rename_symbol', { symbol: argv[0], new_name: argv[1], apply: write, min_confidence: min });
+        }
+        case 'viz': {
+            // the picture of what the index knows: the atlas of the repository and, for a symbol, how grep and the index
+            // read it (reveal) and what changing it reaches (ripple). A local page, or a file with --out
+            const out = opt('--out'); const noOpen = flag('--no-open'); const depth = Number(opt('--depth', 3));
+            if (rejectUnknownOptions()) return;
+            const name = argv.join(' ').trim(); argv.length = 0;
+            const intel = await openIntel({ quiet: true });
+            let html;
+            try {
+                const { atlasModel, revealModel, rippleModel, checkModel } = await import('../src/viz/model.mjs');
+                const { renderPage } = await import('../src/viz/page.mjs');
+                let target = name;
+                if (!target) {
+                    const { pickShowcase } = await import('../src/query/showcase.mjs');
+                    log('looking for a method whose name other code shares…');
+                    target = (await pickShowcase(intel, { candidates: 4 }))?.sym.qname ?? '';
+                }
+                const models = [atlasModel(intel)];
+                if (target) {
+                    const reveal = await revealModel(intel, target);
+                    if (!reveal) { process.stderr.write(`No symbol named "${target}".\n`); process.exitCode = 1; return; }
+                    models.push(reveal, rippleModel(intel, target, depth));
+                }
+                try { const c = await checkModel(intel); if (c.files) models.push(c); } catch { /* not a git repository, or nothing to compare */ }
+                html = renderPage(models, { version: pkg.version, title: `graph-indexer: ${path.basename(intel.root)}` });
+            } finally { intel.close(); }
+            if (out) {
+                fs.writeFileSync(path.resolve(out), html);
+                process.stdout.write(`${path.resolve(out)} (${(html.length / 1048576).toFixed(1)} MB, open it in a browser)\n`);
+                return;
+            }
+            const { serveViz } = await import('../src/viz/server.mjs');
+            const srv = await serveViz(html);
+            process.stdout.write(`${srv.url}\nServing on 127.0.0.1 only; closes after 30 idle minutes or Ctrl+C.\n`);
+            const stop = () => { srv.close().then(() => process.exit(0)); };
+            for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, stop);
+            if (!noOpen) {
+                const { spawn } = await import('node:child_process');
+                const [bin, args] = process.platform === 'darwin' ? ['open', [srv.url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', srv.url]] : ['xdg-open', [srv.url]];
+                try { const c = spawn(bin, args, { stdio: 'ignore', detached: true }); c.on('error', () => log('could not open a browser: open the URL above')); c.unref(); } catch { /* the URL is printed */ }
+            }
+            await srv.closed;
+            return;
         }
         case 'demo': return runTool('demo', {});
         case 'routes': return runTool('routes', { filter: argv.join(' ') });

@@ -4,7 +4,7 @@
   "mcpServers": {
     "graph-indexer": {
       "command": "npx",
-      "args": ["-y", "--prefix", "/", "graph-indexer@3", "serve"]
+      "args": ["-y", "--prefix", "${extensionPath}${/}integrations", "graph-indexer@3", "serve"]
     }
   }
 }

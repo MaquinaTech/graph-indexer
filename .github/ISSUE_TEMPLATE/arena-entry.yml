@@ -1,0 +1,69 @@
+name: Add or correct a tool in the arena
+description: Add your code-intelligence tool to the open leaderboard, or correct how your tool is run
+title: "Arena: <tool name>"
+labels: ["arena"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The arena scores tools against compiler and type-checker oracles (see docs/LEADERBOARD.md). We run your tool with **your recommended installation** and publish the result, including any disagreement. You can also open a pull request with the entry in `bench/arena/systems.json` (see bench/arena/CONTRIBUTING.md).
+  - type: input
+    id: tool
+    attributes:
+      label: Tool name and repository
+      placeholder: "MyTool, https://github.com/org/mytool"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version to measure (pinned)
+      placeholder: "1.2.3"
+    validations:
+      required: true
+  - type: textarea
+    id: install
+    attributes:
+      label: Installation command recommended by your README
+      description: Exactly as you would have a user run it. Say if an agent installer rewrites user configuration, and how to avoid that.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: server
+    attributes:
+      label: MCP server command and environment variables
+      description: The command that starts your MCP server on a repository, and the command that builds its index (if separate). Include documented options that matter (telemetry off, no background daemon, tool allowlists).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: refs
+    attributes:
+      label: The tool that answers "where is X used", and its arguments
+      description: From `node bench/arena/arena.mjs tools --system NAME`, or from your docs. Name the tool, its arguments, and what its answer contains (lines of uses, or referencing declarations).
+    validations:
+      required: true
+  - type: dropdown
+    id: maintainer
+    attributes:
+      label: Are you a maintainer of this tool?
+      options:
+        - "Yes"
+        - "No, I use it"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Is this a new tool or a correction to an existing entry?
+      options:
+        - New tool
+        - Correction to an existing entry (CodeGraph, codebase-memory-mcp, ...)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything the measurement should know (limits on the answer, known blind spots, languages supported). Claims about a measured tool are welcome as corrections; we re-run and publish both results if we still disagree.

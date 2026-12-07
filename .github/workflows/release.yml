@@ -1,0 +1,65 @@
+name: Release
+
+# Publishes to npm when a GitHub release is published, with npm trusted publishing (OIDC, no token
+# stored in the repository) and provenance: npm shows that the package was built here, from the
+# tagged commit. One-time setup on npmjs.com: package graph-indexer → Settings → Trusted publisher →
+# GitHub Actions, repository MaquinaTech/graph-indexer, workflow release.yml.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # the OIDC token npm exchanges for a one-off publish credential
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: The tag names the package version
+        run: |
+          V=$(node -p "require('./package.json').version")
+          [ "${GITHUB_REF_NAME}" = "v$V" ] || { echo "tag ${GITHUB_REF_NAME} does not match package.json $V"; exit 1; }
+          node -e "const s=require('./server.json'); if (s.version !== '$V' || s.packages[0].version !== '$V') { console.error('server.json version mismatch'); process.exit(1); }"
+
+      # No install step: graph-indexer has no dependencies.
+      - name: Tests
+        run: npm test
+
+      - name: npm 11.5.1 or later (trusted publishing)
+        run: |
+          old=$(node -e "const [a,b,c]=process.argv[1].split('.').map(Number); console.log(a<11||(a===11&&(b<5||(b===5&&c<1))))" "$(npm --version)")
+          if [ "$old" = "true" ]; then npm install -g npm@11; fi
+          npm --version
+
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
+
+      # The official MCP Registry entry (server.json) is published by hand with `mcp-publisher publish`
+      # after this job: see the release checklist.
+
+  # `uses: MaquinaTech/graph-indexer@v3` (the GitHub Action) follows the latest 3.x release.
+  major-tag:
+    needs: publish
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Move the major tag
+        run: |
+          MAJOR="${GITHUB_REF_NAME%%.*}"
+          case "$MAJOR" in v[0-9]*) ;; *) echo "not a vX.Y.Z tag: $GITHUB_REF_NAME"; exit 1;; esac
+          git tag -f "$MAJOR" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$MAJOR"
