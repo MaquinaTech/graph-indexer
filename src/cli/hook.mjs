@@ -26,6 +26,7 @@
  * repository, with the index already open (src/cli/resident.mjs); otherwise the hook opens the
  * index itself and starts a daemon for the next calls.
  */
+import { safeText } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,6 +60,7 @@ const isCursor = (input) => /^[a-z]/.test(input.hook_event_name ?? '') || input.
 /** What the hook prints for `context` in the calling host's format, or null for nothing. */
 function format(event, context, input = {}, max = MAX_CONTEXT) {
     if (!context) return null;
+    context = safeText(context);
     const text = context.length > max ? context.slice(0, max - 1) + '…' : context;
     const out = isCursor(input) ? { additional_context: text } : { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
     return JSON.stringify(out);
@@ -182,7 +184,8 @@ function shellWords(s) {
 
 /** The pattern of a grep-like shell command (first non-option word, or the value of -e). */
 export function grepPattern(command) {
-    const m = SEARCH_CMD.exec(command ?? '');
+    // SEARCH_CMD backtracks quadratically on a long command of many spaces; a pattern sits at its start
+    const m = SEARCH_CMD.exec(String(command ?? '').slice(0, 4096));
     if (!m) return null;
     const words = shellWords(m[2]);
     for (let i = 0; i < words.length; i++) {

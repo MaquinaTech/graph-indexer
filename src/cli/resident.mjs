@@ -33,6 +33,15 @@ const PROTOCOL = 1;
 const MAX_REQUEST = 8 * 1024 * 1024;
 const WIN = process.platform === 'win32';
 
+/**
+ * Windows: the file holding the resident's random pipe id, in the user's own profile, never in the
+ * repository (a repository could ship one, and its name would then be known to anyone).
+ */
+function pipeIdFile(abs) {
+    const hash = crypto.createHash('sha256').update(abs).digest('hex').slice(0, 16);
+    return path.join(process.env.LOCALAPPDATA || os.homedir(), 'graph-indexer', 'pipes', `${hash}.id`);
+}
+
 /** Where the resident for `root` listens. */
 export function socketPath(root) {
     const abs = path.resolve(root);
@@ -41,7 +50,7 @@ export function socketPath(root) {
     // answer as the resident: the name carries a random id kept in the private data directory
     if (WIN) {
         let id = '';
-        try { id = fs.readFileSync(path.join(abs, '.graph-indexer', 'resident.pipe-id'), 'utf8').trim(); } catch { /* no resident yet */ }
+        try { id = fs.readFileSync(pipeIdFile(abs), 'utf8').trim(); } catch { /* no resident yet */ }
         return /^[0-9a-f]{32}$/.test(id) ? `\\\\.\\pipe\\graph-indexer-${hash}-${id}` : null;
     }
     const inRepo = path.join(abs, DATA_DIR_NAME, 'resident.sock');
@@ -131,7 +140,7 @@ export async function startResident({ root, version, handle, log = () => {}, idl
     if (!WIN) { try { fs.unlinkSync(file); } catch { /* none */ } }
     else {
         // a fresh pipe id for this resident (see socketPath)
-        const idFile = path.join(path.resolve(root), DATA_DIR_NAME, 'resident.pipe-id');
+        const idFile = pipeIdFile(path.resolve(root));
         try {
             fs.mkdirSync(path.dirname(idFile), { recursive: true });
             fs.writeFileSync(idFile, crypto.randomBytes(16).toString('hex'), { mode: 0o600 });
