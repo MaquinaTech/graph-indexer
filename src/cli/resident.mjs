@@ -141,10 +141,14 @@ export async function startResident({ root, version, handle, log = () => {}, idl
     else {
         // a fresh pipe id for this resident (see socketPath)
         const idFile = pipeIdFile(path.resolve(root));
+        const id = crypto.randomBytes(16).toString('hex');
         try {
             fs.mkdirSync(path.dirname(idFile), { recursive: true });
-            fs.writeFileSync(idFile, crypto.randomBytes(16).toString('hex'), { mode: 0o600 });
+            fs.writeFileSync(idFile, id, { mode: 0o600 });
         } catch (e) { log(`resident: cannot write ${idFile} (${e.message}); not listening`); return null; }
+        // hook clients of 3.2.0 and earlier read the id from the repository's data directory: written
+        // there too so they still relay (they alone keep trusting that copy)
+        try { fs.writeFileSync(path.join(path.resolve(root), DATA_DIR_NAME, 'resident.pipe-id'), id, { mode: 0o600 }); } catch { /* old clients start their own */ }
         file = socketPath(root);
     }
 

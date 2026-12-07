@@ -61,8 +61,9 @@ file in the indexed tree; a few need a hostile tool call.
 - **Windows.** Without git on PATH, graph-indexer runs no git rather than a bare `git`, which Windows
   looks up in the repository first. The npx prefix `init` writes is the user's profile, not `C:\`,
   where any user can create `node_modules`. The resident's random pipe id is kept in the user's
-  profile (`%LOCALAPPDATA%\graph-indexer\pipes`), not in the repository, where a repository could
-  ship a known one.
+  profile (`%LOCALAPPDATA%\graph-indexer\pipes`), where the hook clients now read it, not in the
+  repository, where a repository could ship a known one (a copy stays there for the hook clients of
+  3.2.0 and earlier, which still read it).
 
 ### Fixed
 
