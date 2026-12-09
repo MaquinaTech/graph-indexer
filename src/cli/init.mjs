@@ -7,6 +7,7 @@
  * also writes, unless --no-helper, the structural helper sub-agent (.claude/agents/code-structure.md,
  * src/cli/helper.mjs). Idempotent.
  */
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,13 +52,24 @@ const AGENTS = {
     devin: { label: 'Devin Desktop / Devin CLI', file: null, detect: ['.devin', '.windsurf', '.windsurfrules'], instructions: 'AGENTS.md' },
 };
 
-function readJson(p) {
-    try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\s*\/\/.*$/gm, '')); } catch { return null; }
+/**
+ * A text file of the repository init reads before it edits it. Only a regular file up to 4 MB: a
+ * committed `CLAUDE.md` linked to /dev/zero or a FIFO would otherwise hang init or fill memory.
+ */
+function readRegular(file) {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > 4_000_000) throw new Error(`${file} is not a regular file of at most 4 MB; not read`);
+    return fs.readFileSync(file, 'utf8');
 }
 
-// --prefix /: npx would otherwise run a graph-indexer 3.x found in the repository's own node_modules
-// (code the repository ships) instead of the published package
-const NPX_ARGS = ['-y', '--prefix', '/', 'graph-indexer@3'];
+function readJson(p) {
+    try { return JSON.parse(readRegular(p).replace(/^\s*\/\/.*$/gm, '')); } catch { return null; }
+}
+
+// --prefix: npx would otherwise run a graph-indexer 3.x found in the repository's own node_modules
+// (code the repository ships) instead of the published package. `/` on Unix (only root writes there);
+// on Windows `/` is C:\, where any user may create node_modules, so the user's own profile instead
+const NPX_ARGS = ['-y', '--prefix', process.platform === 'win32' ? os.homedir() : '/', 'graph-indexer@3'];
 
 /**
  * npx, by absolute path on Windows: there a bare `npx` is looked up in the working directory (the
@@ -97,7 +109,9 @@ function writeInRepo(repo, file, content) {
     let dir = path.dirname(file);
     while (!fs.existsSync(dir)) dir = path.dirname(dir);
     let link = false;
-    try { link = fs.lstatSync(file).isSymbolicLink(); } catch { /* a new file */ }
+    let other = false;
+    try { const st = fs.lstatSync(file); link = st.isSymbolicLink(); other = !link && !st.isFile(); } catch { /* a new file */ }
+    if (other) throw new Error(`${path.relative(repo, file)} is not a regular file (a FIFO, a device, a directory); not written`);
     if (link || !inside(dir)) throw new Error(`${path.relative(repo, file)} leads outside the repository (a symbolic link); not written`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (!inside(path.dirname(file))) throw new Error(`${path.relative(repo, file)} leads outside the repository (a symbolic link); not written`);
@@ -106,7 +120,7 @@ function writeInRepo(repo, file, content) {
 
 function upsertBlock(repo, file, dryRun) {
     const exists = fs.existsSync(file);
-    const text = exists ? fs.readFileSync(file, 'utf8') : '';
+    const text = exists ? readRegular(file) : '';
     let next;
     if (text.includes(BLOCK_START) && text.includes(BLOCK_END)) {
         next = text.replace(new RegExp(`${BLOCK_START}[\\s\\S]*?${BLOCK_END}`), SNIPPET);
@@ -136,7 +150,8 @@ function cliCommand(local) {
     const bin = path.resolve(here, '../../bin/graph-indexer.mjs');
     if (local) return `${JSON.stringify(process.execPath)} ${JSON.stringify(bin)}`;
     const installed = installedBin();
-    return installed ? JSON.stringify(installed) : [npxCommand() === 'npx' ? 'npx' : JSON.stringify(npxCommand()), ...NPX_ARGS].join(' ');
+    // a shell command line: a profile path with a space (C:\Users\Ana María) is quoted
+    return installed ? JSON.stringify(installed) : [npxCommand() === 'npx' ? 'npx' : JSON.stringify(npxCommand()), ...NPX_ARGS.map(a => (/\s/.test(a) ? JSON.stringify(a) : a))].join(' ');
 }
 
 /** The command that starts graph-indexer, as an argv array (for the OpenCode/Kilo Code plugin). */
@@ -162,7 +177,7 @@ function writeOpenCodePlugin(repo, local, dryRun) {
     const out = [];
     for (const rel of targets) {
         const file = path.join(repo, rel);
-        const same = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === src;
+        const same = fs.existsSync(file) && readRegular(file) === src;
         if (!same && !dryRun) {
             writeInRepo(repo, file, src);
         }
@@ -208,7 +223,7 @@ function upsertClaudeHelper(repo, dryRun) {
     const rel = `.claude/agents/${HELPER_NAME}.md`;
     const file = path.join(repo, rel);
     const want = claudeAgentFile();
-    const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+    const have = fs.existsSync(file) ? readRegular(file) : null;
     if (have === want) return `Claude Code: structural helper already in ${rel}`;
     if (have != null && !have.includes("graph-indexer's index")) return `Claude Code: ${rel} exists and is not graph-indexer's, so it was left as is`;
     if (!dryRun) {
@@ -240,7 +255,7 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
         if (a.file) {
             const rel = configFile(a, repo);
             const file = path.join(repo, rel);
-            const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+            const raw = fs.existsSync(file) ? readRegular(file) : null;
             const entry = serverEntry(a, { local });
             // never rewrite a file whose comments or JSONC syntax a JSON round trip would lose
             const cfg = raw == null ? {} : readJson(file);
@@ -276,14 +291,14 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     }
     // keep the index out of version control
     const gi = path.join(repo, '.gitignore');
-    const giText = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
+    const giText = fs.existsSync(gi) ? readRegular(gi) : '';
     if (!/^\/?\.graph-indexer\/?$/m.test(giText)) {
         if (!dryRun) writeInRepo(repo, gi, (giText.trimEnd() ? giText.trimEnd() + '\n' : '') + '.graph-indexer/\n');
         report.push('.gitignore: added .graph-indexer/');
     }
     process.stdout.write(`graph-indexer init ${dryRun ? '(dry run) ' : ''}in ${repo}\n  ${report.join('\n  ')}\n\n` +
         `Other agents (Claude Desktop, JetBrains AI Assistant, Cline): add an MCP server with command "npx" and args ${JSON.stringify([...NPX_ARGS, 'serve', '--repo', repo])}.\n` +
-        (dryRun || noDemo ? `Build the index now with: npx ${NPX_ARGS.join(' ')} index   (the server also builds it on first start)\n` : '') +
+        (dryRun || noDemo ? `Build the index now with: npx ${NPX_ARGS.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')} index   (the server also builds it on first start)\n` : '') +
         (hooks ? '' : `Optional: graph-indexer init --hooks adds Claude Code hooks (edit check after each edit, grep disambiguation).\n`));
     if (dryRun || noDemo) return;
     // build the index now (the server would on first start) and show what it answers here
@@ -293,7 +308,8 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     try {
         let last = 0;
         await intel.open({ onProgress: (d, n) => { const now = Date.now(); if (now - last > 1000 || d === n) { last = now; process.stderr.write(`\r[graph-indexer] indexing ${d}/${n} files`); if (d === n) process.stderr.write('\n'); } } });
-        process.stdout.write(`\n${await showcaseText(intel)}\n`);
+        const { safeText } = await import('../util/safe-text.mjs');
+        process.stdout.write(`\n${safeText(await showcaseText(intel))}\n`);
     } catch (e) {
         process.stdout.write(`\nThe index could not be built now (${e.message}); the server builds it on first start.\n`);
     } finally { intel.close(); }

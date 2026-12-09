@@ -21,7 +21,7 @@ import { pathToFileURL } from 'node:url';
 
 const PROTOCOL = 1;
 // the exact release this plugin version runs through npx (never a range): keep it equal to package.json's version
-export const VERSION = '3.2.0';
+export const VERSION = '3.2.1';
 const WIN = process.platform === 'win32';
 
 export function findRepoRoot(start) {
@@ -38,10 +38,11 @@ export function socketPath(root) {
     const abs = path.resolve(root);
     const hash = crypto.createHash('sha256').update(abs).digest('hex').slice(0, 16);
     // a pipe name anyone could compute would let another user of the machine create it first and
-    // answer as the resident: the name carries a random id kept in the private data directory
+    // answer as the resident: the name carries a random id kept in the user's profile
     if (WIN) {
         let id = '';
-        try { id = fs.readFileSync(path.join(abs, '.graph-indexer', 'resident.pipe-id'), 'utf8').trim(); } catch { /* no resident yet */ }
+        // in the user's profile, never in the repository (which could ship a known id)
+        try { id = fs.readFileSync(path.join(process.env.LOCALAPPDATA || os.homedir(), 'graph-indexer', 'pipes', `${hash}.id`), 'utf8').trim(); } catch { /* no resident yet */ }
         return /^[0-9a-f]{32}$/.test(id) ? `\\\\.\\pipe\\graph-indexer-${hash}-${id}` : null;
     }
     const inRepo = path.join(abs, '.graph-indexer', 'resident.sock');

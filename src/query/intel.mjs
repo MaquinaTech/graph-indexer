@@ -18,6 +18,8 @@ import { sigArity, sigParamTypes, simpleParamType } from '../parse/arity.mjs';
 import { escapeRegExp } from '../util/regex.mjs';
 import { gitSync, diffHeaderPath } from '../util/git.mjs';
 
+const MAX_READ_BYTES = 16_000_000;
+
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
 const CALLABLE = new Set(['function', 'method', 'constructor', 'macro']);
 const DEP_KINDS = ['call', 'new', 'inherit', 'type', 'decorator', 'value', 'read'];
@@ -53,7 +55,8 @@ export class CodeIntel {
         // an index the repository ships (a crafted index.db, its -wal) is never opened: it was not
         // built here and would be answered from as if it had been
         if (this.ownDb) {
-            const r = gitSync(this.root, ['ls-files', '-z', '--', DATA_DIR_NAME]);
+            // in any letter case: on macOS and Windows a committed .GRAPH-INDEXER/ is the same directory
+            const r = gitSync(this.root, ['ls-files', '-z', '--', `:(icase)${DATA_DIR_NAME}`], { env: { GIT_LITERAL_PATHSPECS: '0', GIT_GLOB_PATHSPECS: '0', GIT_NOGLOB_PATHSPECS: '0' } });
             const tracked = r.status === 0 ? r.stdout.split('\0').filter(Boolean) : [];
             if (tracked.length) throw new Error(`${DATA_DIR_NAME}/ is committed to this repository (${tracked.length} file${tracked.length === 1 ? '' : 's'}); graph-indexer does not use an index it did not build. Remove it from the repository (git rm -r --cached ${DATA_DIR_NAME}) and run again.`);
         }
@@ -154,6 +157,8 @@ export class CodeIntel {
         const abs = path.join(this.root, rel);
         let st;
         try { st = fs.statSync(abs); } catch { return null; }
+        // a FIFO or a device would block the read forever (a tar can carry one), a huge file fill memory
+        if (!st.isFile() || st.size > MAX_READ_BYTES) return null;
         const key = rel;
         const c = this.fileCache.get(key);
         if (c && c.mtime === st.mtimeMs && c.size === st.size) return c.lines;

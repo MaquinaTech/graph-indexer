@@ -84,14 +84,16 @@ async function runTools(calls) {
     const { askResident, residentRequired } = await import('../src/cli/resident.mjs');
     const root = repoArg ? path.resolve(repoArg) : findRepoRoot(process.cwd());
     const reply = await askResident(root, { op: 'tool', calls }, { version: pkg.version, totalMs: 60_000 });
-    if (reply && typeof reply.out === 'string') { process.stdout.write(reply.out + '\n'); return; }
+    const { safeText } = await import('../src/util/safe-text.mjs');
+    // escaped here too: a resident of another version may answer
+    if (reply && typeof reply.out === 'string') { process.stdout.write(safeText(reply.out) + '\n'); return; }
     if (residentRequired()) { process.stderr.write('graph-indexer: no resident process answers for this repository\n'); process.exitCode = 3; return; }
     const intel = await openIntel({ quiet: true });
     const { callTool } = await import('../src/mcp/tools.mjs');
     try {
         const outs = [];
         for (const [name, args] of calls) outs.push(await callTool(intel, name, args, { cli: true }));
-        process.stdout.write(outs.join('\n\n') + '\n');
+        process.stdout.write(safeText(outs.join('\n\n')) + '\n');
     } finally { intel.close(); }
 }
 
@@ -114,7 +116,8 @@ async function serveResident(intel, { idleMs = 0, onIdle = null, readOnly = fals
                 const { callTool } = await import('../src/mcp/tools.mjs');
                 const outs = [];
                 for (const [name, args] of req.calls) outs.push(await callTool(intel, name, args ?? {}, { cli: true, readOnly }));
-                return outs.join('\n\n');
+                const { safeText } = await import('../src/util/safe-text.mjs');
+                return safeText(outs.join('\n\n'));
             }
             return null;
         },

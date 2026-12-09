@@ -6,6 +6,7 @@
  * hash, so an edit re-embeds only the files it touched. Search is an exact scan over the matrix
  * held in memory (no ANN structure to go stale): ~1 ms per 10k definitions.
  */
+import { readRepoFile } from '../util/paths.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { StaticModel, quantize, semanticEnabled } from './semantic.mjs';
@@ -58,7 +59,7 @@ export class VectorIndex {
                 for (const f of stale.slice(i, i + BATCH)) {
                     s.run('DELETE FROM vectors WHERE file_id = ?', f.id);
                     let src = null;
-                    try { src = fs.readFileSync(path.join(this.ix.root, f.path), 'utf8'); } catch { /* deleted since */ }
+                    src = readRepoFile(this.ix.root, f.path, 2_000_000); // null once deleted, or no longer a regular file
                     if (src != null) {
                         const lines = src.split('\n');
                         const syms = s.all('SELECT id, name, qname, kind, sig, doc, start_line, end_line FROM symbols WHERE file_id = ?', f.id);
