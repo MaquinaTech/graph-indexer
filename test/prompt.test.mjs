@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { CodeIntel } from '../src/query/intel.mjs';
 import { callTool } from '../src/mcp/tools.mjs';
 import { handleHook, programDriven } from '../src/cli/hook.mjs';
-import { promptContext, promptNames, userText } from '../src/cli/prompt.mjs';
+import { loneWords, promptContext, promptNames, userText } from '../src/cli/prompt.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
@@ -263,4 +263,25 @@ test('it gives up at its deadline, with nothing printed, even while the index is
         for (let i = 0; i < 300 && pid && alive(); i++) await new Promise(r => setTimeout(r, 100));
         rmrf(dir);
     }
+});
+
+test('GRAPH_INDEXER_PROMPT_LOG counts the single-word definitions a prompt names, and whether it got context', async () => {
+    assert.deepEqual(loneWords('Who uses Router? `Parser` fails on TIMEOUT in getUserById, JavaScript').filter(w => w !== 'Who'), ['Router', 'TIMEOUT']);
+    const dir = makeRepo({ 'src/r.ts': 'export class Router {}\nexport const TIMEOUT = 5;\nexport function getUserById(id: number) { return id; }\nexport const u = () => getUserById(1);\nexport const r = new Router();\n' });
+    const ix = new CodeIntel({ root: dir });
+    await ix.open();
+    ix.close();
+    const log = path.join(dir, 'prompt-log.jsonl');
+    const hook = (prompt, env = {}) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: dir, session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_PROMPT_LOG: log, ...env } });
+    try {
+        assert.equal(hook('Who uses Router? The TIMEOUT is too low.').stdout, '');
+        assert.match(JSON.parse(hook('Who calls getUserById, and Router?').stdout).hookSpecificOutput.additionalContext, /find_references "getUserById"/);
+        hook('Who uses Router?', { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', GRAPH_INDEXER_PROMPT_HOOK: '' }); // a program's brief: not read
+        const recs = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+        assert.equal(recs.length, 2);
+        assert.deepEqual([recs[0].names, recs[0].lone, recs[0].chars, recs[0].via], [0, ['Router', 'TIMEOUT'], 0, 'none']);
+        assert.deepEqual([recs[1].names, recs[1].lone, recs[1].via], [1, ['Router'], 'child']);
+        assert.ok(recs[1].chars > 0 && recs.every(r => r.session === 's1' && r.ms > 0));
+        assert.ok(!fs.readFileSync(log, 'utf8').includes('too low'), 'the prompt is not logged');
+    } finally { rmrf(dir); }
 });

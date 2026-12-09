@@ -37,6 +37,9 @@ const CODE_SPAN = /`([^`\s]{3,120})`/g;
 // word or acronym (a product, a person, PNG, CLI) is prose as often as code, even when some class
 // in the repository carries it: it counts only written as code, in backticks or as a call
 const CODE_SHAPE = /[a-z][A-Z]|\d[A-Z][a-z]|[A-Z]{2}[a-z]{2}|[A-Za-z\d]_[A-Za-z\d]|[.:#>]/;
+// what CODE_SHAPE leaves out that a definition may carry: a lone capitalized word or acronym (Router,
+// Parser, TIMEOUT). Not looked up, only counted (GRAPH_INDEXER_PROMPT_LOG in src/cli/hook.mjs)
+const LONE = /^(?:[A-Z][a-z\d]+|[A-Z][A-Z\d]+)$/;
 // a request about chains of calls or the effect of a change (English and Spanish). Conservative on
 // purpose: a word missing here only skips call_graph, and find_references is still given
 const CALLERS = /\b(affect\w*|impact\w*|break(s|ing)?|callers of (the )?callers|call (chain|path)s?|chains? of calls|entry points?|ends? up calling|reach(es|ed)?|transitive(ly)?|indirect(ly)?|afecta\w*|impacto|rompe\w*|puntos? de entrada|cadena de llamadas|acaba\w* llamando|llega\w*)\b/i;
@@ -72,6 +75,28 @@ export function promptNames(text) {
         if (call || (CODE_SHAPE.test(id) && !(/^[^.]+\.[^.]+$/.test(id) && specForPath(id)))) add(id, call);
     }
     return names;
+}
+
+/** The single words of a request that promptNames leaves out and a definition may carry (Router, TIMEOUT). */
+export function loneWords(text) {
+    const names = new Set(promptNames(text).map(n => n.id));
+    return [...new Set(analyzeQuery(text).identifiers)].filter(id => id.length >= 3 && LONE.test(id) && !names.has(id));
+}
+
+/**
+ * Which of `words` a definition carries (of the kinds looked up, in a code file), read from the index
+ * at `dbPath` without opening it, and never waiting on it; null when it cannot be read.
+ */
+export async function definedWords(dbPath, words) {
+    if (!words.length) return [];
+    try {
+        const { openReadOnly } = await import('../store/db.mjs');
+        const db = openReadOnly(dbPath);
+        try {
+            const rows = db.prepare(`SELECT DISTINCT s.name, s.kind, f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name_lc IN (${words.map(() => '?').join(', ')})`).all(...words.map(w => w.toLowerCase()));
+            return words.filter(w => rows.some(r => r.name === w && DEFINITIONS.has(r.kind) && codeSpecForPath(r.path)));
+        } finally { db.close(); }
+    } catch { return null; }
 }
 
 /** The definitions the request names, at most MAX_TARGETS: [{ name, sym }]. */
