@@ -400,6 +400,29 @@ async function beforePrompt(input, acquire) {
     } finally { ix.release(); }
 }
 
+/**
+ * What GRAPH_INDEXER_PROMPT_LOG (an absolute path; opt-in) records of each prompt the hook reads, one
+ * JSON line on this machine, never the prompt: how many names it looks up, the single words it
+ * leaves out that a definition carries (Router, TIMEOUT: CODE_SHAPE in src/cli/prompt.mjs), the
+ * length of the context it gave, who answered and its own time from the process's start. Null when
+ * it is off. The lookup reads the index in about 2 ms.
+ */
+async function promptEntry(root, input) {
+    const file = process.env.GRAPH_INDEXER_PROMPT_LOG;
+    if (!file || !path.isAbsolute(file) || programDriven()) return null;
+    const { userText, promptNames, loneWords, definedWords } = await import('./prompt.mjs');
+    const text = userText(input.prompt ?? input.user_prompt);
+    const lone = await definedWords(path.join(root, DATA_DIR_NAME, 'index.db'), loneWords(text));
+    return { file, rec: { at: new Date().toISOString(), root, session: input.session_id ?? null, names: promptNames(text).length, lone } };
+}
+
+function logPrompt(entry, out, via) {
+    if (!entry) return;
+    let chars = 0;
+    try { chars = out ? (JSON.parse(out).hookSpecificOutput?.additionalContext ?? out).length : 0; } catch { chars = out.length; }
+    try { fs.appendFileSync(entry.file, JSON.stringify({ ...entry.rec, chars, via, ms: Math.round(performance.now()) }) + '\n', { mode: 0o600 }); } catch { /* optional */ }
+}
+
 // the lookup rules, for sessions and subagents whose instruction files do not carry them
 const RULES = `How to look code up in this repository (graph-indexer):
 - Several things at once: several tool calls in one message, or one search with alternatives — not one search per turn.
@@ -522,7 +545,7 @@ function handleInChild(event, input, root, started) {
 
 export async function runHook(event, { repo = null, version = null } = {}) {
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
-    let root = null, local = null;
+    let root = null, local = null, entry = null;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on
     // time. The child is left to finish: stopped half way, its update would leave the whole
     // repository to resolve again at the next open (resolve_pending), a pass that on a large one
@@ -532,6 +555,7 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         if (local && local.exitCode === null && local.signalCode === null) {
             try { fs.writeFileSync(finishingMark(root), String(local.pid)); } catch { /* best effort */ }
         } else if (root) spawnResident(root, event);
+        logPrompt(entry, null, 'deadline');
         process.exit(0);
     }, deadlineMs);
     try {
@@ -539,18 +563,24 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
         root = findRepoRoot(repo || input.cwd || process.cwd());
+        if (event === 'prompt') entry = await promptEntry(root, input);
         const { askResident, residentRequired } = await import('./resident.mjs');
         // a prompt in a session a program drives is a brief it wrote, and one that names no code
         // has nothing to look up: nothing to add, and no resident or index to ask
         const skip = event === 'prompt' && (programDriven() || !(await namesCode(input)));
         const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
-        let out = null;
-        if (reply) out = reply.out;
-        else if (!skip && !residentRequired() && !childFinishing(root)) {
-            out = await handleInChild(event, input, root, (c) => { local = c; });
-            spawnResident(root, event);
+        let out = null, via = 'none';
+        if (reply) { out = reply.out; via = 'resident'; }
+        else if (!skip && !residentRequired()) {
+            if (childFinishing(root)) via = 'busy';
+            else {
+                via = 'child';
+                out = await handleInChild(event, input, root, (c) => { local = c; });
+                spawnResident(root, event);
+            }
         }
         if (out) process.stdout.write(out + '\n');
+        logPrompt(entry, out, via);
     } catch { /* fail open */ }
     clearTimeout(timer);
 }

@@ -17,6 +17,17 @@ const { DatabaseSync } = await import('node:sqlite');
 
 export const SCHEMA_VERSION = 12;
 
+/**
+ * A read-only connection for a lookup that must not hold its caller up: it never waits on another
+ * process's lock (it fails instead), and the file is read as an untrusted one (see Store#harden).
+ */
+export function openReadOnly(dbPath) {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try { db.enableDefensive?.(true); } catch { /* older Node */ }
+    db.exec('PRAGMA trusted_schema = OFF;');
+    return db;
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS files (
