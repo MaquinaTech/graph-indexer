@@ -31,7 +31,13 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   - It never waits for the index: while it is missing or its first build runs, it says nothing.
     Otherwise the index is brought up to date first, as before every MCP tool call.
   - It gives up after 3 seconds. A prompt that names no code is answered before any index is
-    opened; `bench/eval-prompt-hook.mjs` measures the time it adds, with and without a resident.
+    opened; `bench/eval-prompt-hook.mjs` measures the time it and `hook post-tool` add, with and
+    without a resident, run directly and through `npx` as the README starts them (about 0.6 s more
+    per call), and the start of the README's own command.
+  - `GRAPH_INDEXER_PROMPT_LOG=<absolute path>` (opt-in, local) appends one JSON line per prompt:
+    the names looked up, the lone capitalized words or acronyms it left out that a definition
+    carries (`Router`, `TIMEOUT`), the length of the context, who answered and its own time; never
+    the prompt. It counts what leaving such words out costs.
   - `init --hooks` does not add it; the README shows the entry for `.claude/settings.json`.
 
 ### Fixed
