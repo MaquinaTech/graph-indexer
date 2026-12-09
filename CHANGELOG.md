@@ -40,6 +40,9 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   own thread, synchronous work that also waits on SQLite's lock while another process writes, so
   the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
   hook at 10 s. The index is now opened by a child process the deadline stops.
+- **An update stopped half way had the whole repository resolved again at every open.** The run
+  that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
+  file had changed since, so each new process (a hook, the CLI) resolved everything once more.
 - **A query naming a function as a call (`render()`) did not take it as an identifier.** The
   closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
   on the function. No query of the search benchmark is written that way.
