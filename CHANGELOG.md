@@ -39,7 +39,11 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 - **A hook could run past its deadline.** Without a resident, it opened and synced the index on its
   own thread, synchronous work that also waits on SQLite's lock while another process writes, so
   the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
-  hook at 10 s. The index is now opened by a child process the deadline stops.
+  hook at 10 s. The index is now opened by a child process, and the hook returns at its deadline
+  while the child goes on: detached, it finishes its update in the background and its late answer
+  is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
+  pass that on a large repository the next deadline would stop too, so without a resident the
+  index would never catch up. Until it is done, other hooks start no second update.
 - **An update stopped half way had the whole repository resolved again at every open.** The run
   that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
   file had changed since, so each new process (a hook, the CLI) resolved everything once more.

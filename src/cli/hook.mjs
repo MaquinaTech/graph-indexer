@@ -481,15 +481,34 @@ function spawnResident(root, event) {
     } catch { /* optional */ }
 }
 
+// the pid of a child that was still updating the index at a hook's deadline (runHook)
+const finishingMark = (root) => path.join(root, DATA_DIR_NAME, 'hook-child.pid');
+
+/**
+ * Whether a child an earlier hook left at its deadline still runs. Its update would be done again
+ * by a new child (or a resident) at the same time: the store takes it, one write transaction after
+ * the other, but each would wait on the other's and repeat its work. A mark older than any update
+ * is not trusted (a pid the system reused).
+ */
+function childFinishing(root) {
+    const mark = finishingMark(root);
+    try {
+        if (Date.now() - fs.statSync(mark).mtimeMs < 30 * 60_000) { process.kill(Number(fs.readFileSync(mark, 'utf8')), 0); return true; }
+    } catch (e) { if (e.code === 'EPERM') return true; } // it runs, as another user
+    try { fs.rmSync(mark, { force: true }); } catch { /* gone */ }
+    return false;
+}
+
 /**
  * handleHook on an index opened by a child process (src/cli/hook-local.mjs): opening and syncing an
- * index can take seconds on a large or stale one, or wait on another process's lock, and a process
- * can be stopped at the deadline wherever it is, a thread blocked in SQLite cannot. Resolves to
- * what the hook prints, or null; `started(child)` gets the process, to stop it.
+ * index can take seconds on a large or stale one, or wait on another process's lock, and the hook
+ * can return at its deadline while a process works on, a thread blocked in SQLite cannot. The child
+ * is detached, so it outlives the hook (finishing: see runHook). Resolves to what the hook prints,
+ * or null; `started(child)` gets the process.
  */
 function handleInChild(event, input, root, started) {
     return new Promise((resolve) => {
-        const child = spawn(process.execPath, [fileURLToPath(new URL('./hook-local.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./hook-local.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'], detached: true, windowsHide: true });
         started(child);
         let out = '';
         child.stdout.setEncoding('utf8');
@@ -505,10 +524,14 @@ export async function runHook(event, { repo = null, version = null } = {}) {
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
     let root = null, local = null;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on
-    // time and stops it; a resident is started for the calls that follow
+    // time. The child is left to finish: stopped half way, its update would leave the whole
+    // repository to resolve again at the next open (resolve_pending), a pass that on a large one
+    // would be stopped too, and the index would never catch up. Its answer comes too late and is
+    // dropped. Without a child, a resident is started for the calls that follow
     const timer = setTimeout(() => {
-        local?.kill('SIGKILL');
-        if (root) spawnResident(root, event);
+        if (local && local.exitCode === null && local.signalCode === null) {
+            try { fs.writeFileSync(finishingMark(root), String(local.pid)); } catch { /* best effort */ }
+        } else if (root) spawnResident(root, event);
         process.exit(0);
     }, deadlineMs);
     try {
@@ -523,7 +546,7 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
         let out = null;
         if (reply) out = reply.out;
-        else if (!skip && !residentRequired()) {
+        else if (!skip && !residentRequired() && !childFinishing(root)) {
             out = await handleInChild(event, input, root, (c) => { local = c; });
             spawnResident(root, event);
         }

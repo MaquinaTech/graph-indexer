@@ -16,6 +16,9 @@ import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BIN = path.join(HERE, '..', 'bin', 'graph-indexer.mjs');
+const LOCAL = { ...process.env, GRAPH_INDEXER_RESIDENT: '0', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const FILES = {
     'src/a.ts': 'export function load(id: number) { return id; }\nexport class Repo {\n  get(id: number) { return load(id); }\n}\n',
@@ -51,6 +54,8 @@ function freshDump(root, dir) {
     return new Indexer({ root, store }).sync().then(() => { const d = dump(store); store.close(); return d; });
 }
 
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
 test('an update killed half way is finished by the next one, as a fresh build', async () => {
     const root = makeRepo(FILES, { git: false });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-kill-'));
@@ -71,4 +76,50 @@ test('an update killed half way is finished by the next one, as a fresh build', 
             assert.equal(store.getMeta('resolve_pending'), '0');
         } finally { store.close(); }
     } finally { rmrf(root); rmrf(dir); }
+});
+
+test('a hook past its deadline returns, and its child finishes the update in the background', async () => {
+    const root = makeRepo(FILES);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-kill-'));
+    const db = path.join(root, '.graph-indexer', 'index.db');
+    let pid = null;
+    try {
+        let store = new Store(db);
+        await new Indexer({ root, store }).sync();
+        store.close();
+        edit(root);
+        killMidway(root, db); // the whole repository is to be resolved again at the next open
+        // another process holds the index, so the hook's child waits on SQLite (up to 5 s) and the
+        // 3 s deadline comes first
+        const { DatabaseSync } = await import('node:sqlite');
+        const lock = new DatabaseSync(db);
+        lock.exec('BEGIN EXCLUSIVE');
+        const hook = () => {
+            const t0 = Date.now();
+            const r = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SessionStart' }), encoding: 'utf8', env: LOCAL });
+            return { ...r, ms: Date.now() - t0 };
+        };
+        try {
+            const first = hook();
+            assert.equal(first.status, 0);
+            assert.equal(first.stdout, '');
+            assert.ok(first.ms < 4500, `returned in ${first.ms} ms, past the 3 s deadline`);
+            pid = Number(fs.readFileSync(path.join(root, '.graph-indexer', 'hook-child.pid'), 'utf8'));
+            assert.ok(alive(pid), 'the child was stopped at the deadline');
+            // a call while it finishes starts no second update, so it does not wait for one either
+            const second = hook();
+            assert.equal(second.status, 0);
+            assert.ok(second.ms < 2500, `a second call waited ${second.ms} ms`);
+        } finally { lock.exec('ROLLBACK'); lock.close(); }
+        for (let i = 0; i < 300 && alive(pid); i++) await sleep(100);
+        assert.ok(!alive(pid), 'the child did not finish in 30 s');
+        store = new Store(db);
+        try {
+            assert.equal(store.getMeta('resolve_pending'), '0');
+            assert.equal(divergent(compare(dump(store), await freshDump(root, dir))), 0);
+        } finally { store.close(); }
+    } finally {
+        if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
+        rmrf(root); rmrf(dir);
+    }
 });
