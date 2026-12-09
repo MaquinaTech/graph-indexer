@@ -50,6 +50,10 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
   pass that on a large repository the next deadline would stop too, so without a resident the
   index would never catch up. Until it is done, other hooks start no second update.
+- **On Windows, a hook without a resident answered nothing.** Its detached child has no console,
+  and Windows made one for each git call it ran: on windows-latest, 8 calls took 2 s instead of
+  0.4 s, the first hook met its deadline, and the hooks after it found that child still finishing.
+  git is now always run with `windowsHide`, which also keeps a console window from flashing up.
 - **An update stopped half way had the whole repository resolved again at every open.** The run
   that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
   file had changed since, so each new process (a hook, the CLI) resolved everything once more.
