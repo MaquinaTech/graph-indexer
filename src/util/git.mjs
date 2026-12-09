@@ -49,7 +49,7 @@ let envConfig = null;
 /** git ≥ 2.31 takes config from GIT_CONFIG_COUNT/KEY/VALUE, which carry a key verbatim. */
 function supportsEnvConfig() {
     if (envConfig != null) return envConfig;
-    const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8' }).stdout ?? '');
+    const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
     return (envConfig = !!m && (+m[1] > 2 || (+m[1] === 2 && +m[2] >= 31)));
 }
 
@@ -57,7 +57,7 @@ let noLazy = null;
 /** git ≥ 2.44 honours GIT_NO_LAZY_FETCH. */
 function supportsNoLazyFetch() {
     if (noLazy != null) return noLazy;
-    const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8' }).stdout ?? '');
+    const m = /(\d+)\.(\d+)/.exec(spawnSync(gitExecutable(), ['--version'], { encoding: 'utf8', windowsHide: true }).stdout ?? '');
     return (noLazy = !!m && (+m[1] > 2 || (+m[1] === 2 && +m[2] >= 44)));
 }
 
@@ -72,7 +72,7 @@ function hardening(root) {
     const pairs = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['diff.external', ''], ['log.showSignature', 'false'], ['core.quotePath', 'false'],
         // the a/ and b/ prefixes the diff headers are read with: a user's diff.noprefix or diff.mnemonicPrefix would change them
         ['diff.noprefix', 'false'], ['diff.mnemonicPrefix', 'false']];
-    const r = spawnSync(gitExecutable(), ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff|extensions|remote)\\.'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...SAFE_ENV } });
+    const r = spawnSync(gitExecutable(), ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff|extensions|remote)\\.'], { cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...SAFE_ENV } });
     const keys = (r.status === 0 ? r.stdout : '').split('\0');
     // git < 2.44 does not know GIT_NO_LAZY_FETCH: a partial clone is not run there at all
     if (!supportsNoLazyFetch() && keys.some(k => PROMISOR_KEY.test(k))) return null;
@@ -101,13 +101,18 @@ const NO_TOOLS = {
 
 const NO_GIT = { status: 1, stdout: '', stderr: 'git not found on PATH', error: null };
 
-/** spawnSync('git', args) in `root`, hardened as above; diff and log never run external tools. */
+/**
+ * spawnSync('git', args) in `root`, hardened as above; diff and log never run external tools. Every
+ * git call is spawned with windowsHide: from a process with no console (the detached child of a hook,
+ * a resident), Windows would otherwise make a console for each one, which takes long enough for a
+ * hook to miss its deadline.
+ */
 export function gitSync(root, args, opts = {}) {
     if (!gitExecutable()) return NO_GIT;
     const sub = NO_TOOLS[args[0]] ? [args[0], ...NO_TOOLS[args[0]], ...args.slice(1)] : args;
     const h = hardening(root);
     if (!h) return { status: 1, stdout: '', stderr: 'git not run: the repository config names a filter or diff driver, or a partial clone, this git cannot make safe', error: null };
-    return spawnSync(gitExecutable(), [...h.args, ...sub], { cwd: root, encoding: 'utf8', ...opts, env: { ...process.env, ...opts.env, ...SAFE_ENV, ...h.env } });
+    return spawnSync(gitExecutable(), [...h.args, ...sub], { cwd: root, encoding: 'utf8', windowsHide: true, ...opts, env: { ...process.env, ...opts.env, ...SAFE_ENV, ...h.env } });
 }
 
 /**
