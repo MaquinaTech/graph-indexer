@@ -246,6 +246,7 @@ test('it gives up at its deadline, with nothing printed, even while the index is
     // wait that holds the thread it runs on
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(path.join(dir, '.graph-indexer', 'index.db'));
+    let pid = null;
     try {
         db.exec('BEGIN EXCLUSIVE');
         const t0 = Date.now();
@@ -254,5 +255,12 @@ test('it gives up at its deadline, with nothing printed, even while the index is
         assert.equal(r.status, 0);
         assert.equal(r.stdout, '');
         assert.ok(ms < 4500, `answered in ${ms} ms, past the 3 s deadline`);
-    } finally { db.exec('ROLLBACK'); db.close(); rmrf(dir); }
+        // the child that opens the index is left to finish (test/hook-deadline.test.mjs)
+        pid = Number(fs.readFileSync(path.join(dir, '.graph-indexer', 'hook-child.pid'), 'utf8'));
+    } finally {
+        db.exec('ROLLBACK'); db.close();
+        const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+        for (let i = 0; i < 300 && pid && alive(); i++) await new Promise(r => setTimeout(r, 100));
+        rmrf(dir);
+    }
 });
