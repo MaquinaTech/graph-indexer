@@ -9,6 +9,7 @@
  * (not at all when the server is started read-only). stdout carries protocol messages exclusively;
  * logs go to stderr.
  */
+import { safeText } from '../util/safe-text.mjs';
 import readline from 'node:readline';
 import { TOOLS, LEGACY_TOOLS, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, callTool, readOnlyTool } from './tools.mjs';
 
@@ -26,8 +27,10 @@ export function boundArgs(schema, raw) {
     const str = (v) => (typeof v === 'string' && v.length > MAX_STRING ? v.slice(0, MAX_STRING) : v);
     for (const [k, v] of Object.entries(args)) {
         const p = props[k];
-        if (typeof v === 'number' && p && (p.type === 'integer' || p.type === 'number')) {
-            let n = Number.isFinite(v) ? v : (p.default ?? p.minimum ?? 0);
+        // a number sent as text ("100000") is clamped like a number, not passed through unbounded
+        if (p && (p.type === 'integer' || p.type === 'number') && v != null) {
+            const x = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+            let n = Number.isFinite(x) ? x : (p.default ?? p.minimum ?? 0);
             if (p.type === 'integer') n = Math.trunc(n);
             if (p.minimum != null) n = Math.max(p.minimum, n);
             if (p.maximum != null) n = Math.min(p.maximum, n);
@@ -145,10 +148,10 @@ export class McpServer {
                         const note = await this.#awaitReady();
                         await this.intel.ensureFresh();
                         const text = await callTool(this.intel, name, args, { readOnly: this.readOnly });
-                        done({ content: [{ type: 'text', text: note ? `${note}\n${text}` : text }] });
+                        done({ content: [{ type: 'text', text: safeText(note ? `${note}\n${text}` : text) }] });
                     } catch (err) {
                         this.log(`tool ${name} failed: ${err.stack || err.message}`);
-                        done({ content: [{ type: 'text', text: `graph-indexer error in ${name}: ${err.message}` }], isError: true });
+                        done({ content: [{ type: 'text', text: safeText(`graph-indexer error in ${name}: ${err.message}`) }], isError: true });
                     } finally { this.inflight--; }
                     return;
                 }

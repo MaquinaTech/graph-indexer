@@ -49,7 +49,11 @@ function signatureOf(defNode, spec, source) {
         const nl = text.indexOf('\n');
         if (nl > 0) text = text.slice(0, nl);
     }
-    text = collapse(text).replace(/[{:=\s]+$/, '');
+    text = collapse(text);
+    // by hand: /[{:=\s]+$/ is quadratic on a long run of those characters that does not end the text
+    let e = text.length;
+    while (e > 0 && '{:= \t\n\r'.includes(text[e - 1])) e--;
+    text = text.slice(0, e);
     if (spec.signatureCleanup) text = spec.signatureCleanup(text, defNode);
     // where overloads are methods of their own the whole parameter list tells them apart: it is kept
     const max = spec.distinctOverloads ? MAX_SIG_OVERLOADS : MAX_SIG;
@@ -340,12 +344,25 @@ function typeNarrowings(root, source) {
  * yet), so every position still points at the file.
  */
 export function rewrittenSource(spec, parser, source) {
-    return spec.rewriteSource ? spec.rewriteSource(source, (s) => parser.parse(s)) : source;
+    return spec.rewriteSource ? spec.rewriteSource(source, (s) => parseBounded(parser, s)) : source;
+}
+
+// parsing is near-linear for real code, but some grammars degrade badly on crafted input (40 KB of
+// `)` in a shell file took 14 s): a file that takes longer than this is given up, like slow queries
+const PARSE_BUDGET_MS = 5_000;
+
+/** parser.parse with a time budget: throws once it is spent instead of blocking the process. */
+export function parseBounded(parser, source) {
+    const deadline = Date.now() + PARSE_BUDGET_MS;
+    const tree = parser.parse(source, null, { progressCallback: () => Date.now() > deadline });
+    // a halted parse is kept to be resumed by the next call: drop it, the next file starts afresh
+    if (!tree) { parser.reset(); throw new Error(`gave up after ${PARSE_BUDGET_MS / 1000} s of parsing (pathological syntax)`); }
+    return tree;
 }
 
 /** Parse a file's text as extraction does (`rewrittenSource`). */
 export function parseSource(spec, parser, source) {
-    return parser.parse(rewrittenSource(spec, parser, source));
+    return parseBounded(parser, rewrittenSource(spec, parser, source));
 }
 
 export async function extractFile(spec, source, relPath) {
@@ -353,7 +370,7 @@ export async function extractFile(spec, source, relPath) {
     const { query, parser } = await prepareLanguage(spec);
     // a language may rewrite its source first, keeping every position (Rust macro arguments)
     source = rewrittenSource(spec, parser, source);
-    const tree = parser.parse(source);
+    const tree = parseBounded(parser, source);
     try {
         return extractFromTree(spec, query, tree, source, relPath);
     } finally {

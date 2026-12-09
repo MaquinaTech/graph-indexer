@@ -868,7 +868,9 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         // every direct caller of every node shown, so a function called from two places appears under
         // both; one reached again is marked instead of expanded twice
         const direct = (id) => {
-            const { nodes, fileLevel } = intel.dependents([id], { depth: 1, maxNodes: 400, kinds });
+            const { nodes, fileLevel, overflow } = intel.dependents([id], { depth: 1, maxNodes: 400, kinds });
+            // more than 400 direct callers: the rest were counted, not listed, so the list is not complete
+            if (overflow) overflowed += overflow;
             const callers = [...nodes].map(([k, info]) => ({ id: k, ...info, s: intel.sym(k) }))
                 .filter(k => k.s && (include_tests || !k.s.is_test))
                 .sort((a, b) => (a.s.is_test - b.s.is_test) || pathRank(a.s.path) - pathRank(b.s.path) || (b.conf - a.conf) || a.s.path.localeCompare(b.s.path) || a.s.start_line - b.s.start_line);
@@ -877,6 +879,7 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         };
         // levels first (breadth-first), so a function reachable at two depths is expanded at the
         // shallower one; then print every edge, a node's callers under its first appearance at its level
+        let overflowed = 0;
         const level = new Map([[s.id, 0]]), kids = new Map();
         let frontier = [s.id];
         for (let d = 1; d <= depth && frontier.length; d++) {
@@ -916,10 +919,11 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         out.push(...lines);
         if (!lines.length) out.push('  (no bound callers — entry point, framework-invoked, or dynamic dispatch)');
         if (cut) out.push(`  … more callers not shown (raise limit or lower depth)`);
+        if (overflowed) out.push(`  … ${overflowed} more caller(s) past the first 400 of a function were counted, not listed: not complete`);
         const unbound = unboundNote(intel.unboundFor(s.id), s, 5);
         const gaps = parseGaps(intel, s);
         if (unbound.length) out.push(...unbound.map(l => '  ' + l));
-        else if (!cut) out.push(`  Complete${gaps.length ? ' in the files the parser read' : ''}: every call the index binds is listed${depth > 1 ? ' at each level' : ''}, and no same-name call with a receiver of unknown type could reach ${s.name}.`);
+        else if (!cut && !overflowed) out.push(`  Complete${gaps.length ? ' in the files the parser read' : ''}: every call the index binds is listed${depth > 1 ? ' at each level' : ''}, and no same-name call with a receiver of unknown type could reach ${s.name}.`);
         out.push(...parseGapNote(gaps, s).map(l => '  ' + l));
     }
     if (direction === 'callees' || direction === 'both') {

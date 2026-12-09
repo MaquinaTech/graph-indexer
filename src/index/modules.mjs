@@ -161,20 +161,28 @@ export class ModuleResolver {
     }
 
     /** compilerOptions of a tsconfig file, following relative `extends` (a child's paths replace its parent's). */
-    #tsOptions(rel, depth = 0) {
+    // `seen` holds each config of this chain once per depth (the depth limit cuts its own parents
+    // differently): a config that extends itself, or names the same parent many times over several
+    // levels, is read a few times, not exponentially often
+    #tsOptions(rel, depth = 0, seen = new Map()) {
+        if (depth > 5) return null;
+        const key = `${depth}\0${rel}`;
+        if (seen.has(key)) return seen.get(key);
+        seen.set(key, null);
         this.manifestReads.add(rel);
         const j = readJson(this.root, rel);
-        if (!j || depth > 5) return null;
+        if (!j) return null;
         const dir = path.posix.dirname(rel);
         let out = { paths: null, pathsDir: null, baseUrl: null };
-        for (const ext of [j.extends ?? []].flat()) {
+        for (const ext of [j.extends ?? []].flat().slice(0, 16)) {
             if (typeof ext !== 'string' || !ext.startsWith('.')) continue;
-            const parent = this.#tsOptions(path.posix.normalize(path.posix.join(dir, ext.endsWith('.json') ? ext : ext + '.json')), depth + 1);
+            const parent = this.#tsOptions(path.posix.normalize(path.posix.join(dir, ext.endsWith('.json') ? ext : ext + '.json')), depth + 1, seen);
             if (parent) out = { paths: parent.paths ?? out.paths, pathsDir: parent.paths ? parent.pathsDir : out.pathsDir, baseUrl: parent.baseUrl ?? out.baseUrl };
         }
         const co = j.compilerOptions ?? {};
         if (co.baseUrl != null) out.baseUrl = path.posix.normalize(path.posix.join(dir, co.baseUrl));
         if (co.paths) { out.paths = co.paths; out.pathsDir = dir; }
+        seen.set(key, out);
         return out;
     }
 
@@ -191,7 +199,10 @@ export class ModuleResolver {
         if (!o || (!o.paths && !o.baseUrl)) return null;
         // targets are relative to baseUrl, or to the config that declares them when there is none
         const base = o.baseUrl ?? o.pathsDir;
-        const paths = Object.entries(o.paths ?? {}).map(([pat, targets]) => ({ pat, targets: [targets].flat().map(t => path.posix.normalize(path.posix.join(base, t))) }));
+        // bounded: every unresolved import is tried against every pattern and target, so a config of
+        // thousands of them would multiply the cost of each import (real ones hold a few dozen)
+        const paths = Object.entries(o.paths && typeof o.paths === 'object' ? o.paths : {}).slice(0, 256)
+            .map(([pat, targets]) => ({ pat, targets: [targets].flat().filter(t => typeof t === 'string').slice(0, 8).map(t => path.posix.normalize(path.posix.join(base, t))) }));
         return { paths, baseUrl: o.baseUrl };
     }
 

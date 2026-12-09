@@ -4,6 +4,7 @@
  * with a small .gitignore matcher. On top of that we skip what an agent never wants in its
  * index: dependencies, build output, vendored bundles, minified and generated files.
  */
+import { unsafeName } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitSync } from '../util/git.mjs';
@@ -41,7 +42,8 @@ function isGitRepo(root) {
 export function gitListFiles(root) {
     const list = (args, config = []) => {
         const r = gitSync(root, [...config, 'ls-files', '-z', ...args], { maxBuffer: 1 << 30 });
-        return r.status === 0 ? r.stdout.split('\0').filter(Boolean).map(p => p.replace(/\\/g, '/')) : null;
+        // a name with a newline or a control character is left out here, for every tool that lists files
+        return r.status === 0 ? r.stdout.split('\0').filter(p => p && !unsafeName(p)).map(p => p.replace(/\\/g, '/')) : null;
     };
     const tracked = list(['--cached']);
     // untracked files are asked for without folding case: see diskNames()
@@ -190,7 +192,7 @@ function walk(root, ignored) {
             if (e.isDirectory()) {
                 if (SKIP_DIRS.has(e.name) || OUTPUT_DIRS.has(e.name) || e.name.startsWith('.') || ignored(r)) continue;
                 stack.push(r);
-            } else if (e.isFile() && !ignored(r)) out.push(r);
+            } else if (e.isFile() && !ignored(r) && !unsafeName(r)) out.push(r);
         }
     }
     return out;
@@ -203,7 +205,8 @@ function walk(root, ignored) {
  *   (no git, or before the first discovery) those directories are skipped by name.
  */
 export function isIndexablePath(rel, { include = null, layout = null } = {}) {
-    if (!specForPath(rel)) return false;
+    // a name with a newline or a terminal/bidi control could forge lines of a tool's answer
+    if (!specForPath(rel) || unsafeName(rel)) return false;
     if (include && include.some(p => rel.startsWith(p))) return !GENERATED_FILE.test(rel);
     if (underSkippedDir(rel, layout)) return false;
     return !GENERATED_FILE.test(rel);

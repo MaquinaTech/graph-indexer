@@ -848,18 +848,24 @@ export class Resolver {
     }
 
     /** Whether a module binds `name` through an import of a module outside the repository, following re-exports. */
-    #reexportsExternal(targetFileId, name, depth = 0) {
+    // `seen`: the smallest depth each (file, name) was asked at in this question. Asked again only from
+    // nearer (where the depth limit cuts less), so files that `export *` from each other many times
+    // over cost at most seven visits each instead of an exponential walk
+    #reexportsExternal(targetFileId, name, depth = 0, seen = new Map()) {
         if (targetFileId == null || depth > 6) return false;
+        const key = `${targetFileId}\0${name}`;
+        if (seen.has(key) && seen.get(key) <= depth) return false;
+        seen.set(key, depth);
         for (const imp of this.t.imports.get(targetFileId) ?? []) {
             // `export * from './icons'` where ./icons re-exports `name` from a package
             if (imp.reexport === '*' && imp.targetFileId != null && imp.local == null) {
-                if (this.#reexportsExternal(imp.targetFileId, name, depth + 1)) return true;
+                if (this.#reexportsExternal(imp.targetFileId, name, depth + 1, seen)) return true;
                 continue;
             }
             if (imp.wildcard || !(imp.local === name || imp.reexport === name)) continue;
             if (imp.targetFileId == null && !imp.targetDir) return true;
             const inner = imp.imported && imp.imported !== '*' && imp.imported !== 'default' ? imp.imported : name;
-            if (imp.targetFileId != null && !this.exportedFrom(imp.targetFileId, inner).length) return this.#reexportsExternal(imp.targetFileId, inner, depth + 1);
+            if (imp.targetFileId != null && !this.exportedFrom(imp.targetFileId, inner).length) return this.#reexportsExternal(imp.targetFileId, inner, depth + 1, seen);
         }
         return false;
     }

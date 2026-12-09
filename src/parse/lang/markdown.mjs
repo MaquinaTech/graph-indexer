@@ -6,7 +6,35 @@
  * No grammar: headings are read line by line, skipping fenced code blocks.
  */
 
-const ATX = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+const ATX_OPEN = /^ {0,3}(#{1,6})[ \t]/;
+const MAX_HEADING = 300;
+// what plain() is given: bounded (its tag loop is quadratic on many `<`), with room for link markup
+const MAX_RAW = 4000;
+/** A heading's text cut to MAX_HEADING characters, never inside a surrogate pair. */
+function cut(t) {
+    if (t.length <= MAX_HEADING) return t;
+    const c = t.charCodeAt(MAX_HEADING - 1);
+    return t.slice(0, c >= 0xd800 && c <= 0xdbff ? MAX_HEADING - 1 : MAX_HEADING);
+}
+
+const blank = (c) => c === 32 || c === 9;
+/**
+ * `## Title ##` → { level: 2, text: 'Title' }, or null. Trimmed by hand: a regex with a lazy text and
+ * optional trailing runs (`(.+?)[ \t]*#*[ \t]*$`) backtracks cubically on a line of many spaces.
+ */
+function atxHeading(l) {
+    const m = ATX_OPEN.exec(l);
+    if (!m) return null;
+    let s = m[0].length, e = l.length;
+    while (s < e && blank(l.charCodeAt(s))) s++;
+    while (e > s && blank(l.charCodeAt(e - 1))) e--;
+    let h = e;
+    while (h > s && l.charCodeAt(h - 1) === 35) h--;
+    let e2 = h;
+    while (e2 > s && blank(l.charCodeAt(e2 - 1))) e2--;
+    const text = e2 > s ? l.slice(s, e2) : l.slice(s, e);
+    return text ? { level: m[1].length, text } : null;
+}
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
@@ -18,7 +46,8 @@ function plain(s) {
 }
 
 export function extractMarkdown(source) {
-    const lines = source.split('\n');
+    // CRLF files: a line's own \r is not text (the regex this replaced never matched such a line at all)
+    const lines = source.split('\n').map(l => (l.endsWith('\r') ? l.slice(0, -1) : l));
     const heads = []; // { level, text, line }
     let fence = null;
     for (let i = 0; i < lines.length; i++) {
@@ -30,11 +59,11 @@ export function extractMarkdown(source) {
             continue;
         }
         if (fence) continue;
-        const m = ATX.exec(l);
-        if (m) { const text = plain(m[2]); if (text) heads.push({ level: m[1].length, text, line: i + 1 }); continue; }
+        const a = atxHeading(l);
+        if (a) { const text = cut(plain(a.text.slice(0, MAX_RAW))); if (text) heads.push({ level: a.level, text, line: i + 1 }); continue; }
         // setext: a non-blank paragraph line underlined with === or ---
         if (i + 1 < lines.length && SETEXT.test(lines[i + 1]) && l.trim() && !/^ {0,3}([-*+>]|\d+[.)]|\|)/.test(l) && (i === 0 || !lines[i - 1].trim())) {
-            const text = plain(l);
+            const text = cut(plain(l.slice(0, MAX_RAW)));
             if (text) { heads.push({ level: lines[i + 1].trim()[0] === '=' ? 1 : 2, text, line: i + 1 }); i++; }
         }
     }
@@ -53,7 +82,7 @@ export function extractMarkdown(source) {
         for (let k = line; k < Math.min(end, line + 30); k++) {
             const t = lines[k].trim();
             if (!t) { if (doc) break; continue; }
-            if (ATX.test(lines[k]) || FENCE.test(lines[k]) || /^[|<]/.test(t)) { if (doc) break; continue; }
+            if (atxHeading(lines[k]) || FENCE.test(lines[k]) || /^[|<]/.test(t)) { if (doc) break; continue; }
             doc += (doc ? ' ' : '') + plain(t.replace(/^([-*+>]|\d+[.)])\s+/, ''));
             if (doc.length > 240) break;
         }

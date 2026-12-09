@@ -5,6 +5,7 @@
  * specific symbol (so same-named methods of different classes are told apart), a reference the
  * index could not bind, or text in a comment or string.
  */
+import { unsafeName } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -45,7 +46,7 @@ function listFiles(root) {
         try { entries = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
         for (const e of entries) {
             const p = rel ? `${rel}/${e.name}` : e.name;
-            if (e.isDirectory()) { if (!e.name.startsWith('.') && !SKIP_DIRS.has(e.name) && !OUTPUT_DIRS.has(e.name)) stack.push(p); } else if (e.isFile()) out.push(p);
+            if (e.isDirectory()) { if (!e.name.startsWith('.') && !SKIP_DIRS.has(e.name) && !OUTPUT_DIRS.has(e.name)) stack.push(p); } else if (e.isFile() && !unsafeName(p)) out.push(p);
         }
     }
     return out;

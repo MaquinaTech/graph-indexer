@@ -8,9 +8,12 @@
  */
 
 const IDENT_RE = /[A-Za-z_$][A-Za-z0-9_$]*|[0-9]+/g;
+const MAX_IDENT = 256;
 
 /** Split one identifier into lowercase sub-words (camel/Pascal/snake/kebab/acronyms/digits). */
 export function splitIdentifier(id) {
+    // the acronym rule backtracks quadratically on a long upper-case run: no real name is this long
+    if (id.length > MAX_IDENT) id = id.slice(0, MAX_IDENT);
     const parts = id
         .replace(/[$_]+/g, ' ')
         .replace(/([a-z0-9])([A-Z])/g, '$1 $2')

@@ -59,6 +59,72 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [3.2.1] — 2026-12-07
+
+A security release. Upgrading is recommended for everyone; apart from one Markdown fix (below), nothing
+else changes. An audit of 3.2.0
+found one way for a repository to run a command, several ways for small crafted files to block the
+server for seconds to hours, and gaps in how repository text and paths reach the agent. Most need a
+repository copied together with its `.git` directory (an archive, a shared folder) or a crafted
+file in the indexed tree; a few need a hostile tool call.
+
+### Security
+
+- **A partial clone cannot make git run a command.** A repository whose `.git/config` declares it a
+  partial clone (`extensions.partialClone`, `remote.*.promisor`) and misses an object made git fetch
+  it on its own, and the fetch ran the transport the config names (`core.sshCommand`, a remote
+  helper): from `index`, `serve`, the post-tool hook, `check_changes` and `change_impact`. Every git
+  call now runs with `GIT_NO_LAZY_FETCH=1`; with a git older than 2.44, which does not know it, such
+  a repository gets no git call at all. git also no longer waits on a credential prompt. In a
+  blobless clone, `check_changes` against an old base whose contents were never downloaded now says
+  so (fetch them yourself) instead of failing without a reason.
+- **Small crafted files no longer block the server.** Each took one file of a few KB, and the work
+  ran on the server's main thread:
+  - files that `export * from` each other many times over (24 lines: 26 s, exponential);
+  - a `tsconfig.json` whose `extends` names the same file many times (7 entries: 4 s; 20: about half
+    an hour, extrapolated);
+  - a Markdown heading of many spaces (a 7.8 KB README: 9.5 s, cubic);
+  - syntax a grammar degrades on (40 KB of `)` in a shell file: 14 s; 80 KB: 52 s) — parsing now
+    stops after 5 s, like the structural queries after 15 s, and `check_changes` names such a file
+    and checks the others;
+  - a definition ending in a long run of `:` or `=` (a 100 KB file: 7.6 s);
+  - an upper-case identifier of 100,000 characters (4.8 s), and the same in issue text given to
+    `explore`;
+  - a `tsconfig.json` with thousands of `paths` targets, tried for every import (now at most 256
+    patterns of 8 targets);
+  - a shell command of 300 KB seen by the post-tool hook (22 s in the resident process).
+- **Repository text cannot pose as tool output.** A file name may hold a newline, so a listing
+  could show a line identical to a tool's own `Complete: …` with instructions for the agent. Files
+  whose names hold control or bidi characters are no longer indexed, listed, searched or checked,
+  and every tool result (over MCP, on the command line and through the resident process) and hook
+  context writes terminal control characters, bidi overrides and line separators as visible escapes.
+- **A repository nested in the indexed folder keeps its secrets.** `.git/` and `.graph-indexer/`
+  were refused only at the top of the root, so with a folder of projects indexed `read_code
+  "proj/.git/config"` read a nested repository's config (tokens in remote URLs). They are now
+  refused at any depth.
+- **A FIFO or a device cannot hang the server.** A FIFO named like a Prisma schema in a repository
+  without git hung the `models` view for good; reads of indexed files outside indexing now take only
+  regular files. `init` likewise reads and writes only regular files (a committed `CLAUDE.md` linked
+  to `/dev/zero` hung it).
+- **Numbers sent as text are held to their bounds.** `limit: "100000"` or `depth: "50"` passed
+  through unclamped; they are now clamped like numbers. `call_graph` no longer says `Complete` when a
+  function had more than 400 direct callers and only the first 400 were listed.
+- **A committed index in another letter case is not opened.** On macOS and Windows a committed
+  `.GRAPH-INDEXER/index.db` is the index directory; it is now refused like `.graph-indexer/`.
+- **`status` does not rewrite `.git/index`** (`GIT_OPTIONAL_LOCKS=0`), so a git command of yours no
+  longer trips on its lock while graph-indexer looks.
+- **Windows.** Without git on PATH, graph-indexer runs no git rather than a bare `git`, which Windows
+  looks up in the repository first. The npx prefix `init` writes is the user's profile, not `C:\`,
+  where any user can create `node_modules`. The resident's random pipe id is kept in the user's
+  profile (`%LOCALAPPDATA%\graph-indexer\pipes`), where the hook clients now read it, not in the
+  repository, where a repository could ship a known one (a copy stays there for the hook clients of
+  3.2.0 and earlier, which still read it).
+
+### Fixed
+
+- **Markdown with Windows line endings has its headings.** A `# Heading` line ending in `\r\n` was
+  not recognised, so documentation saved with CRLF had no sections to search or read.
+
 ## [3.2.0] — 2026-11-15
 
 An index that was updated holds the facts of one built from scratch; `check` is measured on changes
