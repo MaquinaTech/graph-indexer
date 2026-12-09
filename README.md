@@ -108,9 +108,14 @@ fit is named instead. It reads only what the user wrote: blocks Claude Code adds
 (system reminders, task notifications, slash-command expansions) are left out, and so are sessions a
 program drives (`claude -p`, the Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says
 nothing while the index is missing or its first build runs, and gives up after 3 seconds, a deadline
-that holds while the index is opened. A prompt that names no code costs the start of the command
-(about 65 ms); one that does, about 70 ms with a resident and 0.4 s without, on graph-indexer's own
-repository (`node bench/eval-prompt-hook.mjs`). To use it, add it to `.claude/settings.json`:
+that holds while the index is opened (an update it started is finished in the background). On
+graph-indexer's own repository (`node bench/eval-prompt-hook.mjs`, an M3 Pro), the command itself
+takes about 0.1 s with a resident, and without one 0.1 s for a prompt that names no code and 0.4 s
+for one that does; started through `npx`, as below, every call takes about 0.6 s more (the same
+holds for the other hooks). With `GRAPH_INDEXER_PROMPT_LOG` set to an absolute path, it appends one
+JSON line per prompt to that file, on your machine only: how many names it looked up, the single
+words it left out that a definition carries (`Router`, `TIMEOUT`), the length of the context it
+gave and its own time; never the prompt. To use it, add it to `.claude/settings.json`:
 
 ```json
 "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "npx -y --prefix / graph-indexer@3 hook prompt", "timeout": 10 }] }]
