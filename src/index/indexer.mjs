@@ -316,8 +316,11 @@ export class Indexer {
         let moduleFilesChanged = false;
 
         // from the first write to the last, the index is one whose references have to be resolved
-        // again if the run stops: the mark goes up before the removals, which commit on their own
-        if (toParse.length || removed.length || modulesChanged) s.setMeta('resolve_pending', '1');
+        // again if the run stops: the mark goes up before the removals, which commit on their own.
+        // A run that only resolves what a stopped one left takes it down too, or every later open
+        // would resolve the whole repository again
+        const marks = toParse.length || removed.length || modulesChanged || this.resolveAll;
+        if (marks) s.setMeta('resolve_pending', '1');
         t.pkgDelta.clear();
         t.importDelta.clear();
 
@@ -439,7 +442,7 @@ export class Indexer {
         const fp = sha1(this.modules.fingerprint());
         if (fp !== this.modulesFp) { this.modulesFp = fp; s.setMeta('modules_fp', fp); }
         this.modulesStale = false;
-        if (toParse.length || removed.length || modulesChanged) s.setMeta('resolve_pending', '0');
+        if (marks) s.setMeta('resolve_pending', '0');
         if (touched.size || removed.length) this.version++;
         return { added, changed, removed: removed.length, unchangedContent, resolved, dependents: this.lastFanout.dependents };
     }
