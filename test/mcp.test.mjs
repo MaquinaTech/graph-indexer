@@ -10,6 +10,7 @@ const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin',
 
 function startServer(root, flags = []) {
     const child = spawn(process.execPath, [BIN, 'serve', '--repo', root, ...flags], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
     let buf = '';
     const pending = new Map();
     const stray = [];
@@ -29,7 +30,9 @@ function startServer(root, flags = []) {
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: rid, method, params }) + '\n');
     });
     const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
-    return { child, request, notify, stray, close: () => child.stdin.end() };
+    // stops the server and waits for it to exit: on Windows its repository cannot be removed while it holds the index open
+    const close = () => { child.stdin.end(); child.kill(); return exited; };
+    return { child, request, notify, stray, close };
 }
 
 const REPO = {
@@ -39,7 +42,7 @@ const REPO = {
 
 let root, srv;
 test.before(() => { root = makeRepo(REPO); srv = startServer(root); });
-test.after(() => { srv.close(); srv.child.kill(); rmrf(root); });
+test.after(async () => { await srv.close(); rmrf(root); });
 
 test('handshake negotiates a supported version and carries instructions', async () => {
     const r = await srv.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
@@ -158,7 +161,7 @@ test('rename_symbol lists the edits, and writes them only when asked to apply', 
         const missing = await s.request('tools/call', { name: 'rename_symbol', arguments: { symbol: 'Cart.sum' } });
         assert.equal(missing.result.isError, true);
         assert.deepEqual(s.stray, []);
-    } finally { s.close(); s.child.kill(); rmrf(dir); }
+    } finally { await s.close(); rmrf(dir); }
 });
 
 test('a server started read-only lists the edits of a rename and writes none', async () => {
@@ -174,5 +177,5 @@ test('a server started read-only lists the edits of a rename and writes none', a
         const out = text(await s.request('tools/call', { name: 'rename_symbol', arguments: { symbol: 'Cart.total', new_name: 'sum', apply: true } }));
         assert.match(out, /2 edits in 2 files, not written \(this server is read-only, so nothing was written\)/, out);
         for (const [rel, src] of Object.entries(RENAME_REPO)) assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), src);
-    } finally { s.close(); s.child.kill(); rmrf(dir); }
+    } finally { await s.close(); rmrf(dir); }
 });
