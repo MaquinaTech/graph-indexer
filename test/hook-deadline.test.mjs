@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
@@ -113,6 +113,7 @@ test('a hook past its deadline returns, and its child finishes the update in the
         } finally { lock.exec('ROLLBACK'); lock.close(); }
         for (let i = 0; i < 300 && alive(pid); i++) await sleep(100);
         assert.ok(!alive(pid), 'the child did not finish in 30 s');
+        assert.ok(!fs.existsSync(path.join(root, '.graph-indexer', 'hook-child.pid')), 'the child left its mark behind');
         store = new Store(db);
         try {
             assert.equal(store.getMeta('resolve_pending'), '0');
@@ -121,5 +122,41 @@ test('a hook past its deadline returns, and its child finishes the update in the
     } finally {
         if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
         rmrf(root); rmrf(dir);
+    }
+});
+
+test('a mark is trusted only while its pid runs a hook\'s child, and for minutes at most', async () => {
+    const root = makeRepo(FILES);
+    const mark = path.join(root, '.graph-indexer', 'hook-child.pid');
+    // a live process that is not a hook's child: a pid the system gave to something else
+    const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    const hook = () => {
+        const t0 = Date.now();
+        const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: LOCAL });
+        return { ...r, ms: Date.now() - t0 };
+    };
+    try {
+        const store = new Store(path.join(root, '.graph-indexer', 'index.db'));
+        await new Indexer({ root, store }).sync();
+        store.close();
+        const marked = (pid, ageMs = 0) => {
+            fs.writeFileSync(mark, String(pid));
+            const t = new Date(Date.now() - ageMs);
+            fs.utimesSync(mark, t, t);
+        };
+        const answers = (why) => {
+            const r = hook();
+            assert.match(r.stdout, /live index of this repository/, why);
+            assert.ok(!fs.existsSync(mark), `${why}: the mark was kept`);
+        };
+        // Windows has no cheap way to read a process's command line: there only the window holds
+        if (process.platform !== 'win32') { marked(other.pid); answers('a reused pid'); }
+        marked(other.pid, 3 * 60_000);
+        answers('a mark older than the window');
+        for (const pid of ['0', '', 'x']) { marked(pid); answers(`a mark of "${pid}"`); }
+    } finally {
+        other.kill();
+        await new Promise(r => (other.exitCode !== null ? r() : other.once('exit', r)));
+        rmrf(root);
     }
 });
