@@ -27,7 +27,7 @@
  *
  * With --systems <file>, other tools are scored too, through their MCP servers (bench/arena/mcp-system.mjs).
  *
- *   node bench/eval-graph.mjs [--fixture nestjs] [--scope packages/core,packages/common] [--n 150] [--seed 7] [--sample FILE] [--v2 ~/.gi-agentic/v2] [--systems bench/arena/systems.json]
+ *   node bench/eval-graph.mjs [--fixture nestjs] [--scope packages/core,packages/common] [--n 150] [--seed 7] [--kinds property,field] [--sample FILE] [--v2 ~/.gi-agentic/v2] [--systems bench/arena/systems.json]
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -48,6 +48,8 @@ const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] :
 const fixture = opt('--fixture', 'nestjs');
 const scope = opt('--scope', 'packages/core,packages/common').split(',');
 const N = Number(opt('--n', 150));
+// what is sampled: definitions an agent looks up by name; `--kinds property,field` scores the data members instead
+const kinds = opt('--kinds', 'function,method,class,interface').split(',');
 const seed = Number(opt('--seed', 7));
 const root = path.resolve(opt('--fixture-dir', path.join(here, '../test/fixtures')), fixture);
 // the oracle: --typescript, TYPESCRIPT_PATH, or a global install (npm install -g typescript)
@@ -106,7 +108,7 @@ const checker = program.getTypeChecker();
 
 /**
  * For a member declaration at a position: the class/interface symbol declaring it (null for
- * object-literal or anonymous-class members). `undefined` when the position is not a member
+ * object-literal members). `undefined` when the position is not a member
  * declaration (functions, classes, import aliases…), where both oracles coincide.
  */
 function memberOwnerAt(fileName, pos) {
@@ -120,6 +122,8 @@ function memberOwnerAt(fileName, pos) {
     else if (ts.isParameter(d) && ts.isConstructorDeclaration(d.parent) && ts.getEffectiveModifierFlags?.(d)) owner = d.parent.parent; // parameter property
     else return undefined;
     if ((ts.isClassLike(owner) || ts.isInterfaceDeclaration(owner)) && owner.name) return checker.getSymbolAtLocation(owner.name) ?? null;
+    // a class with no name (`return class extends ModuleRef { get() {…} }`) is a type all the same
+    if (ts.isClassLike(owner)) return owner.symbol ?? null;
     return null;
 }
 
@@ -212,8 +216,8 @@ function grepRefs(sym) {
 // ── sample ───────────────────────────────────────────────────────────────────────
 // (an anonymous class, named `<anonymous>` in the index, is nothing anyone looks up by name)
 const cands = intel.store.all(`SELECT s.id, s.name, s.qname, s.kind, s.name_line, s.name_col, f.path FROM symbols s JOIN files f ON f.id = s.file_id
-    WHERE f.lang = 'typescript' AND f.is_test = 0 AND s.kind IN ('function','method','class','interface') AND length(s.name) > 2 AND s.name NOT IN ('constructor')
-    AND s.name NOT LIKE '<%'`)
+    WHERE f.lang = 'typescript' AND f.is_test = 0 AND s.kind IN (${kinds.map(() => '?').join(',')}) AND length(s.name) > 2 AND s.name NOT IN ('constructor')
+    AND s.name NOT LIKE '<%'`, ...kinds)
     .filter(s => scope.some(p => s.path.startsWith(p)) && !s.path.endsWith('.d.ts'));
 const rand = rng(seed);
 let sample = [];

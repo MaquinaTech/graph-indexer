@@ -108,6 +108,10 @@ const REFS_COMMON = `
 (return_statement (identifier) @name) @ref.value
 (variable_declarator value: (identifier) @name) @ref.value
 (assignment_expression right: (identifier) @name) @ref.value
+(object (pair key: (property_identifier) @name)) @ref.key
+(variable_declarator name: (object_pattern (shorthand_property_identifier_pattern) @name) value: (_) @recv) @ref.read
+(variable_declarator name: (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)) value: (_) @recv) @ref.read
+(variable_declarator name: (object_pattern (pair_pattern key: (property_identifier) @name)) value: (_) @recv) @ref.read
 `;
 
 const REFS_JSX = `
@@ -131,6 +135,9 @@ const REFS_TS = `
 (extends_type_clause type: (generic_type name: (type_identifier) @name)) @ref.inherit
 (type_identifier) @name @ref.type
 (nested_type_identifier module: (_) @recv name: (type_identifier) @name) @ref.type
+(required_parameter pattern: (object_pattern (shorthand_property_identifier_pattern) @name) type: (type_annotation (_) @recv)) @ref.read
+(required_parameter pattern: (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)) type: (type_annotation (_) @recv)) @ref.read
+(required_parameter pattern: (object_pattern (pair_pattern key: (property_identifier) @name)) type: (type_annotation (_) @recv)) @ref.read
 (type_query (identifier) @name) @ref.value
 (type_query (member_expression object: (_) @recv property: (property_identifier) @name)) @ref.type
 `;
@@ -181,6 +188,62 @@ ${callbackParam('parameters: (formal_parameters . (identifier) @bind.name)')}
 (field_definition property: (property_identifier) @field.name value: (_) @field.expr) @field
 `;
 
+const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'generator_function', 'generator_function_declaration', 'method_definition', 'arrow_function']);
+
+/**
+ * What an object literal is written against, read off the syntax around it — the type its keys are
+ * members of (`{ instance: null }` handed to `new InstanceWrapper(…)` sets InstanceWrapper.instance):
+ *   { type }            a type as written: an annotation, a cast, the return type of the function
+ *   { call, fn, i, isNew }  argument i of a call or construction: the type of that parameter
+ *   { member, key }     the value of `key` in another literal
+ *   { element }         an element of an array literal
+ *   { elementOf }       an element of the collection that expression is
+ *   { assign }          the expression it is assigned to
+ * null where the syntax does not say (an untyped variable, a spread before it in the arguments).
+ */
+function literalContext(obj) {
+    let n = obj, p = n.parent;
+    while (p && (p.type === 'parenthesized_expression' || p.type === 'non_null_expression' || ((p.type === 'as_expression' || p.type === 'satisfies_expression') && /\bas\s+const$/.test(p.text)))) { n = p; p = p.parent; }
+    if (!p) return null;
+    const is = (field) => p.childForFieldName(field)?.id === n.id;
+    switch (p.type) {
+        case 'as_expression': case 'satisfies_expression': {
+            const type = p.namedChildren[p.namedChildCount - 1];
+            return type && type.id !== n.id ? { type: type.text } : null;
+        }
+        case 'variable_declarator': case 'public_field_definition': case 'required_parameter': case 'optional_parameter': {
+            const type = is('value') ? p.childForFieldName('type')?.namedChildren[0] : null;
+            return type ? { type: type.text } : null;
+        }
+        case 'arguments': {
+            const call = p.parent;
+            if (call?.type !== 'call_expression' && call?.type !== 'new_expression') return null;
+            const args = p.namedChildren.filter(c => c.type !== 'comment');
+            const i = args.findIndex(c => c.id === n.id);
+            if (i < 0 || args.slice(0, i).some(c => c.type === 'spread_element')) return null;
+            const isNew = call.type === 'new_expression';
+            const fn = call.childForFieldName(isNew ? 'constructor' : 'function');
+            // `routes.push({…})`: an element of the collection
+            if (!isNew && fn?.type === 'member_expression' && /^(push|unshift|add)$/.test(fn.childForFieldName('property')?.text ?? '')) return { elementOf: fn.childForFieldName('object') };
+            return fn ? { call, fn, i, isNew } : null;
+        }
+        case 'pair': {
+            const key = p.childForFieldName('key');
+            return is('value') && key?.type === 'property_identifier' && p.parent?.type === 'object' ? { member: p.parent, key: key.text } : null;
+        }
+        case 'array': return { element: p };
+        case 'assignment_expression': return is('right') && p.childForFieldName('left') ? { assign: p.childForFieldName('left') } : null;
+        case 'return_statement': case 'arrow_function': {
+            if (p.type === 'arrow_function' && !is('body')) return null;
+            let f = p;
+            while (f && !FUNCTION_NODES.has(f.type)) f = f.parent;
+            const type = f?.childForFieldName('return_type')?.namedChildren[0];
+            return type ? { type: type.text } : null;
+        }
+        default: return null;
+    }
+}
+
 // Wrappers whose members are reached through the wrapped type (after await / by convention).
 const TRANSPARENT_TYPES = new Set(['Promise', 'PromiseLike', 'Awaited', 'Readonly', 'Partial', 'Required', 'NonNullable', 'DeepPartial', 'DeepReadonly', 'Mutable', 'Pick', 'Omit']);
 /**
@@ -205,6 +268,44 @@ function aliasBases(node) {
     };
     visit(value);
     return out.filter(Boolean);
+}
+
+/**
+ * The named alternatives of a union alias: `type Provider = ClassProvider | ValueProvider<T>`;
+ * `Common & (A | B)` has the members of Common (aliasBases) and is an A or a B.
+ */
+function aliasUnion(node) {
+    if (node.type !== 'type_alias_declaration') return [];
+    const out = [];
+    const alternative = (n, depth) => {
+        if (!n || depth > 6) return;
+        if (n.type === 'union_type' || n.type === 'parenthesized_type') { for (const c of n.namedChildren) alternative(c, depth + 1); return; }
+        if (n.type === 'type_identifier') out.push(n.text);
+        else if (n.type === 'nested_type_identifier') out.push(n.childForFieldName('name')?.text);
+        else if (n.type === 'generic_type') {
+            const head = n.childForFieldName('name');
+            const name = head?.type === 'nested_type_identifier' ? head.childForFieldName('name')?.text : head?.text;
+            if (TRANSPARENT_TYPES.has(name)) alternative(n.childForFieldName('type_arguments')?.namedChildren[0], depth + 1);
+            else if (name) out.push(name);
+        }
+    };
+    const find = (n, depth) => {
+        if (!n || depth > 3) return;
+        if (n.type === 'union_type') alternative(n, 0);
+        else if (n.type === 'intersection_type' || n.type === 'parenthesized_type') for (const c of n.namedChildren) find(c, depth + 1);
+    };
+    find(node.childForFieldName('value'), 0);
+    return [...new Set(out.filter(Boolean))];
+}
+
+/** The keys an object literal sets, as far as it names them (tells the alternatives of a union apart). */
+function literalKeys(obj) {
+    const out = [];
+    for (const c of obj.namedChildren) {
+        const key = c.type === 'pair' ? c.childForFieldName('key') : c.type === 'method_definition' ? c.childForFieldName('name') : c.type === 'shorthand_property_identifier' ? c : null;
+        if (key && (key.type === 'property_identifier' || key.type === 'shorthand_property_identifier')) out.push(key.text);
+    }
+    return out;
 }
 
 // Collections: `x[i]`, `for (const e of x)` and `x.forEach(e => …)` see the element type.
@@ -394,6 +495,9 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
             IMPORTS_COMMON, BINDINGS_COMMON, ts ? BINDINGS_TS : BINDINGS_JS,
         ].join('\n'),
         implicitThis: false,
+        literalContext,
+        literalKeys,
+        aliasUnion,
         implicitBases: aliasBases,
         selfNames: ['this'],
         externalReceivers: EXTERNAL_RECEIVERS,

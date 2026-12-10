@@ -184,6 +184,8 @@ function receiverDescriptor(node, spec) {
         else break;
     }
     const t = node.type;
+    // a receiver that is a type annotation (`({ a, b }: Options) => …` reads Options.a): a value of that type
+    if (node.parent?.type === 'type_annotation') { const tt = normalizeType(node.text, spec); return tt ? 'as ' + tt : '?'; }
     if (CONSTRUCTIONS[t]) {
         const tn = node.childForFieldName(CONSTRUCTIONS[t]);
         // `new Map<string, Foo>()`: the type arguments say what the collection holds
@@ -607,6 +609,8 @@ function extractFromTree(spec, query, tree, source, relPath) {
         };
         // a class's type records what collection it behaves as (`extends Map<string, Module>`)
         if (MEMBER_PARENT.has(kind) && sym.type && !/(\[\]|\{\})$/.test(sym.type)) sym.type = null;
+        // …and a union alias which types it is one of: `|A|B`
+        if (!sym.type && spec.aliasUnion) { const alts = spec.aliasUnion(node); if (alts.length) sym.type = '|' + alts.join('|'); }
         // `-> Self` / `: this` (fluent APIs) return the enclosing type
         if (sym.type === 'Self' || sym.type === 'this' || sym.type === 'static') sym.type = parent && MEMBER_PARENT.has(parent.kind) ? (parent.kind === 'impl' ? parent.owner ?? parent.name : parent.name) : owner || null;
         // members are part of the public surface when their container is and they are not private
@@ -678,7 +682,8 @@ function extractFromTree(spec, query, tree, source, relPath) {
     //   '!'           a value whose members never live in the repository (primitives, arrays)
     //   'cb:i:j:f'    parameter j of the function passed as argument i to callable f, typed by
     //                 f's signature (f: `name`, `@module.name`, or `<type>::name` with # as ~)
-    const deferred = (t) => t.startsWith('call:') || t.startsWith('cb:') || t.includes('#');
+    //   'arg:i:f'     parameter i of callable f, as its signature declares it (f as for `cb:`)
+    const deferred = (t) => t.startsWith('call:') || t.startsWith('cb:') || t.startsWith('arg:') || t.includes('#');
     const typeText = (t) => {
         const n = normalizeType(t, spec);
         if (!n) return null;
@@ -841,20 +846,63 @@ function extractFromTree(spec, query, tree, source, relPath) {
         : t.endsWith('{}') ? (spec.mapIterValues ? t.slice(0, -2) : null) : t + '#[]');
     // what an element-wise method hands its callback (`xs.forEach(x => …)`): an element, or a map's value
     const eachOf = (t) => (!t || t === '!' ? null : deferred(t) ? t + '[]' : /(\[\]|\{\})$/.test(t) ? t.slice(0, -2) : t + '#[]');
-    /** The `cb:` type of a callback parameter, or null when the callee cannot be named. */
-    const callbackType = ({ recv, method, i, j }, ctx, depth) => {
-        let target = method; // a function in scope or imported
+    /** A callable as the resolver finds it (`name`, `@module.name`, `<type>::name`), or null when it cannot be named. */
+    const calleeTarget = (recv, method, ctx, depth) => {
+        if (!recv) return method; // a function in scope or imported
         if (recv === 'this') {
             const st = selfType(ctx.sym);
-            if (!st) return null;
-            target = st.name + '::' + method;
-        } else if (recv) {
-            const rt = inferType(recv, ctx, depth + 1);
-            if (rt && rt !== '!' && !/(\[\]|\{\})$/.test(rt)) target = rt.replace(/#/g, '~') + '::' + method;
-            else if (!rt && !isDeclared(ctx, recv.split('.')[0])) target = '@' + recv + '.' + method; // module, namespace or class
-            else return null;
+            return st ? st.name + '::' + method : null;
         }
-        return `cb:${i}:${j}:${target}`;
+        const rt = inferType(recv, ctx, depth + 1);
+        if (rt && rt !== '!' && !/(\[\]|\{\})$/.test(rt)) return rt.replace(/#/g, '~') + '::' + method;
+        if (!rt && !isDeclared(ctx, recv.split('.')[0])) return '@' + recv + '.' + method; // module, namespace or class
+        return null;
+    };
+    /** The `cb:` type of a callback parameter, or null when the callee cannot be named. */
+    const callbackType = ({ recv, method, i, j }, ctx, depth) => {
+        const target = calleeTarget(recv, method, ctx, depth);
+        return target ? `cb:${i}:${j}:${target}` : null;
+    };
+    /**
+     * The type an object literal is written against (spec.literalContext), as a type string: what
+     * its keys are members of. null where the code around it does not say.
+     */
+    const literalTypes = new Map(); // by node: a literal of a thousand keys is typed once
+    const literalType = (obj, ctx, depth = 0) => {
+        if (literalTypes.has(obj.id)) return literalTypes.get(obj.id);
+        let t = contextType(obj, ctx, depth);
+        if (t && t !== '!' && obj.type === 'object' && (deferred(t) || !/(\[\]|\{\})$/.test(t))) {
+            // with the keys it sets, which tell the alternatives of a union apart (`T#|a,b`)
+            const keys = [...new Set(spec.literalKeys?.(obj) ?? [])].sort();
+            if (keys.length && keys.length <= 12) t = `${t}#|${keys.join(',')}`;
+        }
+        literalTypes.set(obj.id, t);
+        return t;
+    };
+    const contextType = (obj, ctx, depth) => {
+        const c = depth < 4 ? spec.literalContext(obj) : null;
+        if (!c) return null;
+        if (c.type) return typeText(c.type);
+        if (c.elementOf) {
+            const d = receiverDescriptor(c.elementOf, spec);
+            return d && d !== '?' && d !== 'this' ? elemOf(inferType(d, ctx)) : null;
+        }
+        if (c.member) {
+            const t = literalType(c.member, ctx, depth + 1);
+            return !t || t === '!' || /(\[\]|\{\})$/.test(t) ? null : `${t}#${c.key}`;
+        }
+        if (c.element) return elemOf(literalType(c.element, ctx, depth + 1));
+        if (c.assign) {
+            const d = receiverDescriptor(c.assign, spec);
+            return d && d !== '?' && d !== 'this' ? inferType(d, { ...ctx, receiver: true }) : null;
+        }
+        const callee = c.fn.text.replace(/\s+/g, '').replace(/\?\./g, '.');
+        if (!/^(?:this\.)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,2}$/.test(callee)) return null;
+        const dot = callee.lastIndexOf('.');
+        // a construction: the parameter of the type's constructor
+        if (c.isNew) return `arg:${c.i}:${callee.slice(dot + 1)}::constructor`;
+        const target = calleeTarget(dot > 0 ? callee.slice(0, dot) : '', callee.slice(dot + 1), ctx, depth);
+        return target ? `arg:${c.i}:${target}` : null;
     };
     /** The inline type of a value: its own, or that of the collection it is an element of (`for _, tc := range tests`). */
     const inlineOf = (v) => {
@@ -1113,6 +1161,15 @@ function extractFromTree(spec, query, tree, source, relPath) {
         if (!name || name.length > 128) continue;
         // `@x.setter` / `@x.deleter` names the property `x` of the class being defined: a read of `self.x`
         const accessor = r.kind === 'accessor';
+        // a key of an object literal written against a type names that type's member; `{ key }` names
+        // the member and, below, the value of that name
+        const literal = r.kind === 'key' ? r.node : r.nameNode.type === 'shorthand_property_identifier' && r.nameNode.parent?.type === 'object' ? r.nameNode.parent : null;
+        if (literal && spec.literalContext && name.length > 1) {
+            const at = ctxAt(r.nameNode.startIndex);
+            const of = literalType(literal, { ...at, pos: r.nameNode.startIndex });
+            if (of && of !== '!' && (deferred(of) || !/(\[\]|\{\})$/.test(of))) refs.push({ name, kind: 'read', line: r.nameNode.startPosition.row + 1, col: r.nameNode.startPosition.column, recv: '{}', recvType: of, symIdx: at.sym, argc: null, argTypes: null });
+        }
+        if (r.kind === 'key') continue;
         const kind = accessor ? 'read' : r.kind;
         let recv = accessor ? 'this' : r.recvNode ? receiverDescriptor(r.recvNode, spec) : '';
         const ctx = ctxAt(r.nameNode.startIndex);

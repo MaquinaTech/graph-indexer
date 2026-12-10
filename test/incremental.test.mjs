@@ -104,6 +104,16 @@ both('a changed return type moves the calls made on the result', {
     ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(): Foo { return new Foo(); }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'run', 'src/types.ts:Foo.run']] }; },
 ]);
 
+both('a changed parameter type moves the keys of the object literals passed there', {
+    'src/types.ts': `export interface Foo { size: number }\nexport interface Bar { size: number }\n`,
+    'src/factory.ts': `import { Foo, Bar } from './types';\nexport function make(options: Foo) { return options; }\n`,
+    'src/use.ts': `import { make } from './factory';\nexport function go() {\n  return make({ size: 1 });\n}\n`,
+}, [
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(options: Bar) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', 'src/types.ts:Bar.size']] }; },
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(first: string, options: Bar) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', null]] }; },
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(options: Foo) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', 'src/types.ts:Foo.size']] }; },
+]);
+
 both('a changed base class moves inherited calls, and an override added in between takes them', {
     'src/bases.ts': `export class A { hello() { return 'a'; } }\nexport class B { hello() { return 'b'; } }\n`,
     'src/x.ts': `import { A, B } from './bases';\nexport class X extends A {\n  other() { return 0; }\n}\n`,

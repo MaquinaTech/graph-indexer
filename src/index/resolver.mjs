@@ -126,6 +126,27 @@ export function callbackParamTypeText(sig, name, i, j) {
     return paramType(splitTopLevel(fn.inner)[j] ?? '');
 }
 
+/**
+ * `options` in `create(module: Type, options?: Partial<AppOptions> & Extra)`: the declared type of
+ * parameter `i` of `name`, from its signature, as the types it is made of (an intersection gives
+ * several) and whether the argument is one element of a rest parameter.
+ * @returns {{ types: string[], rest: boolean }|null}
+ */
+export function paramTypeTexts(sig, name, i) {
+    if (!sig) return null;
+    // `name(…)`, `name<T>(…)`, and a function held by a constant: `name = (…) =>`, `name = async function (…)`
+    const m = new RegExp(`(?:^|[^\\w$])${escapeRegExp(name)}\\s*(?:=\\s*(?:async\\s+)?(?:function\\s*\\*?\\s*)?)?(?:<[^()]*>)?\\s*\\(`).exec(sig);
+    const list = m ? bracketed(sig, m.index + m[0].length - 1) : null;
+    if (!list) return null;
+    const params = splitTopLevel(list.inner).map(s => s.trim()).filter(Boolean);
+    // an argument at or past a rest parameter is one of its elements
+    const last = params[params.length - 1] ?? '';
+    const rest = i >= params.length - 1 && /^\.\.\./.test(last);
+    const type = paramType((rest ? last.replace(/^\.\.\.\s*/, '') : params[i] ?? '').replace(/^(?:(?:public|private|protected|readonly|override)\s+)+/, ''));
+    if (!type) return null;
+    return { types: splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean), rest };
+}
+
 /** `name[][]` → { name, elem: 2 } (element access applied to a descriptor part). */
 function splitElem(part) {
     let elem = 0;
@@ -452,7 +473,40 @@ export class Resolver {
                 if (r.length) return r;
             }
         }
-        return found ?? out;
+        if (found || out.length) return found ?? out;
+        // a union (`type Provider = ClassProvider | ValueProvider`): the member of the one alternative
+        // that declares it; one that several declare is none in particular
+        const alts = this.#alternatives(typeSym);
+        if (alts) {
+            const hits = alts.map(a => this.membersOf(a, name, depth + 1, new Set(seen))).filter(ids => ids.length);
+            if (hits.length === 1) return hits[0];
+        }
+        return out;
+    }
+
+    /** The alternatives of a union alias (recorded as `|A|B` in its type, see extract.mjs), as types. */
+    #alternatives(typeSym) {
+        if (typeSym?.kind !== 'type' || !typeSym.type?.startsWith('|')) return null;
+        const out = [];
+        for (const name of typeSym.type.slice(1).split('|')) {
+            const a = this.resolveTypeName(name, typeSym.fileId);
+            if (a && a.id !== typeSym.id) out.push({ id: a.id, name: a.name, fileId: a.fileId });
+        }
+        return out;
+    }
+
+    /**
+     * The alternative of a union that an object literal with these keys is: the only one that
+     * declares every key any of them declares (`{ provide, useValue }` is a ValueProvider). null
+     * when the type is no union or the keys do not tell.
+     */
+    #narrowUnion(type, keys) {
+        const alts = type?.id != null ? this.#alternatives(this.t.sym(type.id)) : null;
+        if (!alts?.length) return null;
+        const has = alts.map(a => new Set(keys.filter(k => this.membersOf(a, k).length)));
+        const known = keys.filter(k => has.some(h => h.has(k)));
+        const fit = alts.filter((a, i) => known.every(k => has[i].has(k)));
+        return known.length && fit.length === 1 ? fit[0] : null;
     }
 
     /** Are all of `a` declared in subtypes of where each of `b` is declared (so `a` overrides `b`)? */
@@ -562,7 +616,7 @@ export class Resolver {
      */
     typeFromString(str, fileId, elem = 0) {
         if (!str) return null;
-        if (str.startsWith('call:') || str.startsWith('cb:') || str.includes('#')) {
+        if (str.startsWith('call:') || str.startsWith('cb:') || str.startsWith('arg:') || str.includes('#')) {
             const desc = str + '[]'.repeat(elem);
             return desc.split('[]').length - 1 > MAX_ELEM ? null : this.resolveRecvType(desc, fileId, null);
         }
@@ -633,6 +687,8 @@ export class Resolver {
             if ((cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null) && parts.length === 1) cur = EXTERNAL;
         } else if (head.name.startsWith('cb:')) {
             cur = this.#callbackParam(head.name, fileId, srcId, head.elem);
+        } else if (head.name.startsWith('arg:')) {
+            cur = this.#argumentParam(head.name, fileId, srcId, head.elem);
         } else if (!head.elem) {
             // same-file qualified name first (this.x → Class#x uses the class qname)
             const q = (this.t.byQname.get(head.name) ?? []).map(id => this.t.sym(id)).find(s => s.fileId === fileId && TYPE_KINDS.has(s.kind));
@@ -654,6 +710,8 @@ export class Resolver {
         for (let i = 1; i < parts.length && cur && cur !== EXTERNAL; i++) {
             let { name, elem } = parts[i];
             if (!name) { cur = elem ? this.#elementOf(cur, elem) : cur; continue; } // `T#[]`: an element of T itself
+            // `T#|a,b`: T as an object literal with the keys a and b has it (the alternative of a union)
+            if (name.startsWith('|')) { if (cur.id != null) cur = this.#narrowUnion(cur, name.slice(1).split(',')) ?? cur; continue; }
             // `m()`: a step that is called (marked where the language tells a method from a field of
             // the same name: see `memberRef` in extract.mjs); no parentheses, a member read
             const called = name.endsWith('()');
@@ -701,7 +759,7 @@ export class Resolver {
             if (!mem.length && cur.id != null) {
                 // a class that is a collection (`class Registry extends Map<string, Module>`): `get` & co.
                 const ct = this.t.sym(cur.id)?.type;
-                const c = ct ? this.typeFromString(ct, cur.fileId) : null;
+                const c = ct && !ct.startsWith('|') ? this.typeFromString(ct, cur.fileId) : null;
                 if (c && (c.arrayOf != null || c.mapOf != null)) { cur = c; i--; continue; }
             }
             let next = null;
@@ -729,11 +787,8 @@ export class Resolver {
         return res;
     }
 
-    /** Type of a callback parameter (`cb:i:j:callee`, see extract.mjs) from the callee's signature. */
-    #callbackParam(desc, fileId, srcId, elem) {
-        const m = /^cb:(\d+):(\d+):(.+)$/.exec(desc);
-        if (!m || !this.sigOf) return null;
-        const target = m[3];
+    /** The callable a `cb:` / `arg:` type names (`name`, `@module.name`, `<type>::name`, see extract.mjs). */
+    #calleeNamed(target, fileId, srcId) {
         let callee = null;
         const sep = target.lastIndexOf('::');
         if (sep > 0) {
@@ -747,11 +802,39 @@ export class Resolver {
                 : this.#resolveName(target, 'call', fileId, srcId);
             callee = r?.id != null ? this.t.sym(r.id) : null;
         }
-        if (!callee || !CALLABLE_KINDS.has(callee.kind)) return null;
+        return callee && CALLABLE_KINDS.has(callee.kind) ? callee : null;
+    }
+
+    /** Type of a callback parameter (`cb:i:j:callee`, see extract.mjs) from the callee's signature. */
+    #callbackParam(desc, fileId, srcId, elem) {
+        const m = /^cb:(\d+):(\d+):(.+)$/.exec(desc);
+        if (!m || !this.sigOf) return null;
+        const callee = this.#calleeNamed(m[3], fileId, srcId);
+        if (!callee) return null;
         const text = callbackParamTypeText(this.sigOf(callee.id), callee.name, Number(m[1]), Number(m[2]));
         const spec = this.specs[this.t.file(callee.fileId)?.lang];
         const t = text && spec ? normalizeType(text, spec) : null;
         return t ? this.typeFromString(t, callee.fileId, elem) : null;
+    }
+
+    /**
+     * Type of a parameter (`arg:i:callee`, see extract.mjs) from the callee's signature: what an
+     * object literal passed there is written against. An intersection is every type it names.
+     */
+    #argumentParam(desc, fileId, srcId, elem) {
+        const m = /^arg:(\d+):(.+)$/.exec(desc);
+        if (!m || !this.sigOf) return null;
+        const callee = this.#calleeNamed(m[2], fileId, srcId);
+        const spec = callee ? this.specs[this.t.file(callee.fileId)?.lang] : null;
+        const p = spec ? paramTypeTexts(this.sigOf(callee.id), callee.name, Number(m[1])) : null;
+        if (!p) return null;
+        const types = [];
+        for (const text of p.types) {
+            const n = normalizeType(text, spec);
+            const t = n ? this.typeFromString(n, callee.fileId, elem + (p.rest ? 1 : 0)) : null;
+            if (t && t !== EXTERNAL && t.id != null) types.push(t);
+        }
+        return types.length > 1 ? { id: null, name: p.types.join('&'), fileId: callee.fileId, allOf: types } : types[0] ?? null;
     }
 
     // ── import helpers ───────────────────────────────────────────────────────────
@@ -1547,6 +1630,9 @@ export class Resolver {
         const ids = (this.t.byName.get(name) ?? []).filter(id => {
             const s = this.t.sym(id);
             if (!s || !(s.kind === 'method' || s.kind === 'field' || s.kind === 'property' || s.kind === 'function' && s.owner)) return false;
+            // a field declared as a number or a string is nothing a call runs (`expect(x).to.have.length(2)`
+            // is not the `length?: number` of the one options type that has one)
+            if (kind === 'call' && s.kind !== 'method' && s.kind !== 'function' && s.type && SCALAR_TYPE.test(s.type)) return false;
             const f = this.t.file(s.fileId);
             return f && familyOf(f.lang) === fam;
         });
@@ -1556,6 +1642,7 @@ export class Resolver {
     }
 }
 
+const SCALAR_TYPE = /^(?:!|number|string|boolean|bigint|bool|str|int|float|double|long|short|byte|char|u?int(?:8|16|32|64)?|f(?:32|64)|[iu](?:8|16|32|64|size))$/;
 const WIDENING = { byte: ['short', 'int', 'long', 'float', 'double'], short: ['int', 'long', 'float', 'double'], char: ['int', 'long', 'float', 'double'],
     int: ['long', 'float', 'double'], long: ['float', 'double'], float: ['double'] };
 const BOXED = { int: 'Integer', char: 'Character', long: 'Long', double: 'Double', float: 'Float', boolean: 'Boolean', byte: 'Byte', short: 'Short' };
