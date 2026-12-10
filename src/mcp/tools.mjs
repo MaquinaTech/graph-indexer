@@ -106,7 +106,7 @@ export const TOOLS = [
                 kind: { type: 'string', enum: ['all', 'call', 'type', 'inherit', 'new', 'value', 'decorator'], default: 'all', description: 'Only this reference kind.' },
                 path: { type: 'string', description: 'Only references in files under this path, e.g. "packages/".' },
                 include_tests: { type: 'boolean', default: true },
-                limit: { type: 'integer', minimum: 1, maximum: 500, default: 80 },
+                limit: { type: 'integer', minimum: 1, maximum: 500, default: 80, description: 'Uses shown with their line of code (default 80); the rest are still listed, by file.' },
             },
             required: ['symbol'],
         },
@@ -647,6 +647,42 @@ async function toolSymbol(intel, { symbol, include_code = true, max_lines = 200,
     return out.join('\n');
 }
 
+const REST_CHARS = 8000, REST_CHARS_PER_USE = 40;
+
+/**
+ * The uses past `limit`, so that a long list is cut in detail and never in extent: an agent handed
+ * "… 663 more" rarely asks for them, and works on from a list it takes for whole. As much as fits
+ * in about 2,000 tokens (more when the caller raised `limit`: that says how much it means to
+ * read): each file with the lines of its uses; or each file with how many it holds; or, for a name
+ * used all over the repository, each directory with how many. A line bound with less than exact
+ * confidence carries a `?`.
+ */
+function restOfReferences(rest, n, limit) {
+    if (!n) return [];
+    const budget = Math.max(REST_CHARS, limit * REST_CHARS_PER_USE);
+    const how = 'for their code raise limit, or filter with kind / path / include_tests=false';
+    const fits = (rows) => rows.reduce((len, r) => len + r.length + 1, 0) <= budget;
+    const files = [...rest].map(([file, rows]) => ({ file, rows, tag: rows[0].is_test ? '  (test)' : '' }));
+    const lines = files.map(f => `  ${f.file}:${[...new Set(f.rows.map(r => `${r.line}${r.confidence === 'exact' ? '' : '?'}`))].join(',')}${f.tag}`);
+    if (fits(lines)) {
+        const unsure = files.some(f => f.rows.some(r => r.confidence !== 'exact'));
+        return [`… ${n} more, as file:lines (${how}${unsure ? '; `?` marks a use bound with less than exact confidence' : ''}):`, ...lines];
+    }
+    const counts = files.map(f => `  ${f.file}  ×${f.rows.length}${f.tag}`);
+    if (fits(counts)) return [`… ${n} more in ${plural(files.length, 'file')}, as the number in each (${how}):`, ...counts];
+    const dirs = new Map();
+    for (const f of files) {
+        const dir = f.file.split('/').slice(0, 2).join('/') + (f.file.split('/').length > 2 ? '/' : '');
+        const d = dirs.get(dir) ?? dirs.set(dir, { uses: 0, files: 0 }).get(dir);
+        d.uses += f.rows.length; d.files++;
+    }
+    const top = [...dirs].sort((x, y) => y[1].uses - x[1].uses);
+    const out = [`… ${n} more in ${plural(files.length, 'file')}, too many to list: the number under each directory (pass one as path to list its uses; ${how}):`];
+    for (const [dir, d] of top.slice(0, 40)) out.push(`  ${dir}  ×${d.uses}${d.files > 1 ? ` in ${d.files} files` : ''}`);
+    if (top.length > 40) out.push(`  … ${plural(top.length - 40, 'more directory', 'more directories')} with ${top.slice(40).reduce((s, [, d]) => s + d.uses, 0)}`);
+    return out;
+}
+
 async function toolReferences(intel, { symbol, kind = 'all', include_tests = true, limit = 80, path: p = null }) {
     const matches = pickSymbol(intel, symbol);
     // a Prisma model is no indexed symbol: its uses are the client's calls (unless a definition has its exact name)
@@ -658,7 +694,11 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
     const s = matches[0];
     const all = intel.references(s.id, { kinds: kind && kind !== 'all' ? [kind] : null, includeTests: include_tests });
     const inPath = pathFilter(p);
-    const groups = p ? new Map([...all.groups].filter(([f]) => inPath(f))) : all.groups;
+    // the project's own code first, then its tests, then examples and documentation snippets: what is
+    // shown in full when the list is long is what a change has to get right
+    const order = ([file, rows]) => (pathRank(file) ? 2 : rows[0].is_test ? 1 : 0);
+    const kept = (p ? [...all.groups].filter(([f]) => inPath(f)) : [...all.groups]).map((g, i) => [order(g), i, g]);
+    const groups = new Map(kept.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, , g]) => g));
     const res = { ...all, groups, total: p ? [...groups.values()].reduce((n, rows) => n + rows.length, 0) : all.total };
     const files = [...res.groups.keys()];
     await intel.revalidate(files);
@@ -669,12 +709,14 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
     const out = [`References to ${s.qname} (${s.kind}) ${loc(s)} — ${res.total} in ${plural(files.length, 'file')}${scope}${cstr ? ` (${cstr})` : ''}`];
     if (matches.length > 1) out.push(`note: "${symbol}" matches ${matches.length} definitions; showing ${shownAs(s, matches)}. Others (pass one as symbol): ${otherDefinitions(intel, matches)}.`);
     let shown = 0;
+    const rest = new Map(); // file → the uses past `limit`
     for (const [file, rows] of res.groups) {
-        if (shown >= limit) break;
+        const head = rows.slice(0, Math.max(0, limit - shown));
+        if (head.length < rows.length) rest.set(file, rows.slice(head.length));
+        if (!head.length) continue;
         const lines = intel.fileLines(file);
         out.push(file + (rows[0].is_test ? '  (test)' : ''));
-        for (const r of rows) {
-            if (shown >= limit) break;
+        for (const r of head) {
             // an `implements`/`extends` clause may sit lines below the declaration it belongs to
             const decl = r.kind === 'inherit' && r.src_line && r.src_line !== r.line ? ` (${r.src_kind} at line ${r.src_line})` : '';
             const src = r.src_qname ? `in ${r.src_qname}${decl}` : 'module level';
@@ -684,7 +726,7 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
             shown++;
         }
     }
-    if (res.total > shown) out.push(`… ${res.total - shown} more (raise limit, or filter with kind / path / include_tests=false)`);
+    out.push(...restOfReferences(rest, res.total - shown, limit));
     if (TYPE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'inherit')) out.push(...indirectNote(intel, s, { includeTests: include_tests, inPath, p }));
     const allKinds = !res.total && kind && kind !== 'all' ? intel.references(s.id, { includeTests: include_tests }).total : 0;
     if (allKinds) out.push(`No references of kind "${kind}"; ${plural(allKinds, 'reference')} of other kinds exist (use kind: "all").`);

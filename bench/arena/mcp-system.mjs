@@ -126,6 +126,8 @@ export function locationsIn(text, root, files, range = null) {
         }
     }
     for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)/g)) { const f = rel(m[1]); if (files.has(f)) out.add(`${f}:${m[2]}`); }
+    // several lines of one file: `src/a.ts:12,40,77` (a tool may mark one, `40?`)
+    for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+\??(?:,\d+\??)+)/g)) { const f = rel(m[1]); if (files.has(f)) for (const n of m[2].match(/\d+/g)) out.add(`${f}:${n}`); }
     for (const m of text.matchAll(/"(?:file|path|filePath|file_path)"\s*:\s*"([^"]+)"[^{}]*?"(?:line|startLine|start_line|lineNumber)"\s*:\s*(\d+)/g)) { const f = rel(m[1]); if (files.has(f)) out.add(`${f}:${m[2]}`); }
     // grouped by file: a line naming a file, then indented lines that start with a line number
     let cur = null;
