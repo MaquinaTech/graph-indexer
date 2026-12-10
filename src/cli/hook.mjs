@@ -580,8 +580,17 @@ function handleInChild(event, input, root, started) {
     });
 }
 
+/**
+ * How long a hook may take: 3 s, 4 s after a tool, or GRAPH_INDEXER_HOOK_DEADLINE_MS for every hook
+ * (a slow machine; kept under the hook's own timeout in the host's settings, which cancels it).
+ */
+export function hookDeadline(event, env = process.env) {
+    const ms = Number(env.GRAPH_INDEXER_HOOK_DEADLINE_MS);
+    return Number.isInteger(ms) && ms > 0 ? ms : event === 'post-tool' ? 4000 : 3000;
+}
+
 export async function runHook(event, { repo = null, version = null } = {}) {
-    const deadlineMs = event === 'post-tool' ? 4000 : 3000;
+    const deadlineMs = hookDeadline(event);
     let root = null, local = null, entry = null, waiting = false;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on
     // time. The child is left to finish: stopped half way, its update would leave the whole
