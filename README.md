@@ -225,6 +225,10 @@ own `findReferences` (import lines and declarations excluded):
 | same-name references (no binding) | 0.252 | 0.975 | 0.400 |
 | grep for the name | 0.128 | 0.993 | 0.227 |
 
+For 400 properties and fields of the same packages — used mostly as keys of object literals and
+in destructurings, where no `x.member` is written — precision is 0.995 and recall 0.791 (before
+3.3.0: 0.968 and 0.344; grep: precision 0.035).
+
 *Dispatch semantics: calls through a base class or interface count, calls to sibling overrides
 do not. Against the compiler's full rename set (sibling overrides included) recall is 0.925. The
 fixture has no `node_modules`, so library-typed values are invisible to the compiler: precision is

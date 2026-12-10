@@ -65,8 +65,10 @@ Notes that belong with the table, all from the same section:
 
 - **graph-indexer's answers are the largest** (310 tokens against 80 and 96 on nestjs): it lists every
   use with its line; the others list fewer, coarser entries.
-- graph-indexer's MCP `find_references` stops at 500 uses; fastapi's `FastAPI` has 743, which is why
-  micro recall through MCP (0.826) is below its native 0.998.
+- graph-indexer's MCP `find_references` stopped at 500 uses; fastapi's `FastAPI` has 743, which is why
+  micro recall through MCP (0.826) was below its native 0.998. Since 3.3.0 the uses past the limit
+  are listed too, by file and line: 0.998 through MCP on the same sample (2026-12-10), exact sets
+  0.947. The table above is the run of its date.
 - CodeGraph's `codegraph_callers` returns at most 100 callers and answers with referencing
   declarations rather than lines; its low recall on fastapi has not been broken down.
   codebase-memory-mcp keeps one `CALLS` edge per caller and callee. These are observations from

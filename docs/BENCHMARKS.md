@@ -84,9 +84,10 @@ Micro averages pool all reference lines (dominated by heavily used symbols); mac
 weigh each symbol equally; "exact set" is the share of symbols whose reference set matches the
 oracle exactly.
 
-**What is still missed.** Receivers whose type only a type checker knows: object literals
-contextually typed by an interface (`{ useFactory: … }` as a `FactoryProvider`), generic
-instantiation, destructured property reads, and `any`-typed values; type names in JSDoc tags are not references at all. These show up as lower recall, not
+**What is still missed.** Receivers whose type only a type checker knows: generic
+instantiation, values typed by an inline object type (`Promise<{ moduleRef: Module }>`), a member
+every alternative of a union declares where nothing else tells them apart, and `any`-typed values;
+type names in JSDoc tags are not references at all. These show up as lower recall, not
 as wrong answers, and `find_references` names the same-name call sites it could not bind, in the
 files that use the type or a subclass of it, so an agent knows what to check. Callback parameters
 typed only by the signature of the function they are passed to
@@ -94,6 +95,48 @@ typed only by the signature of the function they are passed to
 one call per line, chains that start with `(await …)`, `this` inside an anonymous class
 (`return class extends ModuleRef {…}`), and the values of a map handed to `forEach`, a
 `values()` loop or a copy (`Array.from`, spread), also from a class that extends `Map<K, V>`.
+
+**Data members (3.3.0).** The sample above is what an agent looks up by name: functions, methods,
+classes, interfaces. A property or a field is used differently — mostly where no `x.member` is
+written — and had never been sampled. `--kinds property,field` samples them:
+
+```bash
+node bench/eval-graph.mjs --kinds property,field --sample bench/ts-samples/nestjs-members.txt
+```
+
+400 properties and fields of nestjs `packages/core` and `packages/common`, drawn with seed 11 before
+these changes and frozen; dispatch oracle, TypeScript 5.9:
+
+| system | micro-P | micro-R | micro-F1 | macro-P | macro-R | exact set |
+|---|---|---|---|---|---|---|
+| graph-indexer before 3.3.0 | 0.968 | 0.344 | 0.508 | 0.657 | 0.549 | 0.464 |
+| graph-indexer 3.3.0 | **0.995** | **0.791** | **0.881** | 0.835 | 0.770 | **0.669** |
+| name-only | 0.172 | 0.847 | 0.286 | 0.436 | 0.769 | 0.271 |
+| grep | 0.035 | 1.000 | 0.068 | 0.230 | 1.000 | 0.095 |
+
+What moved it: the keys of an object literal bound to the members of the type the literal is
+written against (an annotation, a cast, a declared return type, the parameter it is passed to, an
+element of a typed collection, a key of another literal), destructuring read as a use of each
+member, union aliases (a member one alternative declares is that one's; a literal is the
+alternative its keys name), the fields of a type written in place
+(`({ a, b }: { a: A; b: B }) => …`, found at the calls and in the destructuring), and a guess by name that no longer gives a call to a field declared
+as a number (`expect(x).to.have.length(2)`). These were written against the misses of this
+repository: Twenty, below, is where they are checked on code they were not written for. On the
+frozen sample of functions and types the same build scores 0.997 / 0.963 / 0.927 (rename oracle:
+recall 0.927, exact sets 0.897).
+
+What is left, in order of weight in this sample: a key every alternative of a union declares, in a
+literal whose other keys do not tell them apart, or told apart only by the value of a
+discriminant (`type: VersioningType.HEADER`); fields of a generic base typed by a type parameter
+(`this.validationOptions.fileType`); values typed through an inline object type or a callback
+nothing annotates; `prototype` and other members the language gives.
+
+**The oracle and classes with no name (3.3.0).** A member of `return class extends ModuleRef { get()
+{…} }` was scored against the rename set, not the dispatch set: the oracle found no type for a
+class with no name, and so kept the calls to every sibling override (132 for that one `get`). It
+now reads the heritage of such a class as of any other. The frozen sample has no such member; a
+fresh draw (seed 11, 400 symbols) goes from recall 0.934 to 0.962 by this correction alone,
+for the build before these changes, and to 0.976 with them.
 
 **The sample is frozen since 2026-11-15** (`--sample bench/ts-samples/nestjs.txt`, the 400 symbols
 drawn with seed 11 by 3.1.0). nestjs keeps the interfaces it restates from other libraries in
@@ -713,6 +756,33 @@ object (`workspaceCommand.runOnWorkspace` for each of the upgrade commands), met
 literals that implement an interface, fluent query builders whose chain returns `this` through a
 generic, and `factory['privateMethod']()` in tests.
 
+**Data members (3.3.0).** The work on properties and fields (section 1) was written against the
+misses of nestjs. Twenty is where it was checked: 400 properties and fields of the server, drawn
+with seed 11 (`--kinds property,field`), the same oracle:
+
+| build | precision | recall | F1 | exact set |
+|---|---|---|---|---|
+| before | 0.971 | 0.195 | 0.325 | 0.321 |
+| the changes written on nestjs, unseen here | 0.978 | 0.486 | 0.649 | 0.469 |
+| with types written in place, found here | **0.986** | **0.749** | **0.851** | **0.662** |
+| name-only | 0.006 | 0.765 | 0.013 | 0.100 |
+| grep | 0.002 | 1.000 | 0.005 | 0.020 |
+
+The second row is the held-out figure: nothing in it had seen this repository. The third adds what
+its misses showed — a product writes its functions as `({ a, b }: { a: A; b: B }) => …`, and the
+fields of such a type were found neither at the calls nor in the destructuring; a signature cut at
+240 characters lost the type of what it destructures — and nestjs, which had not asked for it,
+gained from it too (recall 0.780 → 0.791). The 400 functions, methods and classes of the same
+server score what they scored: 0.999 / 0.901 / 0.935.
+
+It is not free: every key of a literal written against something is a reference kept, bound or
+not (one that binds to nothing today is kept for the definition that may come). The index of
+nestjs grows 5%, that of Twenty 22% (346 → 422 MB).
+
+Still missed here: entities reached through mapped types (`FlatEntityFrom<LogicFunctionEntity>`),
+members read through a generic the code never instantiates in writing, and patterns nested inside
+a destructured parameter.
+
 ## The arena: other tools, measured the same way
 
 `bench/arena/` scores any code-intelligence tool that has an MCP server against the same oracles
@@ -815,7 +885,9 @@ nothing else running). Each tool's index is deleted before its run:
 **Where graph-indexer loses.** Its answers are the largest: 310 tokens median on nestjs against 80
 and 96, because it lists every use with its line while the others list fewer, coarser entries:
 for a question whose answer is "the five callers" an agent reads more text. Its MCP `find_references` stops at 500 uses (fastapi's `FastAPI` has 743),
-which is why its micro recall through MCP (0.826) is below its native one (0.998).
+which is why its micro recall through MCP (0.826) is below its native one (0.998). Since 3.3.0 the
+uses past the limit are listed as well, by file and line (2026-12-10, same sample: recall through MCP 0.998, exact sets 0.947,
+median answer 189 tokens).
 
 **Notes on the others, from these runs.** CodeGraph's `codegraph_callers` returns at most 100
 callers whatever `limit` asks for, and says "100 found" (its CLI returned 133 for nestjs'
@@ -1502,6 +1574,27 @@ Two later additions, measured on the same 377 queries and the 169 commits of sec
   but not the ones changed: localization falls a little at the chosen weights and by 0.065 at
   higher ones. Ranking only the candidates the lexical channels found, or embedding only the
   signature and doc line, did not help either. It stays opt-in.
+
+### Ranking signals tried for 3.3.0 and not kept (2026-12-10)
+
+Each was added behind a weight that defaults to nothing, tuned on the tuning split of the search
+queries and on the localization of two fixtures (gin and axios, 80 commits), under one rule:
+symbolic rank-1 on the tuning split may not fall by more than 0.005. None passed, the code is
+unchanged, and the held-out splits were not looked at until the end.
+
+| signal | best setting, tuning rank-1 (base 0.678) | gin + axios function MRR@10 (base 0.337) |
+|---|---|---|
+| best two-line window: the lines of the top 40 candidates read from disk, scored by the query words they cover | 0.668 / 0.630 | 0.357 / **0.416** |
+| pseudo-relevance feedback: the rarest name words of the top 5, a second pass | 0.668 | 0.335 |
+| one hop in the graph: callers and callees of the top 3 lift candidates already found | 0.663 | 0.343 |
+| the weights fitted again (`bench/tune-weights.mjs`) | +0.010 | held-out MRR 0.776 → 0.767, stopped |
+
+The line window is the one real signal: where a commit's subject shares words with a line of the
+function it changes, it lifts that function (function Acc@10 0.559 → 0.706 on the two fixtures;
+MRR 0.416, where ranked grep has 0.418). But every setting that helps there costs symbol search more than the rule
+allows — a question that describes a function wants its definition, and the window prefers
+whichever function holds the matching line — and the settings that leave search alone give
+localization nothing. It would take a query mode of its own, which the tools do not have.
 
 ## 4. Agents with and without graph-indexer
 

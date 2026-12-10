@@ -39,6 +39,28 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   folder inside the extension as `--prefix`, safe on Windows too) and on Glama (`glama.json`).
   README: one-click install buttons for VS Code, VS Code Insiders and Cursor, and an animated example
   on Flask.
+- **The data members of TypeScript types are found where they are set.** A property is mostly used
+  where nobody writes `x.property`: as a key of an object literal, in a destructuring. The keys of a
+  literal are now uses of the members of the type it is written against — an annotation, a cast or
+  `satisfies`, a declared return type, an assignment to a typed field, the parameter of the function,
+  method, constructor or decorator it is passed to (through `Partial<>`, intersections and rest
+  parameters), an element of a typed array or of the collection it is pushed to, the value of a key
+  of another such literal — and `const { a, b: c } = value` and `({ a, b }: Options) => …` read `a`
+  and `b`. The fields of a type written in place (`({ a, b }: { a: A; b: B }) => …`) are found at
+  the calls and in the destructuring, and a signature too long because of what it destructures
+  keeps the parameter's type (`({…}: Options)`). A union alias (`type Provider = ClassProvider | ValueProvider`) gives a member to the one
+  alternative that declares it, and a literal to the alternative its keys name. The compiler oracle
+  had only ever sampled functions, methods, classes and interfaces; on 400 properties and fields of
+  nestjs (`bench/ts-samples/nestjs-members.txt`, `--kinds property,field`) against the TypeScript
+  compiler: precision 0.968 → 0.995, recall 0.344 → 0.791, the whole list right for 0.464 → 0.669 of
+  them (grep: precision 0.035). On the published sample of functions and types: 0.997 / 0.962 →
+  0.997 / 0.963, whole list right 0.920 → 0.927. pyright, go/types and javac figures are unchanged,
+  and an updated index still equals a fresh one (60 commits replayed file by file). On Twenty, a
+  product monorepo none of this was written against, 400 properties and fields of the server go
+  from recall 0.195 to 0.486 unseen, and to 0.749 (precision 0.986) with the types written in place
+  that its misses showed. The cost is index size: every such key is a reference kept, so nestjs
+  grows 5% and Twenty 22%. What is still missed is listed in
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - npm releases are published from GitHub Actions with provenance.
 
 ### Changed
@@ -49,6 +71,15 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   filesystem root: a client that starts it there without roots gets a message saying how to point it
   at a project, where it used to index the whole home directory. This is what lets one installation
   (the registry, the install buttons, a user-level configuration) serve every project.
+- **`find_references` cuts a long list in detail, never in extent.** Past `limit` the answer ended
+  in "… 663 more (raise limit)", and through MCP the list stopped at 500 uses whatever was asked
+  (fastapi's `FastAPI` has 743). An agent rarely asks for the rest: it works on from a list it takes
+  for whole. The uses past the limit are now listed too, as much as fits in about 2,000 tokens: each
+  file with its lines (`src/a.ts:12,40,77`), or each file with how many it holds, or each directory
+  with how many, saying which and how to narrow. The project's own code comes first, then its tests,
+  then examples and documentation snippets. Through its own MCP server on fastapi (150 symbols,
+  pyright as the oracle): recall 0.826 → 0.998, the whole list right for 0.933 → 0.947 of the
+  symbols, the median answer 189 tokens as before.
 - The block `graph-indexer init` writes into `CLAUDE.md` / `AGENTS.md` links to the project.
 
 ### Fixed
@@ -61,6 +92,12 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
   on the function. No query of the search benchmark is written that way. Thanks to
   @jhernandez-movicoders (#13).
+- **A call was given, by name alone, to a field declared as a number or a string.**
+  `expect(x).to.have.length(2)` was a use of the one `length?: number` in the repository (21 of the
+  25 references nestjs listed for it).
+- **The TypeScript oracle took a member of a class with no name for one of no type**, and counted
+  every call to a sibling override as its own (132 for one `get`). It reads the class's heritage as
+  for any other; the published sample has no such member, so its figures are the same.
 - **On Windows, git is always run with `windowsHide`.** From a process without a console (the
   resident), Windows made a console for each git call, which is slow and can flash a window up.
   Thanks to @jhernandez-movicoders (#13).
