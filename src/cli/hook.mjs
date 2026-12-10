@@ -33,7 +33,7 @@ import { safeText } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME, readRepoFile } from '../util/paths.mjs';
 import { gitSync } from '../util/git.mjs';
@@ -507,22 +507,50 @@ function spawnResident(root, event) {
     } catch { /* optional */ }
 }
 
-// the pid of a child that was still updating the index at a hook's deadline (runHook)
-const finishingMark = (root) => path.join(root, DATA_DIR_NAME, 'hook-child.pid');
+// the pid of a child that was still updating the index at a hook's deadline (runHook); the child
+// takes it down when it exits (src/cli/hook-local.mjs)
+export const finishingMark = (root) => path.join(root, DATA_DIR_NAME, 'hook-child.pid');
+
+// how long a mark is trusted at most: only a child that died without taking it down (killed, a
+// reboot) leaves one behind, and the system may give its pid to another process
+const FINISHING_MS = 2 * 60_000;
+
+const alive = (pid) => {
+    try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } // EPERM: it runs, as another user
+};
 
 /**
- * Whether a child an earlier hook left at its deadline still runs. Its update would be done again
- * by a new child (or a resident) at the same time: the store takes it, one write transaction after
- * the other, but each would wait on the other's and repeat its work. A mark older than any update
- * is not trusted (a pid the system reused).
+ * Whether `pid` runs src/cli/hook-local.mjs, so a reused pid is not taken for a child. Where the
+ * system cannot tell without a slow call (Windows), it is assumed to: the window above bounds that.
  */
-function childFinishing(root) {
+function runsHookLocal(pid) {
+    let cmd = null;
+    try {
+        if (process.platform === 'linux') cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+        else if (process.platform !== 'win32') {
+            const r = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 1000 });
+            if (r.status === 0 || r.status === 1) cmd = r.stdout; // 1: no such process
+        }
+    } catch { /* cannot tell */ }
+    return cmd == null || cmd.includes('hook-local.mjs');
+}
+
+/**
+ * The pid of a child an earlier hook left at its deadline, while it still runs, or null. Its update
+ * would be done again by a new child (or a resident) at the same time: the store takes it, one
+ * write transaction after the other, but each would wait on the other's and repeat its work.
+ */
+function finishingChild(root) {
     const mark = finishingMark(root);
     try {
-        if (Date.now() - fs.statSync(mark).mtimeMs < 30 * 60_000) { process.kill(Number(fs.readFileSync(mark, 'utf8')), 0); return true; }
-    } catch (e) { if (e.code === 'EPERM') return true; } // it runs, as another user
+        if (Date.now() - fs.statSync(mark).mtimeMs < FINISHING_MS) {
+            const pid = Number(fs.readFileSync(mark, 'utf8'));
+            // 0 would be this process's group
+            if (Number.isInteger(pid) && pid > 0 && alive(pid) && runsHookLocal(pid)) return pid;
+        }
+    } catch { /* no mark */ }
     try { fs.rmSync(mark, { force: true }); } catch { /* gone */ }
-    return false;
+    return null;
 }
 
 /**
@@ -575,7 +603,7 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         let out = null, via = 'none';
         if (reply) { out = reply.out; via = 'resident'; }
         else if (!skip && !residentRequired()) {
-            if (childFinishing(root)) via = 'busy';
+            if (finishingChild(root)) via = 'busy';
             else {
                 via = 'child';
                 out = await handleInChild(event, input, root, (c) => { local = c; });
