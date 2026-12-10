@@ -1329,7 +1329,14 @@ export class Resolver {
         return ids.length === 1 ? ids : [];
     }
 
-    #global(name, kind, fileId) {
+    /**
+     * The definitions of a name a reference of this kind can reach from any file. It reads only the
+     * definitions of that name, so while the table does not change (`sharedGlobal` is set) every
+     * file that asks gets the one answer; the question is still recorded for each.
+     */
+    #globalCandidates(name, kind) {
+        const memo = this.sharedGlobal, key = kind + '\0' + name;
+        if (memo?.has(key)) { this.t.byName.get(name); return memo.get(key); }
         const all = (this.t.byName.get(name) ?? []).filter(id => {
             const s = this.t.sym(id);
             if (!s || !this.#compatible(s, kind) || !(this.#fileLevel(s) || kind === 'call')) return false;
@@ -1337,6 +1344,12 @@ export class Resolver {
             const parent = s.parentId != null ? this.t.sym(s.parentId) : null;
             return !(parent && CALLABLE_KINDS.has(parent.kind) && CALLABLE_KINDS.has(s.kind));
         });
+        memo?.set(key, all);
+        return all;
+    }
+
+    #global(name, kind, fileId) {
+        const all = this.#globalCandidates(name, kind);
         const file = this.t.file(fileId);
         // never bind across unrelated languages (a TS call never resolves to a Python def)
         const sameFamily = all.filter(id => {

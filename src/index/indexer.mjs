@@ -761,6 +761,12 @@ export class Indexer {
      */
     #resolveFiles(fileIds) {
         if (!fileIds.length) return 0;
+        // the table holds still while these are resolved: what several files ask of it alike is answered once
+        this.resolver.sharedGlobal = new Map();
+        try { return this.#resolveEach(fileIds); } finally { this.resolver.sharedGlobal = null; }
+    }
+
+    #resolveEach(fileIds) {
         const s = this.store, t = this.table;
         const droppable = (r, res) => res.id == null && (r.kind === 'value' || r.kind === 'read' || r.kind === 'type' || res.external);
         let n = 0;
