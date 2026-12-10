@@ -553,6 +553,12 @@ function finishingChild(root) {
     return null;
 }
 
+/** Resolves once the finishing child `pid` has exited (it takes its mark down then). */
+async function childExit(root, pid) {
+    const mark = finishingMark(root);
+    while (alive(pid) && fs.existsSync(mark)) await new Promise(r => setTimeout(r, 50));
+}
+
 /**
  * handleHook on an index opened by a child process (src/cli/hook-local.mjs): opening and syncing an
  * index can take seconds on a large or stale one, or wait on another process's lock, and the hook
@@ -576,17 +582,18 @@ function handleInChild(event, input, root, started) {
 
 export async function runHook(event, { repo = null, version = null } = {}) {
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
-    let root = null, local = null, entry = null;
+    let root = null, local = null, entry = null, waiting = false;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on
     // time. The child is left to finish: stopped half way, its update would leave the whole
     // repository to resolve again at the next open (resolve_pending), a pass that on a large one
     // would be stopped too, and the index would never catch up. Its answer comes too late and is
-    // dropped. Without a child, a resident is started for the calls that follow
+    // dropped. Without a child, a resident is started for the calls that follow, unless an earlier
+    // one is still finishing: the resident would do its update again
     const timer = setTimeout(() => {
         if (local && local.exitCode === null && local.signalCode === null) {
             try { fs.writeFileSync(finishingMark(root), String(local.pid)); } catch { /* best effort */ }
-        } else if (root) spawnResident(root, event);
-        logPrompt(entry, null, 'deadline');
+        } else if (root && !waiting) spawnResident(root, event);
+        logPrompt(entry, null, waiting ? 'busy' : 'deadline');
         process.exit(0);
     }, deadlineMs);
     try {
@@ -603,12 +610,14 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         let out = null, via = 'none';
         if (reply) { out = reply.out; via = 'resident'; }
         else if (!skip && !residentRequired()) {
-            if (finishingChild(root)) via = 'busy';
-            else {
-                via = 'child';
-                out = await handleInChild(event, input, root, (c) => { local = c; });
-                spawnResident(root, event);
-            }
+            // a child an earlier hook left at its deadline: this call waits for it (the deadline
+            // ends the wait), then answers from the index it brought up to date, instead of saying
+            // nothing until it is done
+            const pid = finishingChild(root);
+            if (pid) { waiting = true; await childExit(root, pid); waiting = false; }
+            via = 'child';
+            out = await handleInChild(event, input, root, (c) => { local = c; });
+            spawnResident(root, event);
         }
         if (out) process.stdout.write(out + '\n');
         logPrompt(entry, out, via);
