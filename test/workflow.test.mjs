@@ -17,8 +17,10 @@ import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 const PREFIX = process.platform === 'win32' ? os.homedir() : '/';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
-// hooks answered in-process, without starting a resident process (test/resident.test.mjs covers that)
-const LOCAL = { ...process.env, GRAPH_INDEXER_RESIDENT: '0' };
+// hooks answered in-process, without starting a resident process (test/resident.test.mjs covers that),
+// with a deadline a loaded machine does not reach: these tests check what the hooks say, and a call
+// past its deadline says nothing (test/hook-deadline.test.mjs covers that)
+const LOCAL = { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' };
 
 const FILES = {
     'package.json': '{"name":"shop","devDependencies":{"vitest":"1.0.0"}}\n',

@@ -4,6 +4,73 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **`hook prompt`, for Claude Code's `UserPromptSubmit` (opt-in).** Before the agent's first turn,
+  it adds the answers graph-indexer's own tools give for the code a request names, so a "who calls
+  X" question starts from them instead of a search (#7).
+  - Names are read as `explore` reads a query (`analyzeQuery`): lowerCamelCase, `Type.member`,
+    `Type::m`, `CONSTANTS`, `foo()`, and a plain word only when written as code. A lone capitalized
+    word or acronym (a product, a format, a tool: `CLI`, `PNG`) counts only in backticks or as a
+    call, even when a class carries it: in local use, such words made most of the hook's answers.
+    A bare name that several definitions outside tests share is left out.
+  - For each name (at most 3), `find_references`; when the request asks what a change affects or
+    which paths reach it ("affect", "impact", "entry points", "afecta"…), `call_graph`'s callers
+    too, two levels, tests left out. The answers are the tools' own, so what they say about
+    completeness, parse gaps, unbound calls, string mentions and injection comes with them.
+  - Within 3,000 characters, answers are given whole: a long one is asked again with a smaller
+    `limit` (the tool says how many it left out), and one that still does not fit is named. In
+    local use, 95% of the answers for names written as code took under 3,000 characters.
+  - It reads only what the user wrote: blocks Claude Code adds in its own tags (`<system-reminder>`,
+    `<task-notification>`, `<agent-message>`, `<command-*>`, `<local-command-*>`, `<bash-*>`) are
+    left out, other tags (`<my-component>`) are read, and sessions a program drives (`claude -p`,
+    the Agent SDK, which Claude Code names in `CLAUDE_CODE_ENTRYPOINT`) are skipped unless
+    `GRAPH_INDEXER_PROMPT_HOOK=all`.
+  - It never waits for the index: while it is missing or its first build runs, it says nothing.
+    Otherwise the index is brought up to date first, as before every MCP tool call.
+  - It gives up after 3 seconds. A prompt that names no code is answered before any index is
+    opened; `bench/eval-prompt-hook.mjs` measures the time it and `hook post-tool` add, with and
+    without a resident, run directly and through `npx` as the README starts them (about 0.6 s more
+    per call), and the start of the README's own command.
+  - `GRAPH_INDEXER_PROMPT_LOG=<absolute path>` (opt-in, local) appends one JSON line per prompt:
+    the names looked up, the lone capitalized words or acronyms it left out that a definition
+    carries (`Router`, `TIMEOUT`), the length of the context, who answered and its own time; never
+    the prompt. It counts what leaving such words out costs.
+  - `init --hooks` does not add it; the README shows the entry for `.claude/settings.json`.
+- **`GRAPH_INDEXER_HOOK_DEADLINE_MS`** sets every hook's deadline, in milliseconds, for a machine
+  too slow for the default (3 s, 4 s after a tool); keep it under the hook's `timeout` in the host's
+  settings. A call past its deadline says nothing, so the tests that check what a hook says set a
+  long one, and only the deadline's own tests keep the default.
+
+### Fixed
+
+- **A hook could run past its deadline.** Without a resident, it opened and synced the index on its
+  own thread, synchronous work that also waits on SQLite's lock while another process writes, so
+  the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
+  hook at 10 s. The index is now opened by a child process, and the hook returns at its deadline
+  while the child goes on: detached, it finishes its update in the background and its late answer
+  is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
+  pass that on a large repository the next deadline would stop too, so without a resident the
+  index would never catch up. Until it is done, other hooks start no second update: they wait for
+  it, within their own deadline, and answer from the index it brought up to date. The child takes
+  its mark (`.graph-indexer/hook-child.pid`) down when it exits, and a mark is trusted only while
+  its pid still runs the hook's child (checked on Linux and macOS) and for 2 minutes at most, so a
+  pid the system reused does not keep the hooks quiet.
+- **On Windows, a hook without a resident answered nothing.** Its detached child has no console,
+  and Windows made one for each git call it ran: on windows-latest, 8 calls took 2 s instead of
+  0.4 s, the first hook met its deadline, and the hooks after it found that child still finishing.
+  git is now always run with `windowsHide`, which also keeps a console window from flashing up.
+- **An update stopped half way had the whole repository resolved again at every open.** The run
+  that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
+  file had changed since, so each new process (a hook, the CLI) resolved everything once more.
+- **A query naming a function as a call (`render()`) did not take it as an identifier.** The
+  closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
+  on the function. No query of the search benchmark is written that way.
+
+---
+
 ## [3.2.1] — 2026-12-07
 
 A security release. Upgrading is recommended for everyone; apart from one Markdown fix (below), nothing

@@ -98,6 +98,31 @@ same context to their tool output. Flags: `--agents claude,cursor,vscode,gemini,
 `--all`, `--hooks`, `--local` (use this checkout instead of `npx`), `--dry-run`,
 `--no-instructions`, `--no-helper`.
 
+One hook is opt-in and `--hooks` does not add it: `hook prompt`, for Claude Code's
+`UserPromptSubmit`. Before the agent's first turn it runs `find_references` on the code a request
+names (`getUserById`, `Type.member`, `Type::m`, `MAX_SIZE`, `render()` or a name in backticks; a lone
+capitalized word or acronym, such as a product's name, counts only in backticks or as a call), and
+`call_graph`'s callers too when the request asks what a change affects or which paths reach it, and
+adds those answers as the tools give them, whole, within 3,000 characters; an answer that does not
+fit is named instead. It reads only what the user wrote: blocks Claude Code adds in its own tags
+(system reminders, task notifications, slash-command expansions) are left out, and so are sessions a
+program drives (`claude -p`, the Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says
+nothing while the index is missing or its first build runs, and gives up after 3 seconds
+(`GRAPH_INDEXER_HOOK_DEADLINE_MS` sets another, in milliseconds, for every hook), a deadline that
+holds while the index is opened (an update it started is finished in the background, and the
+next hook waits for it within its own deadline). On
+graph-indexer's own repository (`node bench/eval-prompt-hook.mjs`, an M3 Pro), the command itself
+takes about 0.1 s with a resident, and without one 0.1 s for a prompt that names no code and 0.4 s
+for one that does; started through `npx`, as below, every call takes about 0.6 s more (the same
+holds for the other hooks). With `GRAPH_INDEXER_PROMPT_LOG` set to an absolute path, it appends one
+JSON line per prompt to that file, on your machine only: how many names it looked up, the single
+words it left out that a definition carries (`Router`, `TIMEOUT`), the length of the context it
+gave and its own time; never the prompt. To use it, add it to `.claude/settings.json`:
+
+```json
+"UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "npx -y --prefix / graph-indexer@3 hook prompt", "timeout": 10 }] }]
+```
+
 In Claude Code (2.1.275 or later), the plugin installs in one step:
 
 ```text
