@@ -17,6 +17,8 @@ import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
 // in-process, and as in a session the user types into (the suite itself may run under `claude -p`)
 const LOCAL = { ...process.env, GRAPH_INDEXER_RESIDENT: '0', CLAUDE_CODE_ENTRYPOINT: 'cli' };
+// for the tests that check what the hook says: a deadline a loaded machine does not reach
+const ANSWERS = { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' };
 
 const FILES = {
     'src/store.ts': [
@@ -201,7 +203,7 @@ test('text the user did not write is not read', async () => {
     assert.equal(programDriven({ CLAUDE_CODE_ENTRYPOINT: 'claude-vscode' }), false);
     assert.equal(programDriven({}), false);
     assert.equal(programDriven({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', GRAPH_INDEXER_PROMPT_HOOK: 'all' }), false);
-    const run = (env) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: root, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls getUserById?' }), encoding: 'utf8', env: { ...LOCAL, ...env } }).stdout;
+    const run = (env) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: root, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls getUserById?' }), encoding: 'utf8', env: { ...ANSWERS, ...env } }).stdout;
     assert.equal(run({ CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }), '');
     const ctx = JSON.parse(run({})).hookSpecificOutput;
     assert.equal(ctx.hookEventName, 'UserPromptSubmit');
@@ -272,7 +274,7 @@ test('GRAPH_INDEXER_PROMPT_LOG counts the single-word definitions a prompt names
     await ix.open();
     ix.close();
     const log = path.join(dir, 'prompt-log.jsonl');
-    const hook = (prompt, env = {}) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: dir, session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_PROMPT_LOG: log, ...env } });
+    const hook = (prompt, env = {}) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: dir, session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt }), encoding: 'utf8', env: { ...ANSWERS, GRAPH_INDEXER_PROMPT_LOG: log, ...env } });
     try {
         assert.equal(hook('Who uses Router? The TIMEOUT is too low.').stdout, '');
         assert.match(JSON.parse(hook('Who calls getUserById, and Router?').stdout).hookSpecificOutput.additionalContext, /find_references "getUserById"/);

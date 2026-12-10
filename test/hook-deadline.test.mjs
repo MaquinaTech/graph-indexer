@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
+import { hookDeadline } from '../src/cli/hook.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -151,7 +152,8 @@ test('a mark is trusted only while its pid runs a hook\'s child, and for minutes
     const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
     const hook = () => {
         const t0 = Date.now();
-        const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: LOCAL });
+        // a deadline a loaded machine does not reach: a mark wrongly trusted would be waited on instead
+        const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
         return { ...r, ms: Date.now() - t0 };
     };
     try {
@@ -178,4 +180,12 @@ test('a mark is trusted only while its pid runs a hook\'s child, and for minutes
         await new Promise(r => (other.exitCode !== null ? r() : other.once('exit', r)));
         rmrf(root);
     }
+});
+
+test('GRAPH_INDEXER_HOOK_DEADLINE_MS sets every hook\'s deadline', () => {
+    assert.equal(hookDeadline('prompt', {}), 3000);
+    assert.equal(hookDeadline('post-tool', {}), 4000);
+    assert.equal(hookDeadline('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
+    assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
+    for (const v of ['', '0', '-1', '2.5', 'x']) assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: v }), 4000, v);
 });

@@ -39,6 +39,10 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
     carries (`Router`, `TIMEOUT`), the length of the context, who answered and its own time; never
     the prompt. It counts what leaving such words out costs.
   - `init --hooks` does not add it; the README shows the entry for `.claude/settings.json`.
+- **`GRAPH_INDEXER_HOOK_DEADLINE_MS`** sets every hook's deadline, in milliseconds, for a machine
+  too slow for the default (3 s, 4 s after a tool); keep it under the hook's `timeout` in the host's
+  settings. A call past its deadline says nothing, so the tests that check what a hook says set a
+  long one, and only the deadline's own tests keep the default.
 
 ### Fixed
 
