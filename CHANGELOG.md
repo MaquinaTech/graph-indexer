@@ -58,8 +58,8 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   and an updated index still equals a fresh one (60 commits replayed file by file). On Twenty, a
   product monorepo none of this was written against, 400 properties and fields of the server go
   from recall 0.195 to 0.486 unseen, and to 0.749 (precision 0.986) with the types written in place
-  that its misses showed. The cost is index size: every such key is a reference kept, so nestjs
-  grows 5% and Twenty 22%. What is still missed is listed in
+  that its misses showed. The cost is index size: every such key is a reference kept (129,000 more
+  on Twenty), which the faster build below gives back in part. What is still missed is listed in
   [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - npm releases are published from GitHub Actions with provenance.
 
@@ -80,6 +80,17 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   then examples and documentation snippets. Through its own MCP server on fastapi (150 symbols,
   pyright as the oracle): recall 0.826 → 0.998, the whole list right for 0.933 → 0.947 of the
   symbols, the median answer 189 tokens as before.
+- **Large repositories index faster, and updates that used to reach every file reach fewer.** On
+  Twenty (31,634 files), measured next to the build before: a cold build takes 34.8 s where it took
+  47.1 s, while holding 129,000 more references (385 MB against 346); creating a file that imports
+  three others 120 ms where it took 430; deleting a file 5,072 others depend on 1.7 s where it took
+  3.3; changing the signature of a function 4,579 files use 1.5 s where it took 2.6. nestjs: 1.8 s
+  and 14.3 MB where it took 2.0 s and 15.0 MB. A cold build writes with fewer indexes and a longer
+  log and builds them at the end; reads and value uses are written where most of them stay; a file
+  created or deleted has only the imports that could reach it resolved again; the definitions a
+  name can reach are worked out once per update. No stored fact changes: a fresh index is the same
+  one on nestjs, fastapi, gin and Twenty, and 240 replayed commits leave no updated index different
+  from a fresh one.
 - The block `graph-indexer init` writes into `CLAUDE.md` / `AGENTS.md` links to the project.
 
 ### Fixed

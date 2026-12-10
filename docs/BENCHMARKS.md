@@ -776,8 +776,10 @@ gained from it too (recall 0.780 → 0.791). The 400 functions, methods and clas
 server score what they scored: 0.999 / 0.901 / 0.935.
 
 It is not free: every key of a literal written against something is a reference kept, bound or
-not (one that binds to nothing today is kept for the definition that may come). The index of
-nestjs grows 5%, that of Twenty 22% (346 → 422 MB).
+not (one that binds to nothing today is kept for the definition that may come). By itself it makes
+the index of nestjs 5% larger and that of Twenty 22% (346 → 422 MB); with the changes to how a
+build writes (Speed and size, below) 3.3.0 ends at 385 MB for Twenty and, for nestjs, smaller than
+before.
 
 Still missed here: entities reached through mapped types (`FlatEntityFrom<LogicFunctionEntity>`),
 members read through a generic the code never instantiates in writing, and patterns nested inside
@@ -1717,6 +1719,38 @@ cold builds, one for Twenty). Files and lines include documentation, which is in
 libraries stay unbound; a reference that binds to nothing yet is kept apart, to be bound when
 its definition is written, and is not counted here). After the first build only changed files
 are re-parsed.
+
+**3.3.0 (2026-12-10), the same machine, each build next to the one before these changes, twice,
+alternating:**
+
+| | before | 3.3.0 |
+|---|---|---|
+| Twenty, cold build | 47.1 s, 346 MB, 442,396 references | **34.8 s**, 385 MB, 571,160 references |
+| nestjs, cold build | 2.0 s, 15.0 MB | **1.8 s**, 14.3 MB |
+| Twenty, a file created that imports three others | 414–453 ms | **120–123 ms** |
+| Twenty, a file deleted that 5,072 others depend on | 3.25–3.37 s | **1.68–1.73 s** |
+| Twenty, the signature of a function 4,579 files use changes | 2.6 s | **1.5 s** |
+| Twenty, a function body edited | 3 ms | 3 ms |
+
+(The absolute times move with what else the machine is doing: 43 s was the figure of 2026-11-15,
+47 s the same build today. Only the pairs compare. The four update rows were measured on the
+changes to the build alone, before the data members of section 1 were added to them.) Four changes, none of which alters a stored
+fact — a fresh index is the same one, table by table, on nestjs, fastapi, gin and Twenty, and 240
+commits replayed commit by commit and file by file leave no updated index different from a fresh
+one: a cold build writes into tables with fewer indexes and a longer write-ahead log, and builds
+those indexes once at the end; reads and value uses, four in five of which bind to nothing in the
+repository, are written where they will stay; a file that is created or deleted has only the
+imports that could reach it resolved again, where every import of every file was; and the
+definitions a name can reach are worked out once per update, not once per file that asks. The
+129,000 references more are the data members of section 1; without the first two changes they
+would have cost 422 MB.
+
+What a cold build of Twenty still spends, on the main thread (21 s of CPU): about 6 s in SQLite
+inserts, 4.5 s resolving, 3.4 s reading files, 2.3 s making search tokens (which could move to the
+parse workers). Peak memory, about 1.8 GB, is the parse workers and the symbol table, and has not
+been touched. A deletion's fan-out is real: every file that imports through a barrel depends on
+the barrel's whole import list; tracking its re-exports name by name would cut it and is a change
+of design, not done.
 
 Warm tool latency on nestjs (median of 5): `get_symbol` 1.2 ms, `find_references` 1.1 ms,
 `call_graph` 1.4 ms, `change_impact` 3.7 ms, `outline` 17.8 ms, `search_code` about 30 ms.
