@@ -8,6 +8,8 @@ import path from 'node:path';
 import { readRepoFile } from '../util/paths.mjs';
 
 const ECMA_EXTS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'];
+// the extensions tried after an include or a require of a language that finds files by the end of their path
+const SUFFIX_EXTS = { c: [''], cpp: [''], ruby: ['', '.rb'], css: ['', '.css', '.scss'], bash: ['', '.sh', '.bash'] };
 // files that are not indexed themselves but decide where imports lead
 const MANIFEST = /(^|\/)(package\.json|[tj]sconfig(\.[\w-]+)?\.json|svelte\.config\.[jt]s|go\.mod|Cargo\.toml)$/;
 
@@ -28,6 +30,7 @@ export class ModuleResolver {
     }
 
     setFiles(filePaths) {
+        const before = this.files, dirsBefore = this.dirs;
         this.files = new Set(filePaths);
         this.bySuffix = null; // lazy
         this.dirs = new Map(); // dir -> [paths]
@@ -35,7 +38,24 @@ export class ModuleResolver {
             const d = path.posix.dirname(f);
             (this.dirs.get(d) ?? this.dirs.set(d, []).get(d)).push(f);
         }
+        if (this.changes && before) {
+            for (const f of this.files) if (!before.has(f)) this.changes.paths.add(f);
+            for (const f of before) if (!this.files.has(f)) this.changes.paths.add(f);
+            if (this.dirs.size !== dirsBefore.size || [...this.dirs.keys()].some(d => !dirsBefore.has(d))) this.changes.dirs = true;
+        }
         this.#loadManifests();
+    }
+
+    /**
+     * The files that came or went since the last call, and whether a directory appeared or emptied
+     * (null: not known, as for a map just built, so every import has to be looked at). From here on
+     * the changes are noted again, so the next call answers for what happened in between.
+     * @returns {{ paths: Set<string>, dirs: boolean } | null}
+     */
+    takeChanges() {
+        const was = this.changes ?? null;
+        this.changes = { paths: new Set(), dirs: false };
+        return was;
     }
 
     /** @returns {boolean} whether the set of source directories changed (manifests are looked for next to them) */
@@ -46,6 +66,8 @@ export class ModuleResolver {
         const fresh = !this.dirs.has(d);
         (this.dirs.get(d) ?? this.dirs.set(d, []).get(d)).push(f);
         this.bySuffix = null;
+        this.bare = new Map();
+        if (this.changes) { this.changes.paths.add(f); if (fresh) this.changes.dirs = true; }
         return fresh;
     }
 
@@ -58,6 +80,8 @@ export class ModuleResolver {
         // a directory that lost its last file is no package any more (a Go import of it leads nowhere)
         if (list) { const i = list.indexOf(f); if (i >= 0) list.splice(i, 1); if (!list.length) { this.dirs.delete(d); gone = true; } }
         this.bySuffix = null;
+        this.bare = new Map();
+        if (this.changes) { this.changes.paths.add(f); if (gone) this.changes.dirs = true; }
         return gone;
     }
 
@@ -74,6 +98,8 @@ export class ModuleResolver {
     }
 
     #loadManifests() {
+        this.bare = new Map(); // answers for imports that name a package or an alias, by tsconfig scope and text
+        this.scopeOf = new Map(); // directory -> its tsconfig scopes
         // the files read here whose names do not say they are manifests (the base a tsconfig extends)
         this.manifestReads = new Set();
         // JS/TS workspace packages: package name -> directory
@@ -160,6 +186,55 @@ export class ModuleResolver {
         return this.resolve(lang, fromFile, imp.source);
     }
 
+    /**
+     * Can an import lead somewhere else now that these files came or went (no directory appeared or
+     * emptied)? Resolution only asks whether a path it builds from the import's text is a file, so
+     * an import is left alone when none of the paths it can build is one of them. `true` is the
+     * safe answer: the import is resolved again.
+     * @param {Set<string>} paths
+     * @returns {(lang: string, imp: object) => boolean}
+     */
+    affectedBy(paths) {
+        const list = [...paths];
+        const pyOrRust = (ext) => list.some(p => p.endsWith(ext));
+        const py = pyOrRust('.py'), rs = pyOrRust('.rs');
+        // a relative ES import names a file by its last segment: `./a/x` is `x.ts` or `x/index.ts`, `x.js` stands for `x.ts`
+        const names = new Set(), stems = new Set();
+        for (const p of list) {
+            const base = path.posix.basename(p);
+            names.add(base);
+            for (const ext of ECMA_EXTS) if (base.endsWith(ext)) {
+                const stem = base.slice(0, -ext.length);
+                stems.add(stem);
+                if (stem === 'index') stems.add(path.posix.basename(path.posix.dirname(p)));
+            }
+        }
+        return (lang, imp) => {
+            switch (lang) {
+                case 'javascript': case 'typescript': case 'tsx': case 'vue': case 'svelte': {
+                    const src = imp.source;
+                    if (!src) return false;
+                    if (!src.startsWith('.')) return true; // an alias or a package: its targets come from a manifest
+                    const last = src.slice(src.lastIndexOf('/') + 1);
+                    if (last === '' || last === '.' || last === '..') return true;
+                    return names.has(last) || stems.has(last.replace(/\.(m|c)?js$/, ''));
+                }
+                case 'python': return py;
+                case 'rust': return rs;
+                case 'go': return false; // leads to a directory, and none appeared or emptied
+                // found by direct path or by the end of a path: the file is named like the import's last segment, with an extension or without
+                case 'c': case 'cpp': case 'ruby': case 'bash': case 'css': {
+                    const src = imp.source;
+                    if (!src) return false;
+                    const last = src.slice(src.lastIndexOf('/') + 1);
+                    if (last === '' || last === '.' || last === '..') return true;
+                    return SUFFIX_EXTS[lang].some(e => names.has(last + e));
+                }
+                default: return false; // package-based languages resolve to nothing here
+            }
+        };
+    }
+
     /** compilerOptions of a tsconfig file, following relative `extends` (a child's paths replace its parent's). */
     // `seen` holds each config of this chain once per depth (the depth limit cuts its own parents
     // differently): a config that extends itself, or names the same parent many times over several
@@ -206,16 +281,22 @@ export class ModuleResolver {
         return { paths, baseUrl: o.baseUrl };
     }
 
+    /** The tsconfig scopes a file in `fromDir` resolves through, and the directory of the nearest one (they are the same for all of its files). */
     #tsScopesFor(fromDir) {
+        let hit = this.scopeOf.get(fromDir);
+        if (hit) return hit;
         const out = [];
+        let nearest = '';
         for (let d = fromDir; ; d = path.posix.dirname(d)) {
             const s = this.tsScopes.get(d);
-            if (s && d !== '.') { out.push(s); break; }
+            if (s && d !== '.') { out.push(s); nearest = d; break; }
             if (d === '.' || d === '/' || !d) break;
         }
         const root = this.tsScopes.get('.');
         if (root) out.push(root);
-        return out;
+        hit = { scopes: out, nearest };
+        this.scopeOf.set(fromDir, hit);
+        return hit;
     }
 
     #findManifests(name) {
@@ -285,7 +366,17 @@ export class ModuleResolver {
             return f ? { file: f } : null;
         }
         if (source.startsWith('/')) return null;
-        const scopes = this.#tsScopesFor(fromDir);
+        // where a package or an alias leads depends on the scope and the text only, and thousands of
+        // imports repeat the same few: each is worked out once per state of the file set
+        const { scopes, nearest } = this.#tsScopesFor(fromDir);
+        const memo = nearest + '\0' + source;
+        if (this.bare.has(memo)) return this.bare.get(memo);
+        const found = this.#resolveBare(scopes, source);
+        this.bare.set(memo, found);
+        return found;
+    }
+
+    #resolveBare(scopes, source) {
         for (const { pat, targets } of scopes.flatMap(s => s.paths)) {
             const star = pat.indexOf('*');
             if (star < 0 ? pat === source : (source.startsWith(pat.slice(0, star)) && source.endsWith(pat.slice(star + 1)))) {

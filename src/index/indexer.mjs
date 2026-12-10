@@ -433,7 +433,10 @@ export class Indexer {
             // a package or directory gained its first file or lost its last (a file rewritten alone in
             // its directory leaves and comes back: no change)
             if ([...t.pkgDelta.values()].some(d => d !== 0)) emit('G', 'packages');
-            for (const fid of this.#refreshImports(again, written)) { touched.add(fid); emit('I', fid); }
+            // when only the file set changed, an import is resolved again only if it could reach a file that came or went
+            const changes = again ? this.modules.takeChanges() : null;
+            const narrow = fileSetChanged && !modulesChanged && !this.resolveAll && changes && !changes.dirs ? this.modules.affectedBy(changes.paths) : null;
+            for (const fid of this.#refreshImports(again, written, narrow)) { touched.add(fid); emit('I', fid); }
             // a file gained its first importer or lost one: what was asked of "who imports it" may answer otherwise
             for (const id of t.importDelta) emit('B', id);
             // the files whose references read something this update altered
@@ -622,9 +625,11 @@ export class Indexer {
      * Bring stored import targets in line with the module map. `all`: the file list or a manifest
      * changed, so every import of the files that were not parsed in this run is resolved again;
      * otherwise only targets that were waiting for their file to be indexed are filled in.
+     * `affected` narrows that to the imports it names (see ModuleResolver.affectedBy): the others
+     * keep their target, and only the id of the file it names is looked up again.
      * @returns {number[]} the files, not parsed in this run, whose imports now lead elsewhere
      */
-    #refreshImports(all, written) {
+    #refreshImports(all, written, affected = null) {
         const s = this.store, t = this.table;
         const moved = [];
         for (const [fid, imps] of t.imports) {
@@ -634,7 +639,8 @@ export class Indexer {
             let changed = false;
             for (const imp of imps) {
                 let file = imp.targetPath, dir = imp.targetDir;
-                if (again) { const target = this.modules.resolveImport(f.lang, f.path, imp); file = target?.file ?? null; dir = target?.dir ?? null; }
+                if (again && (!affected || affected(f.lang, imp))) { const target = this.modules.resolveImport(f.lang, f.path, imp); file = target?.file ?? null; dir = target?.dir ?? null; }
+                else if (again) { /* where it leads is where it led */ }
                 else if (imp.targetFileId != null || !file) continue;
                 const id = file ? Map.prototype.get.call(t.fileByPath, file)?.id ?? null : null;
                 if (file !== imp.targetPath || dir !== imp.targetDir || id !== imp.targetFileId) { imp.targetPath = file; imp.targetDir = dir; imp.targetFileId = id; changed = true; }
