@@ -27,3 +27,18 @@ test('a cold build leaves the same indexes as the schema declares', async () => 
         store.close();
     } finally { rmrf(root); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a value use starts among the unbound references and ends where its target is', async () => {
+    const root = makeRepo({ 'a.ts': 'export const bar = 1;\n', 'b.ts': "import { bar } from './a';\nexport function go(f: Function) { return f(bar, missing); }\n" });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-bulk-'));
+    try {
+        const store = new Store(path.join(dir, 'x.db'));
+        await new Indexer({ root, store }).sync();
+        const where = (table, name) => store.get(`SELECT count(*) AS c FROM ${table} WHERE name = ? AND kind IN ('value', 'read')`, name).c;
+        assert.equal(where('refs', 'bar'), 1);
+        assert.equal(where('refs_unbound', 'bar'), 0);
+        assert.equal(where('refs_unbound', 'missing'), 1);
+        assert.equal(where('refs', 'missing'), 0);
+        store.close();
+    } finally { rmrf(root); fs.rmSync(dir, { recursive: true, force: true }); }
+});

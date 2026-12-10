@@ -32,6 +32,7 @@ import { ParsePool, poolSize } from './parsepool.mjs';
 
 const SPECS = Object.fromEntries(LANGUAGES.map(l => [l.id, l]));
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
+const UNBOUND_FIRST = new Set(['value', 'read']);
 const BODY_TOKEN_CAP = 1200;
 const FILE_TOKEN_CAP = 30000;
 
@@ -576,9 +577,11 @@ export class Indexer {
         }
         // file document (hierarchical ranking: which files talk about the query at all)
         if (!spec.docs) s.run('INSERT INTO file_fts (rowid, path, body) VALUES (?, ?, ?)', fileId, pathTokens, codeTokens(source, { maxTokens: FILE_TOKEN_CAP }).join(' '));
-        // refs (unresolved for now)
+        // refs (unresolved for now): a read or a value use mostly binds to nothing in the repository
+        // (four in five on a large one), so it starts in the table of those and resolution moves back
+        // the few that bind; resolution takes the rows of both tables, so where one starts changes no fact
         for (const r of refs) {
-            s.run('INSERT INTO refs (file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            s.run(`INSERT INTO ${UNBOUND_FIRST.has(r.kind) ? 'refs_unbound' : 'refs'} (file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 fileId, r.symIdx >= 0 ? ids[r.symIdx] : null, r.name, r.kind, r.line, r.col, r.recv || null, r.recvType || null, r.argc ?? null, r.argTypes ? JSON.stringify(r.argTypes) : null);
         }
         // imports (module resolution needs only the file list)
