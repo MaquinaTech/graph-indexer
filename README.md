@@ -108,7 +108,8 @@ fit is named instead. It reads only what the user wrote: blocks Claude Code adds
 (system reminders, task notifications, slash-command expansions) are left out, and so are sessions a
 program drives (`claude -p`, the Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says
 nothing while the index is missing or its first build runs, and gives up after 3 seconds, a deadline
-that holds while the index is opened (an update it started is finished in the background). On
+that holds while the index is opened (an update it started is finished in the background, and the
+next hook waits for it within its own deadline). On
 graph-indexer's own repository (`node bench/eval-prompt-hook.mjs`, an M3 Pro), the command itself
 takes about 0.1 s with a resident, and without one 0.1 s for a prompt that names no code and 0.4 s
 for one that does; started through `npx`, as below, every call takes about 0.6 s more (the same

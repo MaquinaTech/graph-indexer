@@ -49,7 +49,11 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   while the child goes on: detached, it finishes its update in the background and its late answer
   is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
   pass that on a large repository the next deadline would stop too, so without a resident the
-  index would never catch up. Until it is done, other hooks start no second update.
+  index would never catch up. Until it is done, other hooks start no second update: they wait for
+  it, within their own deadline, and answer from the index it brought up to date. The child takes
+  its mark (`.graph-indexer/hook-child.pid`) down when it exits, and a mark is trusted only while
+  its pid still runs the hook's child (checked on Linux and macOS) and for 2 minutes at most, so a
+  pid the system reused does not keep the hooks quiet.
 - **On Windows, a hook without a resident answered nothing.** Its detached child has no console,
   and Windows made one for each git call it ran: on windows-latest, 8 calls took 2 s instead of
   0.4 s, the first hook met its deadline, and the hooks after it found that child still finishing.
