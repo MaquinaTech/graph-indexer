@@ -580,3 +580,40 @@ test('TypeScript: a union alias gives a member to the alternative that declares 
     assert.deepEqual(at('Meta.limit'), [7, 10]);
     assert.deepEqual(at('Meta.providers'), [2, 7]);
 });
+
+test('TypeScript: the fields of a type written in place are found at the calls and in the destructuring', async (t) => {
+    const root = makeRepo({
+        'src/a.ts': [
+            `export const expr = ({ field, name }: { field: string; name: string }) => field + name;`,
+            `export function plain({ size }: { size: number }) { return size; }`,
+            `export class Svc {`,
+            `  run({ userId }: { userId: string }) { return userId; }`,
+            `  go(params: { workspaceId: string }) { return params; }`,
+            `}`,
+            `export interface Args { context: { settings: number; label: string } }`,
+            `export function make(args: Args) {}`,
+        ].join('\n') + '\n',
+        'src/b.ts': [
+            `import { expr, plain, Svc, make } from './a';`,
+            `expr({ field: 'a', name: 'b' });`,
+            `plain({ size: 1 });`,
+            `const s = new Svc();`,
+            `s.run({ userId: 'u' });`,
+            `s.go({ workspaceId: 'w' });`,
+            `make({ context: { settings: 1, label: 'x' } });`,
+        ].join('\n') + '\n',
+    });
+    const ix = new CodeIntel({ root });
+    await ix.open();
+    t.after(() => { ix.close(); rmrf(root); });
+    const at = (target) => {
+        const s = ix.findSymbols(target).matches[0];
+        assert.ok(s, `symbol ${target} not found`);
+        return [...ix.references(s.id).groups.values()].flat().map(r => `${r.path.slice(4)}:${r.line}`).sort();
+    };
+    assert.deepEqual(at('expr.field'), ['a.ts:1', 'b.ts:2']);
+    assert.deepEqual(at('plain.size'), ['a.ts:2', 'b.ts:3']);
+    assert.deepEqual(at('Svc.run.userId'), ['a.ts:4', 'b.ts:5']);
+    assert.deepEqual(at('Svc.go.workspaceId'), ['b.ts:6']);
+    assert.deepEqual(at('Args.context.settings'), ['b.ts:7']);
+});

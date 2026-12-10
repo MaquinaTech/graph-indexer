@@ -298,6 +298,23 @@ function aliasUnion(node) {
     return [...new Set(out.filter(Boolean))];
 }
 
+/**
+ * For the type of a destructured parameter written in place (`({ a, b }: { a: A; b: B }) => …`):
+ * the function that declares it and the parameter's position. null for anything else.
+ */
+function inlineParam(type) {
+    const param = type?.type === 'object_type' && type.parent?.type === 'type_annotation' ? type.parent.parent : null;
+    if (param?.type !== 'required_parameter' && param?.type !== 'optional_parameter') return null;
+    const list = param.parent, fn = list?.parent;
+    if (list?.type !== 'formal_parameters' || !fn || !FUNCTION_NODES.has(fn.type)) return null;
+    const i = list.namedChildren.filter(c => c.type !== 'comment').findIndex(c => c.id === param.id);
+    if (i < 0) return null;
+    // a function held by a constant or a field is defined at its holder (`const f = ({ a }: {…}) => …`)
+    let def = fn;
+    for (let p = fn.parent, g = 0; p && g < 3; p = p.parent, g++) if (p.type === 'variable_declarator' || p.type === 'public_field_definition' || p.type === 'pair') { def = p; break; } else if (p.type !== 'parenthesized_expression') break;
+    return { fn: def, i };
+}
+
 /** The keys an object literal sets, as far as it names them (tells the alternatives of a union apart). */
 function literalKeys(obj) {
     const out = [];
@@ -497,6 +514,7 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         implicitThis: false,
         literalContext,
         literalKeys,
+        inlineParam,
         aliasUnion,
         implicitBases: aliasBases,
         selfNames: ['this'],

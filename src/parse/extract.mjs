@@ -57,7 +57,29 @@ function signatureOf(defNode, spec, source) {
     if (spec.signatureCleanup) text = spec.signatureCleanup(text, defNode);
     // where overloads are methods of their own the whole parameter list tells them apart: it is kept
     const max = spec.distinctOverloads ? MAX_SIG_OVERLOADS : MAX_SIG;
+    // a signature too long because of what it destructures keeps the type and gives up the names:
+    // `({ a, b, …twenty more }: Options)` is cut before `Options`, which is what callers are typed by
+    if (text.length > max && spec.inlineParam) text = compactPatterns(text);
     return text.length > max ? text.slice(0, max - 1) + '…' : text;
+}
+
+/** `({ a, b = 1, c: { d } }: Options, e)` → `({…}: Options, e)`: each destructured parameter that a named type follows. */
+function compactPatterns(text) {
+    let out = '', depth = 0, last = '';
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === '{' && depth >= 1 && (last === '(' || last === ',')) {
+            let d = 0, j = i;
+            for (; j < text.length; j++) { if (text[j] === '{') d++; else if (text[j] === '}' && --d === 0) break; }
+            const after = /^\s*:\s*(\S)/.exec(text.slice(j + 1));
+            if (j < text.length && after && after[1] !== '{') { out += '{…}'; i = j; last = '}'; continue; }
+        }
+        if ('([<'.includes(ch)) depth++;
+        else if (')]>'.includes(ch) && text[i - 1] !== '=') depth--;
+        if (ch !== ' ') last = ch;
+        out += ch;
+    }
+    return out;
 }
 
 function cleanComment(text) {
@@ -1203,6 +1225,16 @@ function extractFromTree(spec, query, tree, source, relPath) {
         const pos = r.nameNode.startPosition;
         const encl = ctx.sym;
         let recvType = ownAttr ? '~base' : inferReceiverType(recv, { ...ctx, pos: r.nameNode.startIndex });
+        // `({ a, b }: { a: A; b: B }) => …`: the fields of a type written in place are the callable's own
+        if (!recvType && kind === 'read' && spec.inlineParam) {
+            const at = spec.inlineParam(r.recvNode);
+            const fn = at ? symbols.findIndex(s => s.startIndex === at.fn.startIndex && CALLABLE_KINDS.has(s.kind)) : -1;
+            if (fn >= 0) {
+                const cls = classOf(symbols[fn].parentIdx, symbols);
+                recv = '{}';
+                recvType = `arg:${at.i}:${cls >= 0 && symbols[fn].parentIdx === cls ? symbols[cls].qname + '::' : ''}${symbols[fn].name}`;
+            }
+        }
         // an object that is a parameter nothing types (`def test_x(app): app.run()`): its class is whatever the caller passes
         if (!recvType && recv && spec.paramReceivers && isUntypedParam(ctx, recv.split('.')[0], r.nameNode.startIndex)) recvType = '~param';
         // arguments passed: tells overloads apart where each one is a method of its own

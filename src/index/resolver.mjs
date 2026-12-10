@@ -129,8 +129,8 @@ export function callbackParamTypeText(sig, name, i, j) {
 /**
  * `options` in `create(module: Type, options?: Partial<AppOptions> & Extra)`: the declared type of
  * parameter `i` of `name`, from its signature, as the types it is made of (an intersection gives
- * several) and whether the argument is one element of a rest parameter.
- * @returns {{ types: string[], rest: boolean }|null}
+ * several), whether the argument is one element of a rest parameter, and the parameter's name.
+ * @returns {{ types: string[], rest: boolean, name: string|null }|null}
  */
 export function paramTypeTexts(sig, name, i) {
     if (!sig) return null;
@@ -142,9 +142,11 @@ export function paramTypeTexts(sig, name, i) {
     // an argument at or past a rest parameter is one of its elements
     const last = params[params.length - 1] ?? '';
     const rest = i >= params.length - 1 && /^\.\.\./.test(last);
-    const type = paramType((rest ? last.replace(/^\.\.\.\s*/, '') : params[i] ?? '').replace(/^(?:(?:public|private|protected|readonly|override)\s+)+/, ''));
+    const param = (rest ? last.replace(/^\.\.\.\s*/, '') : params[i] ?? '').replace(/^(?:(?:public|private|protected|readonly|override)\s+)+/, '');
+    const type = paramType(param);
     if (!type) return null;
-    return { types: splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean), rest };
+    const called = /^[A-Za-z_$][\w$]*/.exec(param)?.[0] ?? null; // none for a pattern (`{ a, b }: {…}`)
+    return { types: splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean), rest, name: called };
 }
 
 /** `name[][]` → { name, elem: 2 } (element access applied to a descriptor part). */
@@ -769,6 +771,11 @@ export class Resolver {
                 if (TYPE_KINDS.has(m.kind) && !elem) { next = { id: m.id, name: m.name, fileId: m.fileId }; break; }
                 if (m.type) { next = this.typeFromString(m.type, m.fileId, elem); if (next) break; }
             }
+            if (!next && !elem) {
+                // a member typed in place (`context: { settings: Settings }`): its fields are declared under it
+                const inline = mem.map(id => this.t.sym(id)).find(m => m && !m.type && this.#holdsFields(m.id));
+                if (inline) next = { id: inline.id, name: inline.name, fileId: inline.fileId };
+            }
             if (!next) {
                 // inferred field types (self.x = X() / this.x = new X() / this.x = param), also inherited
                 let owner = cur;
@@ -785,6 +792,12 @@ export class Resolver {
         const res = cur === EXTERNAL || cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null ? EXTERNAL : cur ? asType(cur) : null;
         this.memo.set(k, res);
         return res;
+    }
+
+    /** Does a definition hold fields of its own (those of a type written in place)? */
+    #holdsFields(id) {
+        for (const ids of this.t.byParent.get(id)?.values() ?? []) for (const c of ids) { const k = this.t.sym(c)?.kind; if (k === 'field' || k === 'property') return true; }
+        return false;
     }
 
     /** The callable a `cb:` / `arg:` type names (`name`, `@module.name`, `<type>::name`, see extract.mjs). */
@@ -828,6 +841,13 @@ export class Resolver {
         const spec = callee ? this.specs[this.t.file(callee.fileId)?.lang] : null;
         const p = spec ? paramTypeTexts(this.sigOf(callee.id), callee.name, Number(m[1])) : null;
         if (!p) return null;
+        // a type written in place (`({ a, b }: { a: A; b: B }) => …`, `options: { strict: boolean }`): its
+        // fields are declared under the callable, or under the parameter where it has a name
+        if (p.types.length === 1 && p.types[0].startsWith('{') && !p.rest && !elem) {
+            const named = p.name ? this.t.childrenNamed(callee.id, p.name).map(id => this.t.sym(id)).find(s => s && this.#holdsFields(s.id)) : null;
+            const holder = named ?? (this.#holdsFields(callee.id) ? callee : null);
+            return holder ? { id: holder.id, name: holder.name, fileId: holder.fileId } : null;
+        }
         const types = [];
         for (const text of p.types) {
             const n = normalizeType(text, spec);
