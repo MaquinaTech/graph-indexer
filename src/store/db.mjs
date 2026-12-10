@@ -145,6 +145,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(
 );
 `;
 
+// What a cold build leaves out while it writes: indexes that only queries and later edits read
+// (the build looks rows up by file, which stays indexed). Each is created once, over the finished rows.
+const LATE_INDEXES = ['symbols_file', 'symbols_name', 'symbols_qname', 'symbols_parent', 'refs_dst', 'refs_src', 'refs_name', 'imports_target', 'fields_owner', 'fields_file'];
+const INDEX_SQL = new Map([...SCHEMA.matchAll(/CREATE INDEX IF NOT EXISTS (\w+) ON [^;]+;/g)].map(m => [m[1], m[0]]));
+// pages the write-ahead log may hold before it is copied into the database: a cold build rewrites the
+// same btree pages many times, and a long log copies each of them once
+const BULK_CHECKPOINT_PAGES = 32768;
+const CHECKPOINT_PAGES = 1000;
+
 export class Store {
     /**
      * An index.db the repository shipped is not trusted: defensive mode refuses the statements that
@@ -207,6 +216,16 @@ export class Store {
         this.db.exec('BEGIN');
         try { const r = fn(); this.db.exec('COMMIT'); return r; }
         catch (e) { try { this.db.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
+    }
+
+    /**
+     * A cold build: rows are inserted into tables with fewer indexes and a longer log, which is
+     * cheaper than keeping every index up to date row by row. `bulk(false)` puts them back; an
+     * index left out by a build that stopped is created when the store is next opened (SCHEMA).
+     */
+    bulk(on) {
+        for (const name of LATE_INDEXES) this.db.exec(on ? `DROP INDEX IF EXISTS ${name}` : INDEX_SQL.get(name));
+        this.db.exec(`PRAGMA wal_autocheckpoint = ${on ? BULK_CHECKPOINT_PAGES : CHECKPOINT_PAGES}`);
     }
 
     /** Drop every indexed fact but keep the database (the index is a cache of the source tree). */

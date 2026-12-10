@@ -304,7 +304,15 @@ export class Indexer {
         catch (e) { this.#forget(); throw e; }
     }
 
-    async #applyChanges(toParse, removed, { onProgress, modulesChanged = false }) {
+    async #applyChanges(toParse, removed, opts) {
+        // an index with no file yet is written in bulk (see Store.bulk)
+        const cold = toParse.length > 0 && !this.store.get('SELECT 1 AS x FROM files LIMIT 1');
+        if (cold) this.store.bulk(true);
+        try { return await this.#applyBatches(toParse, removed, opts); }
+        finally { if (cold) this.store.bulk(false); }
+    }
+
+    async #applyBatches(toParse, removed, { onProgress, modulesChanged = false }) {
         const s = this.store, t = this.table;
         let changed = 0, unchangedContent = 0, added = 0;
         const touched = new Set();   // files whose references are resolved again
