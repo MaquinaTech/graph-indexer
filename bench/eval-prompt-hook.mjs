@@ -20,7 +20,9 @@
  *                  npx's cache, ~/.npm/_npx)
  *   readme         the README's command exactly (`--readme`, default npx -y --prefix / graph-indexer@3):
  *                  the release npx resolves, which is not this code until it is published; it may
- *                  also start that release's own resident in the clone
+ *                  also start that release's own resident in the clone. npx can resolve the range to
+ *                  a release it cached earlier rather than the newest on npm (3.1.1 here while npm
+ *                  had 3.2.1): the start row names the release that ran
  * Every launch also gets a `start` row: the command with `--help`, which opens nothing, so the
  * difference between launches is what the launcher adds to every hook call.
  *
@@ -145,7 +147,7 @@ try {
     console.log('launch  mode         event      payload  calls   p50 ms   p95 ms   max ms  with context');
     for (const r of rows) console.log(`${r.launch.padEnd(7)} ${r.mode.padEnd(12)} ${r.event.padEnd(10)} ${r.kind.padEnd(7)} ${String(r.calls).padStart(6)} ${r.p50.toFixed(0).padStart(8)} ${r.p95.toFixed(0).padStart(8)} ${r.max.toFixed(0).padStart(8)}  ${r.withContext == null ? `runs ${r.runs}` : `${r.withContext}/${r.calls}`}`);
     const readme = rows.find(r => r.launch === 'readme' && r.event === 'start');
-    if (readme && readme.runs !== version) console.log(`\nThe README's command (${README.join(' ')}) runs graph-indexer ${readme.runs}, not this checkout (${version}): its hook rows would not measure this code. Its start row is what it adds to every hook call; the npx rows run this code through npx.`);
+    if (readme && readme.runs !== version) console.log(`\nThe README's command (${README.join(' ')}) runs graph-indexer ${readme.runs}, not this checkout (${version}): its hook rows would not measure this code. npx may have run a release from its cache (~/.npm/_npx) rather than the newest on npm. Its start row is what it adds to every hook call; the npx rows run this code through npx.`);
     const out = opt('--json', null);
     if (out) fs.writeFileSync(out, JSON.stringify({ repo: path.basename(REPO), files, bin: BIN, version, node: process.versions.node, runs: RUNS, readme: README.join(' '), code: CODE, prose: PROSE, rows }, null, 2) + '\n');
 } finally {
