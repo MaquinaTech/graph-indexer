@@ -51,6 +51,20 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   (the registry, the install buttons, a user-level configuration) serve every project.
 - The block `graph-indexer init` writes into `CLAUDE.md` / `AGENTS.md` links to the project.
 
+### Fixed
+- **An update stopped half way had the whole repository resolved again at every open.** The run
+  that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
+  file had changed since, so each new process (a hook, the CLI) resolved everything once more. A
+  new test kills an update half way and checks that the next one ends with the index a fresh build
+  gives. Thanks to @jhernandez-movicoders (#13).
+- **A query naming a function as a call (`render()`) did not take it as an identifier.** The
+  closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
+  on the function. No query of the search benchmark is written that way. Thanks to
+  @jhernandez-movicoders (#13).
+- **On Windows, git is always run with `windowsHide`.** From a process without a console (the
+  resident), Windows made a console for each git call, which is slow and can flash a window up.
+  Thanks to @jhernandez-movicoders (#13).
+
 ---
 
 ## [3.2.1] — 2026-12-07
