@@ -78,7 +78,7 @@ test('an update killed half way is finished by the next one, as a fresh build', 
     } finally { rmrf(root); rmrf(dir); }
 });
 
-test('a hook past its deadline returns, and its child finishes the update in the background', async () => {
+test('a hook past its deadline returns, its child finishes the update, and the next call waits for it', async () => {
     const root = makeRepo(FILES);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-kill-'));
     const db = path.join(root, '.graph-indexer', 'index.db');
@@ -94,23 +94,42 @@ test('a hook past its deadline returns, and its child finishes the update in the
         const { DatabaseSync } = await import('node:sqlite');
         const lock = new DatabaseSync(db);
         lock.exec('BEGIN EXCLUSIVE');
+        const payload = JSON.stringify({ cwd: root, hook_event_name: 'SessionStart' });
         const hook = () => {
             const t0 = Date.now();
-            const r = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SessionStart' }), encoding: 'utf8', env: LOCAL });
+            const r = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { input: payload, encoding: 'utf8', env: LOCAL });
             return { ...r, ms: Date.now() - t0 };
         };
+        const hookLater = () => new Promise((resolve) => {
+            const t0 = Date.now();
+            const c = spawn(process.execPath, [BIN, 'hook', 'session-start'], { env: LOCAL });
+            let stdout = '';
+            c.stdout.setEncoding('utf8');
+            c.stdout.on('data', (d) => { stdout += d; });
+            c.on('close', (status) => resolve({ status, stdout, ms: Date.now() - t0 }));
+            c.stdin.end(payload);
+        });
+        let locked = true;
+        const unlock = () => { if (locked) { locked = false; lock.exec('ROLLBACK'); lock.close(); } };
+        const mark = path.join(root, '.graph-indexer', 'hook-child.pid');
         try {
             const first = hook();
             assert.equal(first.status, 0);
             assert.equal(first.stdout, '');
             assert.ok(first.ms < 4500, `returned in ${first.ms} ms, past the 3 s deadline`);
-            pid = Number(fs.readFileSync(path.join(root, '.graph-indexer', 'hook-child.pid'), 'utf8'));
+            pid = Number(fs.readFileSync(mark, 'utf8'));
             assert.ok(alive(pid), 'the child was stopped at the deadline');
-            // a call while it finishes starts no second update, so it does not wait for one either
-            const second = hook();
-            assert.equal(second.status, 0);
-            assert.ok(second.ms < 2500, `a second call waited ${second.ms} ms`);
-        } finally { lock.exec('ROLLBACK'); lock.close(); }
+            // a call while it finishes waits for it instead of starting a second update (the lock
+            // is let go well within SQLite's 5 s busy timeout, which the child waits on), and
+            // answers from the index it brought up to date
+            const second = hookLater();
+            setTimeout(unlock, 300);
+            const r = await second;
+            assert.equal(r.status, 0);
+            assert.match(r.stdout, /live index of this repository/);
+            assert.ok(r.ms < 4500, `returned in ${r.ms} ms, past the 3 s deadline`);
+            assert.ok(!alive(pid), 'it answered before the child finished');
+        } finally { unlock(); }
         for (let i = 0; i < 300 && alive(pid); i++) await sleep(100);
         assert.ok(!alive(pid), 'the child did not finish in 30 s');
         assert.ok(!fs.existsSync(path.join(root, '.graph-indexer', 'hook-child.pid')), 'the child left its mark behind');
