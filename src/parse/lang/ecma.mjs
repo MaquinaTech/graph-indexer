@@ -97,6 +97,8 @@ const REFS_COMMON = `
 (array (identifier) @name) @ref.value
 (shorthand_property_identifier) @name @ref.value
 (member_expression object: (_) @recv property: (property_identifier) @name) @ref.read
+(subscript_expression object: (_) @recv index: (string (string_fragment) @name)) @ref.read
+(call_expression function: (subscript_expression object: (_) @recv index: (string (string_fragment) @name))) @ref.call
 (member_expression object: (identifier) @name) @ref.value
 (binary_expression operator: "instanceof" right: (identifier) @name) @ref.type
 (computed_property_name (identifier) @name) @ref.value
@@ -138,6 +140,7 @@ const REFS_TS = `
 (required_parameter pattern: (object_pattern (shorthand_property_identifier_pattern) @name) type: (type_annotation (_) @recv)) @ref.read
 (required_parameter pattern: (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)) type: (type_annotation (_) @recv)) @ref.read
 (required_parameter pattern: (object_pattern (pair_pattern key: (property_identifier) @name)) type: (type_annotation (_) @recv)) @ref.read
+(lookup_type (type_identifier) @recv (literal_type (string (string_fragment) @name))) @ref.read
 (type_query (identifier) @name) @ref.value
 (type_query (member_expression object: (_) @recv property: (property_identifier) @name)) @ref.type
 `;
@@ -500,6 +503,100 @@ function visibility(defNode) {
     return null;
 }
 
+// names in a doc comment's types that are the language's own: never a reference
+const DOC_NOISE = new Set(['string', 'number', 'boolean', 'bigint', 'symbol', 'object', 'void', 'never', 'undefined', 'null', 'any', 'unknown', 'this', 'true', 'false',
+    'Object', 'String', 'Number', 'Boolean', 'Function', 'Array', 'Promise', 'Date', 'Error', 'RegExp', 'Map', 'Set', 'Record', 'Partial', 'typeof', 'keyof', 'function', 'new', 'in', 'is', 'extends']);
+/**
+ * What a doc comment names: `{@link Name}` and `{@link Name#member}`, the types of `@param {T}`,
+ * `@returns {T}`, `@type {T}`, `@throws {T}`… and `@see Name`. The compiler binds these like the
+ * code's own names (a rename changes them), so they are references: `{ name, index }`, and `of`
+ * for a member of the type named before it.
+ */
+function docRefs(source) {
+    if (!source.includes('/**')) return [];
+    const out = [];
+    for (const c of source.matchAll(/\/\*\*[^]*?\*\//g)) {
+        const text = c[0], base = c.index;
+        if (!text.includes('@')) continue;
+        const named = (m, lead, link) => {
+            const at = base + m.index + m[0].indexOf(m[1], lead);
+            out.push({ name: m[1], index: at, link: !!link && !m[2] }); // (`{@link send}`: also a member of the class around it)
+            if (m[2]) out.push({ name: m[2], index: at + m[1].length + 1, of: m[1] });
+        };
+        for (const m of text.matchAll(/\{@link(?:code|plain)?\s+([A-Za-z_$][\w$]*)(?:[#.]([A-Za-z_$][\w$]*))?/g)) named(m, 6, true);
+        for (const m of text.matchAll(/@see\s+([A-Z][\w$]*)(?:[#.]([A-Za-z_$][\w$]*))?(?![\w$:/])/g)) named(m, 4);
+        for (const m of text.matchAll(/@(?:param|arg|argument|returns?|type|throws|exception|typedef|property|prop|extends|augments|implements|yields?)\s*\{([^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*)\}/g)) {
+            const start = base + m.index + m[0].indexOf('{') + 1;
+            for (const id of m[1].matchAll(/(?<![\w$.'"@])[A-Za-z_$][\w$]*(?![\w$'"]|\s*\??:)/g)) if (!DOC_NOISE.has(id[0])) out.push({ name: id[0], index: start + id.index });
+        }
+    }
+    return out;
+}
+
+/**
+ * The constraint (or default) of the type parameter `name` in scope at `node`: of the function, the
+ * class or the interface around it that declares it. null when it has neither, or is no parameter.
+ */
+function typeParamBound(node, name) {
+    for (let n = node; n; n = n.parent) {
+        const tps = n.childForFieldName?.('type_parameters');
+        if (!tps) continue;
+        for (const p of tps.namedChildren) {
+            if (p.childForFieldName('name')?.text !== name) continue;
+            const c = p.childForFieldName('constraint'), d = p.childForFieldName('value');
+            const text = (c?.namedChildren[0] ?? c)?.text ?? (d?.namedChildren[0] ?? d)?.text ?? null;
+            return text ? text.replace(/^extends\s+/, '').replace(/^=\s*/, '') : null;
+        }
+    }
+    return null;
+}
+
+/**
+ * A constructor parameter that declares a field (`constructor(private readonly nsp: Namespace)`) is
+ * the field: each use of the parameter in the constructor, and its `@param` line, refers to it
+ * (the compiler renames them together). `{ name, index, self: true, call? }` for each such use; a
+ * name the body declares again is left alone.
+ */
+function parameterPropertyRefs(root) {
+    const out = [];
+    for (const ctor of root.descendantsOfType('method_definition')) {
+        if (ctor.childForFieldName('name')?.text !== 'constructor') continue;
+        const params = ctor.childForFieldName('parameters'), body = ctor.childForFieldName('body');
+        if (!params || !body) continue;
+        const own = new Map(); // name → the identifier that declares it
+        for (const p of params.namedChildren) {
+            if (p.type !== 'required_parameter' && p.type !== 'optional_parameter') continue;
+            const pat = p.childForFieldName('pattern');
+            if (pat?.type === 'identifier' && p.children.some(c => c.type === 'accessibility_modifier' || c.type === 'override_modifier' || c.type === 'readonly')) own.set(pat.text, pat);
+        }
+        if (!own.size) continue;
+        // declared again in the body (a local, a parameter of an inner function): not the field there, so not read at all
+        const again = (n) => { for (const x of [n, ...n.descendantsOfType(['identifier', 'shorthand_property_identifier_pattern'])]) if (own.has(x.text) && (x.type === 'identifier' || x.type === 'shorthand_property_identifier_pattern')) own.delete(x.text); };
+        for (const d of body.descendantsOfType(['variable_declarator', 'required_parameter', 'optional_parameter', 'catch_clause', 'function_declaration', 'class_declaration', 'arrow_function', 'for_in_statement'])) {
+            const n = d.type === 'catch_clause' || d.type === 'arrow_function' ? d.childForFieldName('parameter')
+                : d.type === 'for_in_statement' ? d.childForFieldName('left')
+                : d.childForFieldName('name') ?? d.childForFieldName('pattern');
+            if (n) again(n);
+        }
+        if (!own.size) continue;
+        const declared = new Set([...own.values()].map(n => n.startIndex));
+        for (const n of [...params.descendantsOfType('identifier'), ...body.descendantsOfType(['identifier', 'shorthand_property_identifier'])]) {
+            if (!own.has(n.text) || declared.has(n.startIndex)) continue;
+            const call = n.parent?.type === 'call_expression' && n.parent.childForFieldName('function')?.startIndex === n.startIndex;
+            out.push({ name: n.text, index: n.startIndex, self: true, call });
+        }
+        // `@param nsp …` of the doc comment before it
+        let doc = ctor.previousNamedSibling;
+        while (doc && doc.type === 'decorator') doc = doc.previousNamedSibling;
+        if (doc?.type === 'comment' && doc.text.startsWith('/**')) {
+            for (const m of doc.text.matchAll(/@param\s+(?:\{[^{}\n]*(?:\{[^{}\n]*\}[^{}\n]*)*\}\s*)?\[?([A-Za-z_$][\w$]*)/g)) {
+                if (own.has(m[1])) out.push({ name: m[1], index: doc.startIndex + m.index + m[0].length - m[1].length, self: true });
+            }
+        }
+    }
+    return out;
+}
+
 function makeSpec(id, grammar, extensions, { ts, jsx }) {
     return {
         id,
@@ -512,6 +609,16 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
             IMPORTS_COMMON, BINDINGS_COMMON, ts ? BINDINGS_TS : BINDINGS_JS,
         ].join('\n'),
         implicitThis: false,
+        docRefs,
+        ...(ts ? { implicitFieldRefs: parameterPropertyRefs } : {}),
+        // `Adapter.prototype`: a value of the class, for what is read from it or patched on it
+        receiverDescriptor(node) {
+            // `Options['name']`: a member of a value of the type, not of the class named as a value
+            if (node.type === 'type_identifier' && node.parent?.type === 'lookup_type') return 'as ' + node.text;
+            if (node.type !== 'member_expression' || node.childForFieldName('property')?.text !== 'prototype') return undefined;
+            const o = node.childForFieldName('object');
+            return o?.type === 'identifier' && /^[A-Z]/.test(o.text) ? 'new ' + o.text : undefined;
+        },
         literalContext,
         literalKeys,
         inlineParam,
@@ -521,6 +628,9 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         externalReceivers: EXTERNAL_RECEIVERS,
         builtinCalls: BUILTIN_CALLS,
         transparentTypes: TRANSPARENT_TYPES,
+        intersectionTypes: true, // `A & B`: the members of both
+        typeArguments: true,     // a member typed by a type parameter of its class: the argument a subclass passes, or the bound
+        ...(ts ? { typeParamBound } : {}), // a value typed by a type parameter where it is declared: its constraint
         elementTypes: ELEMENT_TYPES,
         isPrimitiveType: (t) => PRIMITIVE_TYPES.has(t),
         elementMethods: new Set(['at', 'find', 'findLast', 'pop', 'shift']),

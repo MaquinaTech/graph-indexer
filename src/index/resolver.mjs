@@ -136,6 +136,42 @@ export function callbackParamTypeText(sig, name, i, j) {
  * several), whether the argument is one element of a rest parameter, and the parameter's name.
  * @returns {{ types: string[], rest: boolean, name: string|null }|null}
  */
+/** The `<…>` group that opens at `open` in `text`, balanced (`=>` is not a closing bracket): its inside and where it ends. */
+function angleGroup(text, open) {
+    let depth = 0;
+    for (let i = open; i < text.length; i++) {
+        if (text[i] === '<') depth++;
+        else if (text[i] === '>' && text[i - 1] !== '=' && --depth === 0) return { inner: text.slice(open + 1, i), end: i + 1 };
+    }
+    return null;
+}
+
+/** The type parameters a class or interface declares, from its signature: `[{ name, bound }]`, the bound being the constraint or the default. */
+function declaredTypeParams(sig, name) {
+    const m = sig ? new RegExp('\\b(?:class|interface)\\s+' + escapeRegExp(name) + '\\s*<').exec(sig) : null;
+    const g = m ? angleGroup(sig, m.index + m[0].length - 1) : null;
+    if (!g) return [];
+    return splitTopLevel(g.inner).map(x => /^(?:(?:in|out|const)\s+)*([A-Za-z_$][\w$]*)\s*(?:extends\s+([^=]+?))?\s*(?:=\s*(.+))?$/s.exec(x.trim()))
+        .filter(Boolean).map(q => ({ name: q[1], bound: (q[2] ?? q[3] ?? '').trim() || null }));
+}
+
+/** The type arguments a class or interface passes to what it extends or implements, from its signature: base name → argument texts. */
+function heritageArguments(sig, name) {
+    const out = new Map();
+    const m = sig ? new RegExp('\\b(?:class|interface)\\s+' + escapeRegExp(name) + '\\s*').exec(sig) : null;
+    if (!m) return out;
+    let at = m.index + m[0].length;
+    if (sig[at] === '<') { const own = angleGroup(sig, at); if (!own) return out; at = own.end; }
+    const rest = sig.slice(at), re = /([A-Za-z_$][\w$.]*)\s*</g;
+    for (let k; (k = re.exec(rest));) {
+        const g = angleGroup(rest, k.index + k[0].length - 1);
+        if (!g) break;
+        out.set(k[1].split('.').pop(), splitTopLevel(g.inner).map(x => x.trim()).filter(Boolean));
+        re.lastIndex = g.end;
+    }
+    return out;
+}
+
 export function paramTypeTexts(sig, name, i) {
     if (!sig) return null;
     // `name(…)`, `name<T>(…)`, and a function held by a constant: `name = (…) =>`, `name = async function (…)`
@@ -150,7 +186,10 @@ export function paramTypeTexts(sig, name, i) {
     const type = paramType(param);
     if (!type) return null;
     const called = /^[A-Za-z_$][\w$]*/.exec(param)?.[0] ?? null; // none for a pattern (`{ a, b }: {…}`)
-    return { types: splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean), rest, name: called };
+    // `A & B` is every type it names; so, for the keys of a literal passed there, is `A | B` (the key says which)
+    const parts = splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean);
+    const types = type.includes('=>') ? parts : parts.flatMap(s => { const alts = splitTopLevel(s, '|').map(x => x.trim()).filter(x => x && !/^(?:null|undefined|void)$/.test(x)); return alts.length ? alts : [s]; });
+    return { types, rest, name: called };
 }
 
 /** `name[][]` → { name, elem: 2 } (element access applied to a descriptor part). */
@@ -406,6 +445,9 @@ export class Resolver {
             // a member declared in its type's body: the type itself, not one found by name (`<anonymous>` repeats)
             const parent = s.parentId != null ? this.t.sym(s.parentId) : null;
             if (parent && MEMBER_HOLDERS.has(parent.kind) && parent.kind !== 'module' && (!s.owner || parent.name === s.owner)) continue;
+            // a member of a class or an object written as a value (`static Proxy = class {…}`, `const api = { n: 0, next() { return this.n } }`): that value
+            if (parent && (parent.kind === 'field' || parent.kind === 'property' || parent.kind === 'variable' || parent.kind === 'constant') && (CALLABLE_KINDS.has(s.kind) || s.kind === 'field' || s.kind === 'property')
+                && this.specs[this.t.file(s.fileId)?.lang]?.family === 'ecma' && this.#holdsFields(parent.id)) return { id: parent.id, name: parent.name, fileId: parent.fileId };
             if (s.owner && (CALLABLE_KINDS.has(s.kind) || s.kind === 'field' || s.kind === 'property')) {
                 const typeSym = this.#typeByNameNear(s.owner, s.fileId);
                 return typeSym ? { id: typeSym.id, name: typeSym.name, fileId: typeSym.fileId } : { id: null, name: s.owner, fileId: s.fileId };
@@ -433,7 +475,11 @@ export class Resolver {
     membersOf(type, name, depth = 0, seen = new Set()) {
         if (!type || depth > 6) return [];
         // a value bound by several traits (`W: AsyncWrite + AsyncSeek`): the member of each that has it
-        if (type.allOf) return [...new Set(type.allOf.flatMap(t => this.membersOf(t, name, depth + 1, new Set(seen))))];
+        if (type.allOf) {
+            // (`first`: fields written in place, which stand before those of the types named beside them)
+            const own = type.first ? this.membersOf(type.first, name, depth + 1, new Set(seen)) : [];
+            return own.length ? own : [...new Set(type.allOf.flatMap(t => this.membersOf(t, name, depth + 1, new Set(seen))))];
+        }
         const key = (type.id ?? '') + ':' + type.name;
         if (seen.has(key)) return [];
         seen.add(key);
@@ -873,7 +919,16 @@ export class Resolver {
                 const m = this.t.sym(id);
                 // a nested type reached through its outer one (`Token.TokenType.valueOf(…)`)
                 if (TYPE_KINDS.has(m.kind) && !elem) { next = { id: m.id, name: m.name, fileId: m.fileId }; break; }
-                if (m.type) { next = this.#typeOf(m.type, m.fileId, elem); if (next) break; }
+                // typed by a type parameter of its class (`appOptions: TOptions`): what the receiver's class passes for it, else its bound
+                if (m.type && cur.id != null) { next = this.#typeParameter(m.type, m, cur, elem); if (next) break; }
+                if (m.type) {
+                    next = this.#typeOf(m.type, m.fileId, elem);
+                    // …and fields written in place beside it (`defaults: Omit<Defaults, 'headers'> & { headers: … }`): those first
+                    if (next && next !== EXTERNAL && next !== EXTERNAL_OPEN && !elem && (next.id != null || next.allOf) && this.#holdsFields(m.id)) {
+                        next = { id: null, name: m.type, fileId: m.fileId, allOf: next.allOf ?? [next], first: { id: m.id, name: m.name, fileId: m.fileId } };
+                    }
+                    if (next) break;
+                }
             }
             // a field that holds a function (`New func() Module`, Go): like a method, it stands for what calling it gives
             if (!next) for (const id of mem) { next = this.#funcValueResult(this.t.sym(id), elem); if (next) break; }
@@ -998,6 +1053,82 @@ export class Resolver {
     }
 
     /**
+     * A member's type written as a type parameter of the class that declares it (`class Context<TOptions
+     * extends Base> { appOptions: TOptions }`), for a value of the type `recv`: the argument the
+     * class of `recv` passes for it (`class App extends Context<AppOptions>`), or the parameter's
+     * bound or default. null when the type is not such a parameter.
+     */
+    #typeParameter(text, member, recv, elem = 0) {
+        const spec = this.specs[this.t.file(member.fileId)?.lang];
+        if (!spec?.typeArguments || !this.sigOf || !/^[A-Z][\w$]*$/.test(text) || member.parentId == null) return null;
+        // a member of a callable is its parameter: the class is the callable's
+        let owner = this.t.sym(member.parentId);
+        if (owner && CALLABLE_KINDS.has(owner.kind) && owner.parentId != null) owner = this.t.sym(owner.parentId);
+        if (!owner || !TYPE_KINDS.has(owner.kind)) return null;
+        const params = this.#typeParams(owner);
+        const idx = params.findIndex(p => p.name === text);
+        if (idx < 0) return null;
+        const from = recv?.id != null && recv.id !== owner.id ? this.t.sym(recv.id) : null;
+        const arg = from ? this.#typeArgument(from, owner, idx, 0) : null;
+        if (arg) return elem ? this.#elementOf(arg, elem) : arg;
+        const bound = params[idx].bound ? normalizeType(params[idx].bound, spec) : null;
+        return bound && bound !== text ? this.#typeOf(bound, owner.fileId, elem) : null;
+    }
+
+    #typeParams(sym) {
+        const k = 'tp|' + sym.id;
+        let v = this.memo.get(k);
+        if (v === undefined) { v = declaredTypeParams(this.sigOf(sym.id), sym.name); this.memo.set(k, v); }
+        return v;
+    }
+
+    /** The type `from` (a class or interface) gives the `idx`-th type parameter of `owner`, up its bases; null when none is written. */
+    #typeArgument(from, owner, idx, depth) {
+        if (depth > 5 || !from) return null;
+        const spec = this.specs[this.t.file(from.fileId)?.lang];
+        const args = heritageArguments(this.sigOf(from.id), from.name);
+        const own = this.#typeParams(from);
+        for (const base of from.declaredBases ?? from.bases ?? []) {
+            const name = String(base).split('.').pop();
+            const b = this.resolveTypeName(name, from.fileId);
+            if (!b || b.id == null || b.id === from.id) continue;
+            // the position in this base's own parameters that reaches `owner`'s: itself, or what the base passes up
+            let at = b.id === owner.id ? idx : -1;
+            if (at < 0) {
+                const up = this.#typeArgumentPath(this.t.sym(b.id), owner, idx, depth + 1);
+                if (up?.type) return up.type;
+                at = up?.param ?? -1;
+            }
+            const text = at >= 0 ? args.get(name)?.[at] : null;
+            if (!text) continue;
+            const n = normalizeType(text, spec);
+            if (!n || own.some(p => p.name === n)) continue; // passed through from a parameter of its own: not a type yet
+            const t = this.#typeOf(n, from.fileId);
+            if (t && t !== EXTERNAL && t !== EXTERNAL_OPEN) return t;
+        }
+        return null;
+    }
+
+    /** As #typeArgument, from a class that may only pass one of its own parameters up: `{ type }` or `{ param: index }`. */
+    #typeArgumentPath(from, owner, idx, depth) {
+        if (depth > 5 || !from) return null;
+        const t = this.#typeArgument(from, owner, idx, depth);
+        if (t) return { type: t };
+        const args = heritageArguments(this.sigOf(from.id), from.name);
+        const own = this.#typeParams(from);
+        for (const base of from.declaredBases ?? from.bases ?? []) {
+            const name = String(base).split('.').pop();
+            const b = this.resolveTypeName(name, from.fileId);
+            if (!b || b.id == null || b.id === from.id) continue;
+            const at = b.id === owner.id ? idx : this.#typeArgumentPath(this.t.sym(b.id), owner, idx, depth + 1)?.param ?? -1;
+            const text = at >= 0 ? args.get(name)?.[at] : null;
+            const k = text ? own.findIndex(p => p.name === text.trim()) : -1;
+            if (k >= 0) return { param: k };
+        }
+        return null;
+    }
+
+    /**
      * Type of a parameter (`arg:i:callee`, see extract.mjs) from the callee's signature: what an
      * object literal passed there is written against. An intersection is every type it names.
      */
@@ -1016,10 +1147,15 @@ export class Resolver {
             return holder ? { id: holder.id, name: holder.name, fileId: holder.fileId } : null;
         }
         const types = [];
+        // `new FileValidator({…})`: the class named, for a parameter typed by a type parameter of the class that declares the callee
+        const named = /^(.+)::[\w$]+$/.exec(m[2])?.[1];
+        const recv = named && spec.typeArguments ? this.resolveTypeName(named.split('.').pop(), fileId) : null;
         for (const text of p.types) {
             const n = normalizeType(text, spec);
-            const t = n ? this.typeFromString(n, callee.fileId, elem + (p.rest ? 1 : 0)) : null;
-            if (t && t !== EXTERNAL && t.id != null) types.push(t);
+            const tp = n && spec.typeArguments ? this.#typeParameter(n, callee, recv, elem + (p.rest ? 1 : 0)) : null;
+            const t = tp ?? (n ? this.typeFromString(n, callee.fileId, elem + (p.rest ? 1 : 0)) : null);
+            if (t && t !== EXTERNAL && t.allOf) types.push(...t.allOf); // an intersection: each of its types
+            else if (t && t !== EXTERNAL && t.id != null) types.push(t);
         }
         return types.length > 1 ? { id: null, name: p.types.join('&'), fileId: callee.fileId, allOf: types } : types[0] ?? null;
     }
@@ -1649,7 +1785,7 @@ export class Resolver {
                 // `import { Foo } from './foo'; Foo.bar()` → static member of Foo, or module object's member
                 let owners = imp.targetFileId != null ? this.exportedFrom(imp.targetFileId, importedName) : [];
                 if (!owners.length && PACKAGE_LANGS.has(file.lang)) owners = this.#symbolsInPackage(imp.source, importedName);
-                for (const oid of owners) ids.push(...this.#membersVia(this.t.sym(oid), name));
+                for (const oid of owners) ids.push(...this.#membersVia(this.t.sym(oid), name, true));
                 if (!ids.length && imp.targetFileId != null && owners.length === 0) {
                     // `from pkg import submodule` then submodule.fn(): the submodule's own name first —
                     // pkg/__init__.py may re-export something else under it (`from fastapi import
@@ -1709,7 +1845,8 @@ export class Resolver {
                 // names the enum's member, the body being an anonymous class (JLS 8.9.1)
                 const enumOf = typeSym.kind === 'class' && typeSym.parentId != null ? this.t.sym(typeSym.parentId) : null;
                 const owner = enumOf?.kind === 'enum' && typeSym.bases?.[0] === enumOf.name ? enumOf : typeSym;
-                const ids = this.#byStatic(this.membersOf({ id: owner.id, name: owner.name, fileId: owner.fileId }, name), true);
+                let ids = this.#byStatic(this.membersOf({ id: owner.id, name: owner.name, fileId: owner.fileId }, name), true);
+                if (root === owner.name) ids = this.#ofTheClass(owner, ids); // (under another name it may be a value of the class: a default export)
                 const r = this.#pick(ids, kind, Math.min(0.9, r0.conf), fileId);
                 if (r) return r;
             }
@@ -1815,7 +1952,7 @@ export class Resolver {
      * typed value's instance members (`export const api = new Api()`), or members declared on the
      * symbol itself (JS object namespaces).
      */
-    #membersVia(o, name) {
+    #membersVia(o, name, named = false) {
         if (!o) return [];
         if (!TYPE_KINDS.has(o.kind) && o.type) {
             const t = this.typeFromString(o.type, o.fileId);
@@ -1823,7 +1960,15 @@ export class Resolver {
             if (t) return [];
         }
         const ids = this.membersOf({ id: o.id, name: o.name, fileId: o.fileId }, name);
-        return TYPE_KINDS.has(o.kind) ? this.#byStatic(ids, true) : ids;
+        // (`named`: the receiver is the class's own name, imported as such; a default export may be a value of it)
+        return !TYPE_KINDS.has(o.kind) ? ids : named ? this.#ofTheClass(o, this.#byStatic(ids, true)) : this.#byStatic(ids, true);
+    }
+
+    /** TypeScript: a class named as a value has its static members only (`Logger['localInstanceRef']` is not the field of its instances). */
+    #ofTheClass(owner, ids) {
+        const lang = this.t.file(owner.fileId)?.lang;
+        if (owner.kind !== 'class' || (lang !== 'typescript' && lang !== 'tsx')) return ids;
+        return ids.filter(id => { const m = this.t.sym(id); return m.isStatic || m.parentId !== owner.id || (m.kind !== 'field' && m.kind !== 'property' && m.kind !== 'method'); });
     }
 
     /** Keep members of the wanted staticness when both kinds share the name (`Logger.error` vs `logger.error`). */

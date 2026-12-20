@@ -107,7 +107,12 @@ export class ModuleResolver {
         const pkgJsons = [...this.files].length ? this.#findManifests('package.json') : [];
         for (const rel of pkgJsons) {
             const j = readJson(this.root, rel);
-            if (j?.name) this.packages.set(j.name, { dir: path.posix.dirname(rel), json: j });
+            if (!j?.name) continue;
+            // a name two manifests declare (a monorepo whose root is named like one of its packages):
+            // the published one, and the package rather than the root
+            const dir = path.posix.dirname(rel), prev = this.packages.get(j.name);
+            const rank = (d, json) => (json.private ? 2 : 0) + (d === '.' ? 1 : 0);
+            if (!prev || rank(dir, j) <= rank(prev.dir, prev.json)) this.packages.set(j.name, { dir, json: j });
         }
         // tsconfig paths and baseUrl, per project: a file resolves through the nearest tsconfig.json
         // above it (in a monorepo each package maps its own aliases, often the same `@/*` to a
@@ -403,6 +408,14 @@ export class ModuleResolver {
             const entries = [j.source, j.types, j.typings, j.module, j.main, 'index', 'src/index', 'lib/index'].filter(Boolean);
             for (const e of entries) {
                 const f = this.#ecmaFile(path.posix.normalize(base + String(e).replace(/^\.\//, '')).replace(/\.d\.ts$/, '')) ?? this.#ecmaFile(path.posix.normalize(base + String(e).replace(/^\.\//, '')));
+                if (f) return { file: f };
+            }
+            // an entry in a build directory the repository does not hold (`./build/engine.io.d.ts`,
+            // `dist/esm/index.js`): the source it is built from, by the usual layouts
+            for (const e of entries) {
+                const m = /^(?:\.\/)?(?:build|dist|out|output|compiled)\/(?:(?:esm|cjs|es|commonjs|types|esm-debug)\/)?(.+?)(?:\.d\.[cm]?ts|\.[cm]?js)?$/.exec(String(e));
+                if (!m) continue;
+                const f = this.#ecmaFile(base + 'lib/' + m[1]) ?? this.#ecmaFile(base + 'src/' + m[1]) ?? this.#ecmaFile(base + m[1]);
                 if (f) return { file: f };
             }
         }

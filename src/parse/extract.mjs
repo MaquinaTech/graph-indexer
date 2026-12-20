@@ -1314,12 +1314,6 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         const m = r.recvType ? /^call:([A-Za-z_]\w*)\./.exec(r.recvType) : null;
         if (m && spec.genericCallers.has(m[1])) r.recvType = 'call:~' + r.recvType.slice(5);
     }
-    // a name the rewrite of the source removed (a macro whose arguments were read in its place): still a call of it, where it stood
-    let line = 1, lineStart = 0;
-    for (const n of (notes ?? []).sort((x, y) => x.index - y.index)) {
-        for (let i = source.indexOf('\n', lineStart); i >= 0 && i < n.index; i = source.indexOf('\n', lineStart)) { line++; lineStart = i + 1; }
-        refs.push({ name: n.name, kind: 'call', line, col: n.index - lineStart, recv: null, recvType: null, symIdx: enclosingIdx(n.index), argc: null, argTypes: null });
-    }
 
     // inheritance: attach base names to the enclosing class symbol
     for (const o of outerBases) {
@@ -1345,6 +1339,34 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         for (const rec of spec.parseRequire(node, srcNode)) imports.push({ ...rec, line: node.startPosition.row + 1 });
     }
     const extra = spec.fileInfo ? spec.fileInfo(root, source) : null;
+
+    // a name the rewrite of the source removed (a macro whose arguments were read in its place): still a call of it, where it stood
+    const placed = (notes ?? []).map(n => ({ ...n, kind: 'call' }));
+    // …the names a doc comment refers to (`spec.docRefs`: `{@link Name#member}`, `@param {Type}`), which, as
+    // for the compiler, are those in scope in the file (declared at its top or imported) and the
+    // members of the class the comment is in (`{@link send}` before a method of the class that has `send`)
+    const docs = spec.docRefs?.(source) ?? [];
+    if (docs.length) {
+        const inScope = new Set([...symbols.filter(x => x.parentIdx == null || x.parentIdx < 0).map(x => x.name), ...imports.map(x => x.local)]);
+        for (const n of docs) {
+            if (inScope.has(n.of ?? n.name)) { placed.push({ ...n, kind: n.of ? 'read' : /^[A-Z]/.test(n.name) ? 'type' : 'value' }); continue; }
+            if (!n.link) continue;
+            const cls = classOf(enclosingIdx(n.index), symbols);
+            if (cls >= 0 && symbols.some(x => x.parentIdx === cls && x.name === n.name)) placed.push({ ...n, kind: 'read', self: true });
+        }
+    }
+    // …and the uses of a name that stands for a field (`spec.implicitFieldRefs`: a constructor
+    // parameter that declares one), in place of the plain value read there
+    const implicit = spec.implicitFieldRefs?.(root) ?? [];
+    for (const n of implicit) placed.push({ ...n, kind: n.call ? 'call' : 'read' });
+    let line = 1, lineStart = 0;
+    const fieldAt = new Set();
+    for (const n of placed.sort((x, y) => x.index - y.index)) {
+        for (let i = source.indexOf('\n', lineStart); i >= 0 && i < n.index; i = source.indexOf('\n', lineStart)) { line++; lineStart = i + 1; }
+        if (n.self && n.call !== undefined) fieldAt.add(line + ':' + (n.index - lineStart) + ':' + n.name);
+        refs.push({ name: n.name, kind: n.kind, line, col: n.index - lineStart, recv: n.self ? 'this' : n.of ?? '', recvType: n.self ? null : n.of ?? null, symIdx: enclosingIdx(n.index), argc: null, argTypes: null });
+    }
+    if (fieldAt.size) for (let i = refs.length - 1; i >= 0; i--) { const r = refs[i]; if (!r.recv && fieldAt.has(r.line + ':' + r.col + ':' + r.name)) refs.splice(i, 1); }
 
     for (const s of symbols) { delete s.startIndex; delete s.endIndex; delete s.lexParent; }
     return { symbols, refs, imports, fields: inferredFields, fileInfo: extra, ...errorRegions(root) };
@@ -1424,6 +1446,15 @@ export function normalizeType(t, spec, depth = 0) {
         const parts = splitTop(s, '+').map(x => x.trim()).filter(Boolean);
         if (parts.length > 1) {
             const ts = [...new Set(parts.filter(x => !/^['?]/.test(x)).map(x => normalizeType(x, spec, depth + 1)))].filter(x => x && !x.includes('+') && !spec.markerTraits.has(x));
+            return ts.length ? ts.join('+') : null;
+        }
+    }
+    // an intersection (`ManagerOptions & SocketOptions`) has the members of each: `A+B`, the named types among its parts
+    if (spec?.intersectionTypes) {
+        // (also as normalised: a type string is read again where it is used)
+        const parts = splitTop(s, s.includes('&') ? '&' : '+').map(x => x.trim()).filter(Boolean);
+        if (parts.length > 1) {
+            const ts = [...new Set(parts.map(x => normalizeType(x, spec, depth + 1)))].filter(x => x && /^[A-Za-z_$][\w$]*$/.test(x));
             return ts.length ? ts.join('+') : null;
         }
     }
