@@ -24,6 +24,7 @@
  *
  *   node bench/fixtures.mjs --history 400        # once: fetch history
  *   node bench/eval-localize.mjs [--fixtures express-js,gin,fastapi,nestjs,axios] [--n 40] [--json out.json]
+ *        [--fixture-dir dir]   # any git repositories with history, named by --fixtures
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -187,7 +188,7 @@ function filesOf(store, ids) {
 
 async function runFixture(fx) {
     const repo = path.join(FIXDIR, fx);
-    const pinned = FIXTURES[fx].commit;
+    const pinned = FIXTURES[fx]?.commit ?? 'HEAD'; // a repository of --fixture-dir that is not a pinned fixture: its checked-out history
     const commits = candidateCommits(repo, pinned, N);
     if (!commits.length) { console.log(`${fx}: no usable commits (fetch history: node bench/fixtures.mjs --history 400)`); return null; }
     const wt = path.join(WORK, fx);

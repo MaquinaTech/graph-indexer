@@ -50,3 +50,22 @@ test('outline renders a file and a repository map within budget', async () => {
     assert.ok(map.length <= 300 * 4 + 200);
     assert.match(map, /Repository map/);
 });
+
+test('a long function that holds the words of a described change is not buried under short ones, and a file past its cap is not sent last', async () => {
+    // one long function mentions every word of the query once, among much else; short functions repeat one word each
+    const filler = (p) => Array.from({ length: 23 }, (_, i) => `  const ${p}${i} = compute${i}(input, ${i});`).join('\n');
+    const long = `export function handleUpload(input) {\n${filler('step')}\n  if (!input.boundary) throw new Error('multipart payload without a boundary marker');\n${filler('later')}\n  return input;\n}\n`;
+    const short = ['multipart', 'payload', 'boundary', 'marker'].map((w, i) => [`src/w${i}.ts`, `export function pick${i}(x) { return x.${w}; }\nexport function other${i}(x) { return x; }\n`]);
+    // a file with five functions about one subject, and one weaker match in each of six other files
+    const five = Array.from({ length: 5 }, (_, i) => `/** Evict expired sessions from the store, pass ${i}. */\nexport function evictSessions${i}(store) { return store.sessions.filter(s => !s.expired); }\n`).join('');
+    const other = Array.from({ length: 6 }, (_, i) => [`src/misc/m${i}.ts`, `export function touch${i}(store) { return store.sessions; }\n`]);
+    const repo = makeRepo({ 'src/upload.ts': long, 'src/sessions.ts': five, ...Object.fromEntries(short), ...Object.fromEntries(other) });
+    const it = new CodeIntel({ root: repo });
+    try {
+        await it.open();
+        const names = (q) => it.search.search(q, { limit: 10 }).results.map(r => it.sym(r.id).qname);
+        assert.equal(names('multipart payload when the boundary marker is missing')[0], 'handleUpload');
+        const sessions = names('evict the expired sessions from the store');
+        assert.equal(sessions.slice(0, 5).filter(n => n.startsWith('evictSessions')).length, 5, sessions.join(' '));
+    } finally { it.close(); rmrf(repo); }
+});

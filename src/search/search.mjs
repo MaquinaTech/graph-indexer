@@ -43,6 +43,10 @@ export const DEFAULT_WEIGHTS = {
     file: 1.0,          // file-level BM25 of the symbol's file (hierarchical: file relevance first)
     fileNL: 0.5,        // extra file-level weight for natural-language (behavioural) queries
     docs: 2.0,          // documentation channel BM25 (only for queries about docs, design or rationale)
+    // query coverage of a callable, for natural-language queries. Chosen on the localization of real commits
+    // (bench/eval-localize.mjs, five fixtures) against the tuning split of the symbol suites: 1.0 is the highest
+    // that costs the suites one query; 2.0 localizes better and costs them nine
+    coverNL: 1.0,
     // semantic channel (opt-in): cosine, min-max normalised over its top candidates. Higher weights
     // (0.5 / 2.0) score better on symbol search and worse on localizing real commits; these are
     // the highest that leave localization within noise (docs/BENCHMARKS.md)
@@ -57,6 +61,9 @@ const BM25_FLOOR = 1.0;
 const SEM_K = 200; // semantic candidates per query
 const RRF_K = 60;
 export const MAX_QUERIES = 6;
+const COVER_ROWS = 20000; // definitions holding one word beyond which only the candidates are looked up
+const COVER_TERMS = 16; // query words counted by the coverage feature
+const FILE_PENALTY = 0.3; // score a result gives up per result of its file over the per-file cap
 const FILE_GATE = 0.25; // own normalized BM25 at which the file boost applies in full (tuning split)
 
 function stem(w) {
@@ -155,6 +162,29 @@ export class SearchEngine {
                 for (const r of rows) { const f = bag(r.id); if (f.bm25 == null) { f.bm25 = -r.s; if (-r.s > maxBm) maxBm = -r.s; } }
             }
         }
+        // coverage: how much of the query a definition holds, whatever its length. BM25 normalises length away, and
+        // the code a described change lands in is often a long function: each query word it contains counts once,
+        // weighted by how few files contain it
+        const cover = new Map();
+        if (q1 && a.natural && this.w.coverNL && !wantsDocs) { // (a question about the documentation is answered by prose)
+            const seen = new Set();
+            const terms = lexTerms.filter(t => /^[a-z0-9]+$/i.test(t) && !seen.has(stem(t.toLowerCase())) && seen.add(stem(t.toLowerCase()))).slice(0, COVER_TERMS);
+            const nFiles = this.store.get('SELECT count(*) AS n FROM files')?.n ?? 0;
+            let candIds = null, total = 0;
+            for (const t of terms) {
+                const df = this.store.get('SELECT count(*) AS n FROM file_fts WHERE file_fts MATCH ?', `"${t}"`)?.n ?? 0;
+                if (!df) continue;
+                const idf = Math.log(1 + nFiles / (1 + df));
+                total += idf;
+                // every definition holding the word, kept when a candidate: far quicker than asking for the candidates
+                // alone, unless the word is in a great many definitions
+                const many = (this.store.get('SELECT count(*) AS n FROM fts WHERE fts MATCH ?', `"${t}"`)?.n ?? 0) > COVER_ROWS;
+                const rows = many ? this.store.all('SELECT rowid AS id FROM fts WHERE fts MATCH ? AND rowid IN (SELECT value FROM json_each(?))', `"${t}"`, candIds ??= JSON.stringify([...cands.keys()]))
+                    : this.store.all('SELECT rowid AS id FROM fts WHERE fts MATCH ?', `"${t}"`);
+                for (const r of rows) if (cands.has(r.id)) cover.set(r.id, (cover.get(r.id) ?? 0) + idf);
+            }
+            if (total > 0) for (const [k, v] of cover) cover.set(k, v / total);
+        }
         // documentation channel: Markdown sections, only when the query is about docs, design or rationale
         let maxDoc = 0;
         if (q1 && (wantsDocs || opts.docs)) {
@@ -221,6 +251,8 @@ export class SearchEngine {
             // lexical match (P(file) × P(symbol | file)), never symbols that merely live there
             const fs = fileScore.get(r.file_id);
             if (fs && f.bm25 && r.kind !== 'selector' && r.kind !== 'keyframes') s += (w.file + (a.natural ? w.fileNL : 0)) * fs * Math.min(1, (f.bm25 / Math.max(maxBm, BM25_FLOOR)) / FILE_GATE);
+            // (callables only: a class or a module holds the words of everything declared in it)
+            if (r.kind === 'function' || r.kind === 'method' || r.kind === 'constructor') s += (w.coverNL ?? 0) * (cover.get(r.id) ?? 0);
             if (r.parent_kind === 'function' || r.parent_kind === 'method') s += w.nested;
             if (DECLARATION_PATH.test(r.path)) s += w.declaration;
             if (r.kind !== 'section' && EXAMPLE_PATH.test(r.path) && !(pathFilter && EXAMPLE_PATH.test(pathFilter))) s += w.example;
@@ -261,18 +293,27 @@ export class SearchEngine {
     }
 }
 
-/** Per-file diversification: results past the cap from one file are pushed below the others. */
+/**
+ * Per-file diversification: a file's results past the cap give up FILE_PENALTY of their score for each one
+ * over it, so one file cannot flood the top results and yet its fourth strong match is not sent behind every
+ * weak match of other files (the function a change touches is often the fourth of a long file).
+ */
 function diversify(scored, limit, cap) {
-    const perFile = new Map();
+    const queues = new Map();
+    for (const r of scored) { const q = queues.get(r.path); if (q) q.push(r); else queues.set(r.path, [r]); }
+    const taken = new Map([...queues.keys()].map(p => [p, 0]));
     const out = [];
-    const deferred = [];
-    for (const r of scored) {
-        const n = perFile.get(r.path) ?? 0;
-        if (n >= cap) { deferred.push(r); continue; }
-        perFile.set(r.path, n + 1);
-        out.push(r);
-        if (out.length >= limit) break;
+    while (out.length < limit) {
+        let best = null, bestV = -Infinity;
+        for (const [p, n] of taken) {
+            const r = queues.get(p)[n];
+            if (!r) continue;
+            const v = r.score - FILE_PENALTY * Math.max(0, n - cap + 1);
+            if (v > bestV || (v === bestV && r.id < best.id)) { best = r; bestV = v; }
+        }
+        if (!best) break;
+        out.push(best);
+        taken.set(best.path, taken.get(best.path) + 1);
     }
-    for (const r of deferred) { if (out.length >= limit) break; out.push(r); }
     return out;
 }
