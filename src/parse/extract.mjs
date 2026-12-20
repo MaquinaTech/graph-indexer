@@ -729,6 +729,54 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         // (kept by name where the repository may implement its traits for it: `impl Ext for str`, see `stdMethods`)
         return !/(\[\]|\{\})$/.test(n) && spec.isPrimitiveType?.(n) && !spec.stdMethods ? '!' : n;
     };
+    /**
+     * The type arguments `raw` writes for the type `name`, lifetimes apart, as one text; null when
+     * none (or not a plain name). `params` are the type parameters in scope where it is written
+     * (name → bound, or null): an argument that is one stands for its bound, and one made of any
+     * is not known here (`_`).
+     */
+    const writtenArguments = (raw, name, params = null) => {
+        if (!/^[A-Za-z_]\w*$/.test(name)) return null;
+        const m = new RegExp('(?:^|[^\\w])' + name + '\\s*<').exec(raw);
+        if (!m) return null;
+        let depth = 0, end = -1;
+        for (let k = m.index + m[0].length - 1; k < raw.length; k++) {
+            if (raw[k] === '<') depth++;
+            else if (raw[k] === '>' && raw[k - 1] !== '-' && raw[k - 1] !== '=' && --depth === 0) { end = k; break; }
+        }
+        if (end < 0) return null;
+        const args = splitTop(raw.slice(m.index + m[0].length, end), ',').map(a => a.trim()).filter(a => a && !a.startsWith("'")).map((a) => {
+            if (!params?.size) return a;
+            const bound = params.get(a);
+            if (bound !== undefined) return bound && /^[\w:]+$/.test(bound) ? bound : '_';
+            return (a.match(/[A-Za-z_]\w*/g) ?? []).some(w => params.has(w)) ? '_' : a;
+        });
+        const text = args.join(',').replace(/\s+/g, ' ');
+        return args.some(a => a !== '_') && !/[#]/.test(text) && !text.endsWith('[]') ? text : null;
+    };
+    /** The type parameters a generic item declares, from its signature (`struct Tx<'a, T, S: Semaphore>`): name → bound, or null. */
+    const sigTypeParams = (sig, name) => {
+        const out = new Map();
+        const m = sig ? new RegExp('(?:^|[^\\w])' + name.replace(/[$]/g, '\\$&') + '\\s*<').exec(sig) : null;
+        if (!m) return out;
+        let depth = 0, end = -1;
+        for (let k = m.index + m[0].length - 1; k < sig.length; k++) {
+            if (sig[k] === '<') depth++;
+            else if (sig[k] === '>' && sig[k - 1] !== '-' && sig[k - 1] !== '=' && --depth === 0) { end = k; break; }
+        }
+        if (end < 0) return out;
+        for (const part of splitTop(sig.slice(m.index + m[0].length, end), ',')) {
+            const q = /^(?:const\s+)?([A-Za-z_]\w*)\s*(?::\s*([^=]+?))?\s*(?:=.*)?$/s.exec(part.trim());
+            if (q) out.set(q[1], q[2]?.trim() || null);
+        }
+        return out;
+    };
+    /** The type parameters in scope at a node: name → bound, or null. */
+    const typeParamsIn = (node) => {
+        const out = new Map();
+        for (const name of spec.typeParamsAt?.(node) ?? []) out.set(name, spec.typeParamBound?.(node, name) ?? null);
+        return out;
+    };
     // narrowed types by source range: { key (receiver descriptor), type, from, to }
     const narrowed = [];
     if (/\binstanceof\b|\bisinstance\s*\(/.test(source)) {
@@ -838,7 +886,9 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         if (type && spec.shadowing && /^Self(\[\]|\{\})?$/.test(type)) { const st = selfType(ctx.sym)?.name; type = st ? st + type.slice(4) : null; }
         // a type parameter stands for its bound (`r: &mut R` with `R: Read`)
         if (type && spec.typeParamBound && /^[A-Z][\w$]*$/.test(type)) { const bound = spec.typeParamBound(b.node, type); if (bound) type = typeText(bound) ?? type; }
-        if (type) setLocal(ctx.scope, b.name, { type, ctx, end, raw: b.type ?? b.new ?? typed, declared: !!b.type });
+        // (the type arguments it is declared with go with it, where those are carried: `w: &Wrapper<Item>`)
+        const targs = type && b.type && spec.valueTypeArguments ? writtenArguments(b.type, type, typeParamsIn(b.node)) : null;
+        if (type) setLocal(ctx.scope, b.name, { type, ctx, end, raw: b.type ?? b.new ?? typed, declared: !!b.type, targs });
         else if (b.type && /^\{[^]*\}$/.test(b.type.trim())) setLocal(ctx.scope, b.name, { inline: b.type.trim(), ctx, end }); // `x: { a: A; … }`
         else if (b.call) setLocal(ctx.scope, b.name, { call: b.call, ctx, end });
         else if (b.cb) setLocal(ctx.scope, b.name, { cb: b.cb, ctx, end });
@@ -848,6 +898,19 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         else if (b.type || (b.expr && b.expr !== 'null') || b.local) setLocal(ctx.scope, b.name, { opaque: true, param: !!b.local && !b.type && !b.expr, ctx, end }); // shadows outer bindings
     }
     /** A local binding of `name` (typed or not) is visible at ctx: it shadows globals and builtins. */
+    let fieldArgs = null;
+    /** `classIdx:field` → { type, text } for the fields whose type is written with type arguments (`w: Wrapper<Item>`: Wrapper, `Item`). */
+    const fieldArguments = () => {
+        if (fieldArgs) return fieldArgs;
+        fieldArgs = new Map();
+        for (const x of symbols) {
+            if ((x.kind !== 'field' && x.kind !== 'property') || x.parentIdx < 0 || !x.type || !x.sig) continue;
+            const holder = symbols[x.parentIdx];
+            const text = writtenArguments(x.sig.slice(x.sig.indexOf(':') + 1), x.type, sigTypeParams(holder.sig, holder.name));
+            if (text) fieldArgs.set(x.parentIdx + ':' + x.name, { type: x.type, text });
+        }
+        return fieldArgs;
+    };
     let inPlace = null;
     /** `classIdx:field` of the fields whose type declares fields of its own in place. */
     const inPlaceFields = () => {
@@ -860,7 +923,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         return inPlace;
     };
     let ownCalls = null;
-    const ownCallables = () => ownCalls ??= new Set(symbols.filter(x => CALLABLE_KINDS.has(x.kind)).map(x => x.name));
+    // (a method is reached by a bare name only where members are in scope without `this`: a Go, Python or JavaScript `len(x)` is never the file's own method `len`)
+    const ownCallables = () => ownCalls ??= new Set(symbols.filter(x => CALLABLE_KINDS.has(x.kind) && (spec.implicitThis || x.kind === 'function')).map(x => x.name));
     const isDeclared = (ctx, name) => {
         for (let k = ctx.scope; ; k = scopes[k].parent) {
             if (localTypes.has(k + ':' + name)) return true;
@@ -1049,8 +1113,11 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
                 const nt = ctx.pos != null && narrowed.length ? narrowedAt(ctx.pos, 'this.' + segs[1].name) : null;
                 // (a field with fields written in place in its type, `req: IncomingMessage & { cleanup(): void }`, is read where those are known: the resolver)
                 let ft = nt ?? (st.idx >= 0 && !inPlaceFields().has(st.idx + ':' + segs[1].name) ? fieldTypes.get(st.idx + ':' + segs[1].name) : null);
+                // a field declared with type arguments carries them to what is read from it (`w: Wrapper<Item>`: `Wrapper#<Item>`)
+                const args = ft && !nt && spec.valueTypeArguments && !segs[1].ops.length && segs.length > 2 ? fieldArguments().get(st.idx + ':' + segs[1].name) : null;
                 if (ft) ft = boundAt(ctx.pos, ft) ?? ft; // `formatter: F` in `impl<W, F: Formatter>`
                 t = applyOps(ft ?? st.name + '#' + memberRef(segs[1]), segs[1].ops);
+                if (args && t === args.type) t += '#<' + args.text + '>';
             }
             i = 2;
         } else {
@@ -1061,7 +1128,12 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
             // …or an element of a collection of them, indexed (`tests[i].want`)
             const inl = v && segs.length > 1 ? (!first.ops.length ? inlineOf(v) : first.ops.length === 1 && first.ops[0] === '[]' ? v.inlineElem ?? null : null) : null;
             if (inl) { t = applyOps(typeText((spec.inlineMemberType ?? inlineMemberType)(inl, segs[1].name)), segs[1].ops); i = 2; }
-            else if (v) t = applyOps(bindingType(v, depth), first.ops);
+            else if (v) {
+                t = applyOps(bindingType(v, depth), first.ops);
+                // a value declared with type arguments carries them to what is read from it (`w: &Wrapper<Item>`: `Wrapper#<Item>`)
+                const args = t && v.targs && !first.ops.length && segs.length > 1 && t === v.type ? v.targs : null;
+                if (args) t += '#<' + args + '>';
+            }
             else if (isCall) {
                 // a call of a local function value gives what its type says, not what a function of that name returns
                 const fv = spec.funcResults ? funcValue(ctx, first.name) : null;

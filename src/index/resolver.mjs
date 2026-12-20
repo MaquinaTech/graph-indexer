@@ -72,7 +72,7 @@ function splitTopLevel(text, sep = ',') {
     for (let k = 0; k < text.length; k++) {
         const ch = text[k];
         if ('([{<'.includes(ch)) depth++;
-        else if (')]}'.includes(ch) || (ch === '>' && text[k - 1] !== '=')) depth--;
+        else if (')]}'.includes(ch) || (ch === '>' && text[k - 1] !== '=' && text[k - 1] !== '-')) depth--;
         if (ch === sep && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
     }
     if (cur.trim()) out.push(cur.trim());
@@ -136,14 +136,44 @@ export function callbackParamTypeText(sig, name, i, j) {
  * several), whether the argument is one element of a rest parameter, and the parameter's name.
  * @returns {{ types: string[], rest: boolean, name: string|null }|null}
  */
-/** The `<…>` group that opens at `open` in `text`, balanced (`=>` is not a closing bracket): its inside and where it ends. */
+/** The `<…>` group that opens at `open` in `text`, balanced (`=>` and `->` are not closing brackets): its inside and where it ends. */
 function angleGroup(text, open) {
     let depth = 0;
     for (let i = open; i < text.length; i++) {
         if (text[i] === '<') depth++;
-        else if (text[i] === '>' && text[i - 1] !== '=' && --depth === 0) return { inner: text.slice(open + 1, i), end: i + 1 };
+        else if (text[i] === '>' && text[i - 1] !== '=' && text[i - 1] !== '-' && --depth === 0) return { inner: text.slice(open + 1, i), end: i + 1 };
     }
     return null;
+}
+
+/** Rust: the type parameters a type declares, lifetimes apart (`struct Pair<'a, K: Ord, V = u8>`: K, V). */
+function rustTypeParams(sig, name) {
+    const m = sig ? new RegExp('\\b(?:struct|enum|union|trait|type)\\s+' + escapeRegExp(name) + '\\s*<').exec(sig) : null;
+    const g = m ? angleGroup(sig, m.index + m[0].length - 1) : null;
+    return g ? splitTopLevel(g.inner).filter(x => x && !x.startsWith("'")).map(x => /^(?:const\s+)?([A-Za-z_]\w*)/.exec(x)?.[1] ?? '') : [];
+}
+
+/** The type arguments written for `head` in a type text, lifetimes apart (`&'a Pair<'_, K, Vec<V>>`: K and Vec<V>); null when none. */
+function typeArgumentsOf(text, head) {
+    const m = text ? new RegExp('(?:^|[^\\w$])' + escapeRegExp(head) + '\\s*(?:::\\s*)?<').exec(text) : null;
+    const g = m ? angleGroup(text, m.index + m[0].length - 1) : null;
+    const args = g ? splitTopLevel(g.inner).filter(x => x && !x.startsWith("'")) : null;
+    return args?.length ? args : null;
+}
+
+/** Rust: the type a function's signature says it returns, as written (`fn guard(&self) -> Guard<'_, T> where …`: `Guard<'_, T>`). */
+function rustResultText(sig, name) {
+    const m = sig ? new RegExp('\\bfn\\s+' + escapeRegExp(name) + '\\s*').exec(sig) : null;
+    if (!m) return null;
+    let at = m.index + m[0].length;
+    if (sig[at] === '<') { const g = angleGroup(sig, at); if (!g) return null; at = g.end; }
+    while (sig[at] === ' ') at++;
+    if (sig[at] !== '(') return null;
+    let depth = 0;
+    for (; at < sig.length; at++) { if (sig[at] === '(') depth++; else if (sig[at] === ')' && --depth === 0) break; }
+    const rest = sig.slice(at + 1).trim();
+    if (!rest.startsWith('->')) return null;
+    return rest.slice(2).split(/\s+where\s|\{/)[0].trim() || null;
 }
 
 /** The type parameters a class or interface declares, from its signature: `[{ name, bound }]`, the bound being the constraint or the default. */
@@ -432,6 +462,10 @@ export class SymbolTable {
 
 /** A resolved type as membersOf takes it: {id, name, fileId}, and `allOf` for a value of several traits. */
 const asType = (t) => (t.allOf ? t : { id: t.id ?? null, name: t.name, fileId: t.fileId ?? null });
+/** A value worked out once, when first asked for. */
+const lazy = (f) => { let done = false, v = null; return () => { if (!done) { done = true; v = f(); } return v; }; };
+/** A type argument nothing is known of. */
+const NO_TYPE = () => null;
 
 export class Resolver {
     constructor(table, specsById, { sigOf = null, modules = null } = {}) {
@@ -681,7 +715,9 @@ export class Resolver {
         let cur = this.resolveTypeName(head, fileId);
         if (!cur) return spec.isPrimitiveType?.(head) ? EXTERNAL : undefined;
         for (const seg of rest) {
-            const ids = this.t.childrenNamed(cur.id, seg).map(id => this.t.sym(id)).filter(x => x && TYPE_KINDS.has(x.kind));
+            let ids = this.t.childrenNamed(cur.id, seg).map(id => this.t.sym(id)).filter(x => x && TYPE_KINDS.has(x.kind));
+            // (a member type is inherited: `Sub.Node` where Node is declared in the class Sub extends)
+            if (!ids.length) ids = this.membersOf({ id: cur.id, name: cur.name, fileId: cur.fileId }, seg).map(id => this.t.sym(id)).filter(x => x && TYPE_KINDS.has(x.kind));
             if (!ids.length) return null;
             cur = ids[0];
         }
@@ -830,7 +866,14 @@ export class Resolver {
             if (s && resultAt(1) >= 0 && !head.elem) { cur = this.#resultOf(s, resultAt(1), parts[1].elem); from = 2; }
             else if (s) {
                 if (TYPE_KINDS.has(s.kind)) cur = head.elem ? null : s; // constructor call
-                else if (s.type) cur = this.#typeOf(s.type, s.fileId, head.elem);
+                else if (s.type) {
+                    cur = this.#typeOf(s.type, s.fileId, head.elem);
+                    // (with the arguments its signature writes; the type parameters in scope there are not known here)
+                    if (cur?.id != null && !head.elem && this.specs[this.t.file(s.fileId)?.lang]?.valueTypeArguments) {
+                        const holder = s.parentId != null ? this.t.sym(s.parentId) : s.owner ? this.resolveTypeName(s.owner, s.fileId) : null;
+                        cur = this.#withArguments(cur, this.#declaredTypeText(s), s.fileId, this.#scopeOf(holder?.id != null && TYPE_KINDS.has(this.t.sym(holder.id)?.kind) ? { id: holder.id } : null, s));
+                    }
+                }
             }
             if ((cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null) && parts.length === 1) { if (cur.arrayOf != null) this.memo.set('c|' + k, true); cur = EXTERNAL; }
             // a function of a package outside the repository returns a value of a type declared outside
@@ -863,6 +906,7 @@ export class Resolver {
                 cur = { id: null, name: head.name.split('.').pop(), fileId };
             }
         }
+        let derefs = 0;
         for (let i = from; i < parts.length && cur && cur !== EXTERNAL; i++) {
             // a member of a generic type of another package: what it hands back is not read here
             if (cur === EXTERNAL_OPEN) { cur = null; break; }
@@ -870,6 +914,8 @@ export class Resolver {
             if (!name) { cur = elem ? this.#elementOf(cur, elem) : cur; continue; } // `T#[]`: an element of T itself
             // `T#|a,b`: T as an object literal with the keys a and b has it (the alternative of a union)
             if (name.startsWith('|')) { if (cur.id != null) cur = this.#narrowUnion(cur, name.slice(1).split(',')) ?? cur; continue; }
+            // `T#<A,B>`: T with the type arguments its value was declared with (`w: &Wrapper<Item>`)
+            if (name.startsWith('<')) { if (cur.id != null && !elem) cur = { ...cur, targs: splitTopLevel(name.slice(1, -1)).map(a => (a === '_' ? NO_TYPE : lazy(() => this.#typeIn(a, fileId)))) }; continue; }
             // `T#()`: a value of a type declared as a function (`type Factory func(…) (Matcher, error)`), called
             if (name === '()') { cur = cur.id != null ? this.#funcValueResult(this.t.sym(cur.id), elem) : null; continue; }
             // `m()`: a step that is called (marked where the language tells a method from a field of
@@ -909,6 +955,11 @@ export class Resolver {
                 const same = mem.filter(id => CALLABLE_KINDS.has(this.t.sym(id)?.kind) === called);
                 if (same.length) mem = same;
             }
+            if (!mem.length && cur.id != null && spec?.valueTypeArguments && derefs < 4) {
+                // Rust: a member the type has not is one of what it dereferences to (`impl Deref for Guard<'_, T> { type Target = T; }`)
+                const target = this.#derefTarget(cur);
+                if (target && target !== EXTERNAL && target !== EXTERNAL_OPEN && (target.id != null || target.allOf)) { cur = target; derefs++; i--; continue; }
+            }
             if (!mem.length && cur.id != null && spec?.qualifiedTypes) {
                 // Go: an embedded field is named after its type (`m.MatchRegexp` in a struct embedding MatchRegexp)
                 const os = this.t.sym(cur.id);
@@ -935,8 +986,16 @@ export class Resolver {
                 if (TYPE_KINDS.has(m.kind) && !elem) { next = { id: m.id, name: m.name, fileId: m.fileId }; break; }
                 // typed by a type parameter of its class (`appOptions: TOptions`): what the receiver's class passes for it, else its bound
                 if (m.type && cur.id != null) { next = this.#typeParameter(m.type, m, cur, elem); if (next) break; }
+                // …or written with the parameters of its type, for a value whose type arguments are known (Rust: `inner: T`,
+                // `fn lock(&self) -> Guard<'_, T>` on a `Mutex<Waitlist>`)
+                // (a member declared in the type or in an `impl` of it: an `impl` names the parameters as the type does, by convention)
+                const written = m.type && spec?.valueTypeArguments && cur.id != null && (m.parentId === cur.id || m.owner === cur.name) ? this.#declaredTypeText(m) : null;
+                const scope = written ? this.#scopeOf(cur, m) : null;
+                if (written && cur.targs && this.#namesArgument(written, scope)) { next = this.#typeIn(written, m.fileId, scope, elem); if (next) break; }
                 if (m.type) {
                     next = this.#typeOf(m.type, m.fileId, elem);
+                    // (the arguments its own type is written with go with it: `w: Wrapper<Item>`)
+                    if (written && next?.id != null && !elem) next = this.#withArguments(next, written, m.fileId, scope);
                     // …and fields written in place beside it (`defaults: Omit<Defaults, 'headers'> & { headers: … }`): those
                     // first, and alone where the type named beside them is not one of the repository (`IncomingMessage &
                     // { cleanup(): void }`, `{ key: string } & T`). A callable's own are its parameters': not these.
@@ -971,10 +1030,137 @@ export class Resolver {
             if (!next && !mem.length && this.#embedsOutside(cur) === true) next = EXTERNAL;
             cur = next;
         }
+        // (Rust: the members of what the type dereferences to are its own too, after the ones it declares)
+        if (cur && cur !== EXTERNAL && cur !== EXTERNAL_OPEN && cur.id != null && spec?.valueTypeArguments) cur = this.#derefView(cur);
         const res = cur === EXTERNAL_OPEN ? cur : cur === EXTERNAL || cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null ? EXTERNAL : cur ? asType(cur) : null;
         if (cur?.arrayOf != null) this.memo.set('c|' + k, true); // a sequence: see #foreignMembers
         this.memo.set(k, res);
         return res;
+    }
+
+    /** The type a field or a function is declared with, as written in its signature (type arguments included). */
+    #declaredTypeText(m) {
+        const sig = this.sigOf?.(m.id);
+        if (!sig) return null;
+        if (CALLABLE_KINDS.has(m.kind)) return rustResultText(sig, m.name);
+        const c = sig.indexOf(':');
+        return c >= 0 ? sig.slice(c + 1).trim() : null;
+    }
+
+    /**
+     * `type` with the arguments `text` writes for it (`Wrapper<Item>`: Item), each read when asked
+     * for, in the file `fileId` where it is written and with the type parameters in `scope` there.
+     */
+    #withArguments(type, text, fileId, scope = null) {
+        const args = type?.id != null && text ? typeArgumentsOf(text, type.name) : null;
+        return args ? { ...type, targs: args.map(a => (a === '_' ? NO_TYPE : lazy(() => this.#typeIn(a, fileId, scope)))) } : type;
+    }
+
+    #rustParams(sym) {
+        const k = 'rtp|' + sym.id;
+        let params = this.memo.get(k);
+        if (params === undefined) { params = rustTypeParams(this.sigOf?.(sym.id), sym.name); this.memo.set(k, params); }
+        return params;
+    }
+
+    /**
+     * The type parameters in scope in a member `m` of the type of `cur`: name → the argument the
+     * value `cur` has for it, read when asked for (null where it has none). The parameters `m`
+     * declares itself are in it with no argument: nothing here says what they are.
+     */
+    #scopeOf(cur, m = null) {
+        const owner = cur?.id != null ? this.t.sym(cur.id) : null;
+        const scope = new Map();
+        // a member of an `impl` block: the block names the parameters itself (`impl<B, A> Pair<B, A>`), and where it is
+        // written for some arguments only (`impl<T> Wrapper<Wrapper<T>>`) its own parameters are not the type's
+        const written = owner && m?.implOf ? typeArgumentsOf(m.implOf, owner.name) : null;
+        if (written) {
+            written.forEach((a, i) => { if (/^[A-Za-z_]\w*$/.test(a)) scope.set(a, cur.targs?.[i] ?? NO_TYPE); });
+            for (const a of written) if (!/^[A-Za-z_]\w*$/.test(a)) for (const w of a.match(/[A-Za-z_]\w*/g) ?? []) if (/^[A-Z]\w?$/.test(w) || !scope.has(w)) scope.set(w, NO_TYPE);
+        } else if (owner && !m?.implOf) this.#rustParams(owner).forEach((p, i) => { if (p) scope.set(p, cur.targs?.[i] ?? NO_TYPE); });
+        if (m && CALLABLE_KINDS.has(m.kind)) for (const p of ownTypeParams(this.sigOf?.(m.id), m.name)) scope.set(p, NO_TYPE);
+        return scope;
+    }
+
+    /**
+     * The type a text names in the file where it is written, type arguments included (Rust:
+     * `Guard<'_, T>`, `Option<&T>`, `mio::Receiver`), with the type parameters in `scope` standing
+     * for what the scope says. null when unknown.
+     */
+    #typeIn(text, fileId, scope = null, elem = 0) {
+        const spec = this.specs[this.t.file(fileId)?.lang];
+        // (lifetimes apart: `Guard<'_, T>` is a Guard of T)
+        const written = String(text ?? '').replace(/'\w+\s*,\s*/g, '').replace(/'\w+\s*/g, '').trim();
+        if (!written || written === '_') return null;
+        const m = /^(?:&\s*(?:mut\s+)?|dyn\s+|impl\s+)*((?:\w+\s*::\s*)*)([A-Za-z_]\w*)\s*(?:<|$)/.exec(written);
+        let named = null;
+        if (m?.[1] && !elem) {
+            // named by a path (`mio_pipe::Receiver`): the type that path leads to, one of another crate when it leads nowhere here
+            const r = this.modules ? this.#rustPath(m[2], 'type', m[1].split('::').map(x => x.trim()).filter(Boolean).join('.'), fileId) : null;
+            const sym = r?.id != null ? this.t.sym(r.id) : null;
+            if (!sym || !TYPE_KINDS.has(sym.kind)) return EXTERNAL;
+            named = { id: sym.id, name: sym.name, fileId: sym.fileId };
+        } else if (m && !elem && !scope?.has(m[2]) && (spec?.transparentTypes?.has(m[2]) || spec?.elementTypes?.has(m[2]) || spec?.mapTypes?.has(m[2]))) {
+            // a type of the repository named like a wrapper or a collection of the language (tokio's own `Mutex`,
+            // `LinkedList`), where the file means that one: it declares it, or imports it from outside the standard library
+            const t = this.#typeOf(m[2], fileId);
+            const imp = t?.id != null && t.fileId !== fileId ? this.#importFor(fileId, m[2]) : null;
+            if (t?.id != null && (t.fileId === fileId || (imp && !/^(?:std|core|alloc)(?:::|$)/.test(imp.source ?? '')))) named = t;
+        }
+        if (named) return this.#withArguments(named, written, fileId, scope);
+        const n = normalizeType(written, spec);
+        if (!n) return null;
+        // a type parameter, maybe in a collection (`T`, `Vec<T>` as `T[]`): what the scope has for it
+        const base = /^([A-Za-z_]\w*)((?:\[\])*)$/.exec(n);
+        if (base && scope?.has(base[1])) {
+            const t = scope.get(base[1])();
+            if (!t || t === EXTERNAL || t === EXTERNAL_OPEN) return t ?? null;
+            const depth = elem - base[2].length / 2;
+            if (depth === 0) return t;
+            if (depth > 0) return this.#elementOf(t, depth);
+            return t.name && t.id != null ? { arrayOf: t.name + '[]'.repeat(-depth - 1), fileId: t.fileId } : null;
+        }
+        const type = this.#typeOf(n, fileId, elem);
+        return type?.id != null && !elem ? this.#withArguments(type, written, fileId, scope) : type;
+    }
+
+    /** Whether a written type names one of the type parameters `scope` has an argument for. */
+    #namesArgument(text, scope) {
+        for (const w of text.match(/(?<![\w:$.'])[A-Za-z_]\w*(?![\w$]|\s*::)/g) ?? []) if (scope.has(w) && scope.get(w) !== NO_TYPE) return true;
+        return false;
+    }
+
+    /**
+     * Rust: the type whose members a value of `cur` has after its own: what it dereferences to
+     * (`impl Deref for Guard<'_, T> { type Target = T; }`), or what it is another name of (`type
+     * WaitList = LinkedList<Waiter>;`). null when there is none.
+     */
+    #derefTarget(cur) {
+        if (cur?.id == null) return null;
+        const sym = this.t.sym(cur.id);
+        const alias = sym?.kind === 'type' && sym.parentId == null && !sym.owner ? sym : null;
+        // (the `Target` of its `impl Deref`: the one written beside the `deref` method, not another trait's)
+        const own = (x) => x && (x.parentId === cur.id || x.owner === cur.name);
+        const derefs = alias ? [] : this.membersOf(asType(cur), 'deref').map(id => this.t.sym(id)).filter(x => own(x) && CALLABLE_KINDS.has(x.kind) && (x.bases ?? []).includes('Deref'));
+        const target = alias ?? (derefs.length ? this.membersOf(asType(cur), 'Target').map(id => this.t.sym(id)).filter(x => own(x) && x.kind === 'type')
+            .map(x => ({ x, d: Math.min(...derefs.filter(f => f.fileId === x.fileId).map(f => Math.abs(f.startLine - x.startLine))) }))
+            .filter(c => c.d <= 12).sort((a, b) => a.d - b.d)[0]?.x : null);
+        const text = target ? /=\s*([^;]+)/.exec(this.sigOf?.(target.id) ?? '')?.[1]?.trim() : null;
+        if (!text) return null;
+        const t = this.#typeIn(text, target.fileId, this.#scopeOf(cur, alias ? null : derefs.find(f => f.fileId === target.fileId) ?? null));
+        return t && t.id === cur.id ? null : t;
+    }
+
+    /** `cur`, and after its own members those of what it dereferences to. */
+    #derefView(cur) {
+        const seen = new Set([cur.id]), targets = [];
+        for (let t = this.#derefTarget(cur), g = 0; t && t !== EXTERNAL && t !== EXTERNAL_OPEN && g < 4; t = this.#derefTarget(t), g++) {
+            if (t.allOf) { targets.push(...t.allOf); break; }
+            if (t.id == null || seen.has(t.id)) break;
+            seen.add(t.id);
+            targets.push(asType(t));
+        }
+        return targets.length ? { id: null, name: cur.name, fileId: cur.fileId, allOf: targets, first: asType(cur) } : cur;
     }
 
     /** The type of value `idx` of those a call of `sym` yields, from its signature; null when unread. */
@@ -1461,6 +1647,9 @@ export class Resolver {
         if (cands.length === 1) return { id: cands[0].id, conf, ncand: 1 };
         // overloads / redeclarations in one type or file: prefer the definition with a body (larger span)
         const sameQ = cands.every(s => s.qname === cands[0].qname);
+        // …and a reference that shows no arguments (`this::fmt`, a method reference) does not say which one it is
+        if (sameQ && this.argc == null && kind === 'call' && this.sigOf && this.specs[this.t.file(cands[0].fileId)?.lang]?.distinctOverloads
+            && new Set(cands.map(s => JSON.stringify(sigArity(this.sigOf(s.id), s.name)))).size > 1) return { id: null, conf: 0, ncand: cands.length };
         // where overloads are methods of their own, the call reaches the one its arguments fit
         if (sameQ && this.argc != null && this.sigOf && this.specs[this.t.file(cands[0].fileId)?.lang]?.distinctOverloads) {
             const a = { n: Math.max(0, this.argc), open: this.argc < 0 };
@@ -1525,7 +1714,8 @@ export class Resolver {
         for (let s = srcId != null ? this.t.sym(srcId) : null, g = 0; s && g < 32; s = s.parentId != null ? this.t.sym(s.parentId) : null, g++) {
             // members of an object literal or a type literal are not names in scope
             const ids = this.t.childrenNamed(s.id, name).filter(id => !MEMBER_KINDS.has(this.t.sym(id)?.kind));
-            if (ids?.length && !MEMBER_HOLDERS.has(s.kind)) {
+            // (the items of a Rust module written in place, `mod tests { fn check() … }`, are: they stand before the file's own)
+            if (ids?.length && (!MEMBER_HOLDERS.has(s.kind) || (s.kind === 'module' && file.lang === 'rust'))) {
                 const r = this.#pick(ids, kind, 0.95, fileId);
                 if (r) return r;
             }
@@ -1715,8 +1905,29 @@ export class Resolver {
     #resolveMember(name, kind, recv, recvType, fileId, srcId) {
         const file = this.t.file(fileId);
         const root = recv.split('.')[0];
-        // this / self / super
-        if (root === 'this' || recv === 'super') {
+        // Rust: `super::check(…)` in a module written in place (`mod tests { … }`) names an item of what is around
+        // it in the same file: the module it is nested in, or the top of the file
+        if (root === 'super' && file.lang === 'rust' && srcId != null) {
+            const mods = [];
+            for (let m = this.t.sym(srcId), g = 0; m && g < 32; m = m.parentId != null ? this.t.sym(m.parentId) : null, g++) if (m.kind === 'module') mods.push(m);
+            const segs = recv.split('.');
+            let k = 0;
+            while (segs[k] === 'super') k++;
+            const rest = segs.slice(k);
+            if (mods.length && k <= mods.length && rest.length <= 1) {
+                const scope = mods[k] ?? null;
+                const inScope = (n) => scope ? this.t.childrenNamed(scope.id, n) : this.#topLevel(fileId, n);
+                const ids = [];
+                if (!rest.length) ids.push(...inScope(name));
+                // (what the file brings in with `use` is there too: `use crate::util::parse;` then `super::parse()` in its `mod tests`)
+                if (!rest.length && !ids.length && !scope && this.#importFor(fileId, name)) { const r = this.#resolveName(name, kind, fileId, null); if (r?.id != null) return r; }
+                else if (rest.length) for (const tid of inScope(rest[0])) { const ts = this.t.sym(tid); if (ts && TYPE_KINDS.has(ts.kind)) ids.push(...this.membersOf({ id: ts.id, name: ts.name, fileId: ts.fileId }, name)); }
+                const r = this.#pick(ids, kind, 0.95, fileId);
+                if (r) return r;
+            }
+        }
+        // this / self / super (Rust's `super` is the module above, below)
+        if (root === 'this' || (recv === 'super' && file.lang !== 'rust')) {
             const type = srcId != null ? this.enclosingType(srcId) : null;
             if (type) {
                 if (recv === 'this' || recv === 'super') {
@@ -1743,6 +1954,8 @@ export class Resolver {
         if (file.lang === 'rust' && this.modules) {
             const r = this.#rustPath(name, kind, recv, fileId);
             if (r) return r;
+            // (`super::name` that the module above does not declare is not some member of that name elsewhere)
+            if (recv === 'super') return { id: null, conf: 0, ncand: 0 };
         }
         // `self.x = …` in a class that declares no `x`: a use only of a property a base class declares
         // (the assignment runs its setter); a new attribute is no use of anything
@@ -1963,9 +2176,20 @@ export class Resolver {
         const fid = this.t.fileByPath.get(cur)?.id;
         if (fid == null || rest.length > 1) return null;
         let ids = [];
-        if (!rest.length) ids = this.exportedFrom(fid, name);
-        else for (const oid of this.exportedFrom(fid, rest[0])) ids.push(...this.#membersVia(this.t.sym(oid), name));
+        // (a module above this one shows its private items too: `super::panic_advance(…)`)
+        const above = segs[0] === 'super' && segs.slice(0, segs.length - rest.length).every(x => x === 'super');
+        const inModule = (n) => {
+            const out = this.exportedFrom(fid, n);
+            return out.length || !above ? out : this.#topLevel(fid, n);
+        };
+        if (!rest.length) ids = inModule(name);
+        else for (const oid of inModule(rest[0])) ids.push(...this.#membersVia(this.t.sym(oid), name));
         return this.#pick(ids, kind, 0.95, fileId);
+    }
+
+    /** The items a file declares at its top under a name (the methods of its `impl` blocks are not: they are their type's). */
+    #topLevel(fileId, name) {
+        return (this.t.fileSyms.get(fileId) ?? []).filter(id => { const x = this.t.sym(id); return x && x.parentId == null && !x.owner && !MEMBER_KINDS.has(x.kind) && x.name === name; });
     }
 
     /**

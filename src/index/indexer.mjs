@@ -551,7 +551,7 @@ export class Indexer {
             const id = reuse ?? Number(r.lastInsertRowid);
             ids[i] = id;
             sigs.set(id, sym.sig || null);
-            t.addSym({ id, fileId, name: sym.name, qname: sym.qname, kind: sym.kind, parentId, owner: sym.owner, type: sym.type, bases: sym.bases ?? [], exported: !!sym.exported, isStatic: !!sym.isStatic, startLine: sym.startLine, endLine: sym.endLine, byRef: !!sym.decorators?.[0]?.startsWith('impl &'), path: rel, seq: i });
+            t.addSym({ id, fileId, name: sym.name, qname: sym.qname, kind: sym.kind, parentId, owner: sym.owner, type: sym.type, bases: sym.bases ?? [], exported: !!sym.exported, isStatic: !!sym.isStatic, startLine: sym.startLine, endLine: sym.endLine, byRef: !!sym.decorators?.[0]?.startsWith('impl &'), implOf: implSelf(sym.decorators?.[0]), path: rel, seq: i });
         }
         // FTS documents; documentation goes to its own table and has no file document
         if (spec.docs) {
@@ -874,8 +874,13 @@ function rowToSym(r) {
     return {
         id: r.id, fileId: r.file_id, name: r.name, qname: r.qname, kind: r.kind, parentId: r.parent_id ?? null, owner: r.owner ?? null,
         type: r.type ?? null, bases: r.bases ? JSON.parse(r.bases) : [], exported: !!r.exported, isStatic: !!r.is_static, startLine: r.start_line, endLine: r.end_line,
-        byRef: r.decorators ? /^\["impl &/.test(r.decorators) : false, seq: r.seq ?? undefined,
+        byRef: r.decorators ? /^\["impl &/.test(r.decorators) : false, implOf: r.decorators?.startsWith('["impl ') ? implSelf(JSON.parse(r.decorators)[0]) : null, seq: r.seq ?? undefined,
     };
+}
+
+/** The type an `impl` block is written for, as written (`impl Pair<B, A> as From<u8>`: `Pair<B, A>`), from the mark its methods carry; null for any other symbol. */
+function implSelf(mark) {
+    return typeof mark === 'string' && mark.startsWith('impl ') ? mark.slice(5).split(' as ')[0].trim() || null : null;
 }
 
 function rowToImport(r, dir = null, targetPath = null) {

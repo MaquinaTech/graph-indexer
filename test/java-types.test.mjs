@@ -278,3 +278,49 @@ test('java: a method reference names the method; a call to a method of the class
     // an annotation inside a type is not part of its name
     assert.deepEqual(at(F, 'Evaluator.Tag.size', F), [18]);
 });
+
+// —— found by the independent review of this round ——
+
+test('java: a member type named through a subclass, an annotation with arguments inside a type, a method reference to an overloaded method', async (t) => {
+    const at = await repo(t, {
+        'src/p/Base.java': [
+            'package p;',                                                  // 1
+            'public class Base {',                                         // 2
+            '    public static class Node { public void nodeM() {} }',     // 3
+            '}',                                                           // 4
+            '',
+        ].join('\n'),
+        'src/p/Sub.java': 'package p;\npublic class Sub extends Base {}\n',
+        'src/p/Outer.java': [
+            'package p;',                                                  // 1
+            'public class Outer {',                                        // 2
+            '    public static class Inner { public void innerM() {} }',   // 3
+            '    public void innerM() {}',                                 // 4
+            '}',                                                           // 5
+            '',
+        ].join('\n'),
+        'src/p/Use.java': [
+            'package p;',                                                  // 1
+            'import java.util.function.Function;',                         // 2
+            'public class Use {',                                          // 3
+            '    static class Mine extends Sub.Node { void x() { nodeM(); } }', // 4
+            '    Outer.@Ann(x = @Other("y)")) Inner k;',                   // 5
+            '    void run() { k.innerM(); }',                              // 6
+            '    String fmt(int x) { return ""; }',                        // 7
+            '    String fmt(int x, int y) { return ""; }',                 // 8
+            '    String one(int x) { return ""; }',                        // 9
+            '    void refs() {',                                           // 10
+            '        Function<Integer, String> f = this::fmt;',            // 11 either overload: not told here
+            '        Function<Integer, String> g = this::one;',            // 12
+            '    }',                                                       // 13
+            '}',                                                           // 14
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/p/Base.java', 'nodeM', 'src/p/Use.java'), [4]);
+    assert.deepEqual(at('src/p/Outer.java', 'innerM', 'src/p/Use.java', 3), [6]);
+    assert.deepEqual(at('src/p/Outer.java', 'innerM', 'src/p/Use.java', 4), []);
+    assert.deepEqual(at('src/p/Use.java', 'fmt', 'src/p/Use.java', 7), []);
+    assert.deepEqual(at('src/p/Use.java', 'fmt', 'src/p/Use.java', 8), []);
+    assert.deepEqual(at('src/p/Use.java', 'one', 'src/p/Use.java'), [12]);
+});

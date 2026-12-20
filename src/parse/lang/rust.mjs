@@ -2,12 +2,16 @@
 
 const TH = (cap) => `[(type_identifier) @${cap} (generic_type type: (type_identifier) @${cap}) (scoped_type_identifier path: (_) @recv name: (type_identifier) @${cap}) (reference_type type: (type_identifier) @${cap}) (reference_type type: (generic_type type: (type_identifier) @${cap}))]`;
 // a whole type (normalizeType unwraps references, Box/Rc/Arc/Option/Result, and sees Vec<T> as T[])
+// `-> impl Iterator<Item = T>`: a sequence of T (see `iteratorItems`); any other `impl Trait` result is read from the body
+const ITERATOR_RESULT = '^impl\\\\s+([A-Za-z_]\\\\w*::)*(Iterator|IntoIterator|DoubleEndedIterator|ExactSizeIterator|FusedIterator)\\\\s*<';
 const TW = (cap) => `[(type_identifier) (primitive_type) (generic_type) (scoped_type_identifier) (reference_type) (array_type) (pointer_type) (tuple_type)] @${cap}`;
 
 const QUERY = `
 (function_item name: (identifier) @name return_type: ${TW('type')}) @def.function
+(function_item name: (identifier) @name return_type: [(abstract_type) (bounded_type)] @type (#match? @type "${ITERATOR_RESULT}")) @def.function
 (function_item name: (identifier) @name) @def.function
 (function_signature_item name: (identifier) @name return_type: ${TW('type')}) @def.function
+(function_signature_item name: (identifier) @name return_type: [(abstract_type) (bounded_type)] @type (#match? @type "${ITERATOR_RESULT}")) @def.function
 (function_signature_item name: (identifier) @name) @def.function
 (struct_item name: (type_identifier) @name) @def.struct
 (enum_item name: (type_identifier) @name) @def.enum
@@ -184,6 +188,27 @@ const GENERIC_ITEMS = new Set(['function_item', 'function_signature_item', 'impl
  * reach the trait's method (`A + B` when several give it methods: `W: AsyncWrite + AsyncSeek`);
  * null when `name` is no type parameter there or its bounds are markers.
  */
+const ITERATOR = /^(?:(?:Pin|Box|Rc|Arc)\s*<\s*)*(?:(?:dyn|impl)\s+)?(?:[A-Za-z_]\w*::)*(?:Iterator|IntoIterator|DoubleEndedIterator|ExactSizeIterator|FusedIterator)\s*<\s*Item\s*=\s*/;
+// An iterator is, for the index, a keyed collection of its items: a loop over it and `next()` hold one, and its own
+// methods (`map`, `for_each`…) are the standard library's — unlike a Vec's, which the repository may add to
+// (`impl Storage for Vec<Event>`). The name is the spec's own: no source can declare it.
+const ITEMS = 'IteratorItems';
+/** A type that is an iterator over items of one type, as that collection of them; any other type as it is. */
+function iteratorItems(t) {
+    const m = t.includes('Item') ? ITERATOR.exec(t) : null;
+    if (!m) return t;
+    let depth = 0, i = m[0].length;
+    for (; i < t.length; i++) {
+        const ch = t[i];
+        if (ch === '<' || ch === '(' || ch === '[') depth++;
+        else if (ch === '>' && t[i - 1] !== '-') { if (depth === 0) break; depth--; }
+        else if (ch === ')' || ch === ']') depth--;
+        else if (ch === ',' && depth === 0) break;
+    }
+    const item = t.slice(m[0].length, i).trim();
+    return item ? `${ITEMS}<(), ${item}>` : t;
+}
+
 function typeParamBound(node, name) {
     for (let n = node; n; n = n.parent) {
         if (!GENERIC_ITEMS.has(n.type)) continue;
@@ -201,6 +226,19 @@ function typeParamBound(node, name) {
         if (declared) return bounds.length ? bounds.join(' + ') : null;
     }
     return null;
+}
+
+/** The names of the type parameters in scope at `node` (those of the items around it). */
+function typeParamsAt(node) {
+    const out = new Set();
+    for (let n = node; n; n = n.parent) {
+        if (!GENERIC_ITEMS.has(n.type)) continue;
+        for (const p of n.childForFieldName('type_parameters')?.namedChildren ?? []) {
+            const name = p.type === 'type_parameter' ? p.childForFieldName('name')?.text : p.type === 'type_identifier' ? p.text : null;
+            if (name) out.add(name);
+        }
+    }
+    return out;
 }
 
 function flattenUse(node, prefix, out) {
@@ -725,7 +763,12 @@ export const rust = {
     selfNames: ['self'],
     externalReceivers: new Set(['std', 'core', 'alloc', 'fmt', 'io', 'mem', 'ptr', 'env', 'fs', 'thread', 'log', 'tracing']),
     builtinCalls: BUILTIN_MACROS,
-    builtinsAreMacros: true, // `write!(…)` is the macro whatever the file declares as `fn write`
+// `impl Iterator<Item = Haystack>`, `Box<dyn Iterator<Item = Haystack> + 'a>`: a sequence of Haystack
+    cleanType: iteratorItems,
+        builtinsAreMacros: true,
+    // a value carries the arguments its type is written with (`w: Wrapper<Item>`: `w.get()` is an Item)
+    valueTypeArguments: true,
+    typeParamsAt, // `write!(…)` is the macro whatever the file declares as `fn write`
     testFile: /(^|\/)(tests|benches)\/|_test\.rs$/,
     commentTypes: ['line_comment', 'block_comment'],
     skipBeforeDoc: new Set(['attribute_item', 'inner_attribute_item']),
@@ -766,8 +809,8 @@ export const rust = {
     transparentTypes: new Set(['Box', 'Rc', 'Arc', 'Cow', 'RefCell', 'Cell', 'Mutex', 'RwLock', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard', 'Ref', 'RefMut', 'Pin', 'Option', 'Result', 'Weak', 'ManuallyDrop']),
     elementTypes: new Set(['Vec', 'VecDeque', 'HashSet', 'BTreeSet', 'BinaryHeap', 'LinkedList', 'IntoIter', 'Iter', 'IterMut', 'Drain']),
     elementMethods: new Set(['first', 'last', 'get', 'get_mut', 'first_mut', 'last_mut', 'pop', 'pop_front', 'pop_back', 'front', 'back', 'remove', 'swap_remove', 'next', 'peek', 'find']),
-    mapTypes: new Set(['HashMap', 'BTreeMap', 'IndexMap', 'DashMap']),
-    mapMethods: new Set(['get', 'get_mut', 'remove', 'insert']),
+    mapTypes: new Set(['HashMap', 'BTreeMap', 'IndexMap', 'DashMap', ITEMS]),
+    mapMethods: new Set(['get', 'get_mut', 'remove', 'insert', 'next', 'peek']),
     mapValueMethods: new Set(['values', 'values_mut', 'into_values']),
     // methods the standard library's own types have: a trait of the repository implemented for such a
     // type does not get these calls (an inherent method wins over a trait's)

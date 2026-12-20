@@ -471,3 +471,26 @@ test('Go: the older build line, a cgo preamble before the imports and an alias o
         assert.deepEqual(impls, ['Box']);
     } finally { it.close(); rmrf(repo); }
 });
+
+test('Go: a call of a builtin is not a reference of the method of that name the file declares; of its function, it is', async () => {
+    const repo = makeRepo({
+        'go.mod': 'module example.com/app\n\ngo 1.21\n',
+        'q.go': [
+            'package app',                                  // 1
+            '',
+            'type queue struct{ ch chan int; xs []int }',   // 3
+            '',
+            'func (q *queue) len() int { return len(q.xs) }', // 5
+            'func (q *queue) close()   { close(q.ch) }',    // 6
+            'func min(a, b int) int    { return a }',       // 7
+            'func use(q *queue) int    { return min(q.len(), 2) }', // 8
+            '',
+        ].join('\n'),
+    });
+    const it = new CodeIntel({ root: repo });
+    try {
+        await it.open();
+        const calls = it.store.all("SELECT r.name, r.line, d.qname FROM refs r LEFT JOIN symbols d ON d.id = r.dst_id WHERE r.kind = 'call' ORDER BY r.line, r.col").map(r => `${r.line}:${r.name}:${r.qname ?? '-'}`);
+        assert.deepEqual(calls, ['8:min:min', '8:len:queue.len'], JSON.stringify(calls));
+    } finally { it.close(); rmrf(repo); }
+});

@@ -109,6 +109,33 @@ function javaFileInfo(root) {
     return { package: pkg ? pkg.text.replace(/^package\s+/, '').replace(/;\s*$/, '').trim() : null };
 }
 
+/** A type text without the annotations written inside it (`Outer.@Ann(x = @Other("y")) Inner`: `Outer.Inner`). */
+function withoutAnnotations(t) {
+    let out = '';
+    for (let i = 0; i < t.length; i++) {
+        if (t[i] !== '@') { out += t[i]; continue; }
+        i++;
+        while (i < t.length && /[\w.]/.test(t[i])) i++;
+        let k = i;
+        while (k < t.length && /\s/.test(t[k])) k++;
+        if (t[k] === '(') {
+            // its arguments, to the parenthesis that closes them (strings and nested annotations inside)
+            let depth = 0, quote = null;
+            for (; k < t.length; k++) {
+                const ch = t[k];
+                if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = null; }
+                else if (ch === '"' || ch === "'") quote = ch;
+                else if (ch === '(') depth++;
+                else if (ch === ')' && --depth === 0) break;
+            }
+            i = k + 1;
+        }
+        while (i < t.length && /\s/.test(t[i])) i++;
+        i--;
+    }
+    return out.trim();
+}
+
 export const java = {
     id: 'java',
     distinctOverloads: true, // each overload is a method of its own: calls bind by argument count
@@ -117,7 +144,7 @@ export const java = {
     annotationLines: true, // a bodyless declaration's signature skips the annotation lines above it
     localValues: true, // an argument named like a local or parameter is that variable
 // an annotation written inside a type (`Connection.@Nullable Response`, `List<@NonNull String>`) says nothing of what the type is
-    cleanType: (t) => t.includes('@') ? t.replace(/@[\w.]+(?:\([^()]*\))?\s*/g, '').trim() : t,
+    cleanType: (t) => (t.includes('@') ? withoutAnnotations(t) : t),
         nestedTypes: true, // `Token.Comment` names the class Comment nested in Token
     // an anonymous class (`new Transformer<>() {…}`) is `<anonymous>`, a subclass of what it instantiates
     normalizeName: (name, d) => (d.node.type === 'object_creation_expression' ? '<anonymous>' : name),
