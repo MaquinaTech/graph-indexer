@@ -155,7 +155,8 @@ export class ModuleResolver {
                 if (m) this.goModules.push({ module: m[1], dir: path.posix.dirname(rel) });
             } catch { /* unreadable */ }
         }
-        this.goModules.sort((a, b) => b.module.length - a.module.length);
+        // the most specific module path first; of several modules declaring one path, the outermost
+        this.goModules.sort((a, b) => b.module.length - a.module.length || a.dir.length - b.dir.length || (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
         // Rust crates of the repository (a workspace's members, or one package): the name other
         // crates, tests and examples use for each library (`serde_json::Value`, `tokio::sync`)
         this.rustCrates = new Map();
@@ -352,7 +353,7 @@ export class ModuleResolver {
         switch (lang) {
             case 'javascript': case 'typescript': case 'tsx': case 'vue': case 'svelte': return this.#resolveEcma(fromDir, source);
             case 'python': return this.#resolvePython(fromDir, source);
-            case 'go': return this.#resolveGo(source);
+            case 'go': return this.#resolveGo(fromDir, source);
             case 'c': case 'cpp': return this.#resolveInclude(fromDir, source);
             case 'ruby': case 'bash': case 'css': return this.#resolveRelativeOrSuffix(fromDir, source, lang);
             case 'rust': return this.#resolveRust(fromFile, source);
@@ -441,13 +442,21 @@ export class ModuleResolver {
         return null;
     }
 
-    #resolveGo(source) {
-        for (const { module, dir } of this.goModules) {
-            if (source === module || source.startsWith(module + '/')) {
-                const sub = source.slice(module.length).replace(/^\//, '');
-                const d = path.posix.normalize(dir === '.' ? (sub || '.') : (sub ? `${dir}/${sub}` : dir));
-                return this.dirs.has(d) ? { dir: d } : null;
-            }
+    /**
+     * An import path of a Go module of the repository → its directory. The importing file's own
+     * module (the nearest go.mod above it) is asked first: a repository may hold several modules
+     * that declare one path (a test fixture that stands in for the real module), and each file
+     * imports from its own. Then the other modules, the most specific path first.
+     */
+    #resolveGo(fromDir, source) {
+        const inside = (dir) => dir === '.' || fromDir === dir || fromDir.startsWith(dir + '/');
+        const own = this.goModules.filter(m => inside(m.dir)).sort((a, b) => b.dir.length - a.dir.length)[0] ?? null;
+        const order = own ? [own, ...this.goModules.filter(m => m !== own)] : this.goModules;
+        for (const { module, dir } of order) {
+            if (source !== module && !source.startsWith(module + '/')) continue;
+            const sub = source.slice(module.length).replace(/^\//, '');
+            const d = path.posix.normalize(dir === '.' ? (sub || '.') : (sub ? `${dir}/${sub}` : dir));
+            if (this.dirs.has(d)) return { dir: d };
         }
         return null;
     }

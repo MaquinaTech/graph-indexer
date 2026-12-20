@@ -285,7 +285,7 @@ export class CodeIntel {
             seen.add(typeSym.id);
             for (const b of typeSym.bases ?? []) {
                 const bt = r.resolveTypeName(b, typeSym.fileId);
-                if (!bt) continue;
+                if (!bt || !this.#dispatches(bt)) continue;
                 for (const mid of this.#membersNamed(bt.id, sym.name)) if (!t.sym(mid)?.isStatic && this.#sameArity(sym, mid)) out.push({ id: mid, via: bt.name });
                 visit(bt, depth + 1);
             }
@@ -440,6 +440,17 @@ export class CodeIntel {
         return this.#supertypeMembers(sym).some(s => s.id === memberId);
     }
 
+    /**
+     * Can a call through this type run another type's method of the same name? Not through a struct
+     * another struct embeds (Go): the outer type's method shadows the embedded one, each call names
+     * one of the two. Through an interface, and through any supertype elsewhere, it can.
+     */
+    #dispatches(superSym) {
+        if (!superSym) return false;
+        const spec = this.ix.resolver.specs[this.ix.table.file(superSym.fileId)?.lang];
+        return !spec?.staticEmbedding || superSym.kind === 'interface';
+    }
+
     /** Members with the same name in subtypes (overrides/implementations), transitively. */
     #subtypeMembers(sym) {
         const t = this.ix.table, r = this.ix.resolver;
@@ -451,6 +462,7 @@ export class CodeIntel {
         for (let depth = 0; depth < 4 && frontier.length; depth++) {
             const next = [];
             for (const tid of frontier) {
+                if (!this.#dispatches(t.sym(tid))) continue;
                 const subs = this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", tid);
                 for (const { src_id } of subs) {
                     if (seen.has(src_id)) continue;
@@ -535,12 +547,19 @@ export class CodeIntel {
         const unbound = this.#unboundSameName(sym, ids, { includeTests });
         const unresolved = unbound.total;
         // where the other references with this name went (lets an agent rule them out without grepping)
-        const elsewhere = this.store.all(`SELECT d.qname, df.path, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
+        const elsewhere = this.store.all(`SELECT d.id, d.qname, df.path, d.start_line AS line, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
             JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id NOT IN (${ids.map(() => '?').join(',')})${includeTests ? '' : ' AND f.is_test = 0'}
             GROUP BY r.dst_id ORDER BY n DESC LIMIT 4`, sym.name, ...ids);
+        // …with where they are, so that a same-name use is told apart by its line, not searched for again
+        for (const e of elsewhere) {
+            e.sites = this.store.all(`SELECT DISTINCT f.path, r.line, f.is_test FROM refs r JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id = ?${includeTests ? '' : ' AND f.is_test = 0'}
+                ORDER BY f.is_test, f.path, r.line LIMIT 6`, sym.name, e.id);
+        }
+        const elsewhereTotal = this.store.get(`SELECT COUNT(*) AS n, COUNT(DISTINCT r.dst_id) AS d FROM refs r JOIN files f ON f.id = r.file_id
+            WHERE r.name = ? AND r.dst_id IS NOT NULL AND r.dst_id NOT IN (${ids.map(() => '?').join(',')})${includeTests ? '' : ' AND f.is_test = 0'}`, sym.name, ...ids);
         const groups = new Map();
         for (const r of out) (groups.get(r.path) ?? groups.set(r.path, []).get(r.path)).push(r);
-        return { sym, groups, total: out.length, unresolvedSameName: unresolved, unbound, elsewhere };
+        return { sym, groups, total: out.length, unresolvedSameName: unresolved, unbound, elsewhere, elsewhereTotal };
     }
 
     /**
@@ -573,7 +592,7 @@ export class CodeIntel {
             const dir = path.posix.dirname(sym.path);
             const importers = new Set(this.store.all('SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ?', sym.file_id).map(r => r.path));
             const plausible = rows.filter(r => importers.has(r.path) || path.posix.dirname(r.path) === dir);
-            return { total: rows.length, plausible, typeNames: [] };
+            return { total: rows.length, plausible, rest: rows.filter(r => !plausible.includes(r)), typeNames: [] };
         }
         const names = [...typeNames];
         const wordRe = new RegExp(`\\b(${names.map(n => escapeRegExp(n)).join('|')})\\b`);
@@ -588,7 +607,7 @@ export class CodeIntel {
             }
             return mentions.get(r.path);
         });
-        return { total: rows.length, plausible, typeNames: names };
+        return { total: rows.length, plausible, rest: rows.filter(r => !plausible.includes(r)), typeNames: names };
     }
 
     /** Names of the subtypes of a type (transitively) that inherit its member `name` without redeclaring it. */
@@ -686,7 +705,8 @@ export class CodeIntel {
 
     /** Members this method overrides/implements (up) and members overriding it (down). */
     methodFamily(sym) {
-        const load = (list) => list.map(x => this.sym(x.id)).filter(Boolean);
+        // one of each: a type can reach the same interface twice (embedded by name, and satisfied by its methods)
+        const load = (list) => [...new Set(list.map(x => x.id))].map(id => this.sym(id)).filter(Boolean);
         return { up: load(this.#supertypeMembers(sym)), down: load(this.#subtypeMembers(sym)) };
     }
 

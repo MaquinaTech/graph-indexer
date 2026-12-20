@@ -11,7 +11,7 @@
  */
 import { safeText } from '../util/safe-text.mjs';
 import readline from 'node:readline';
-import { TOOLS, LEGACY_TOOLS, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, callTool, readOnlyTool } from './tools.mjs';
+import { TOOLS, LEGACY_TOOLS, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, callTool, normalizeArgs, readOnlyTool } from './tools.mjs';
 import { NO_ROOT_MESSAGE } from './roots.mjs';
 
 const ROOTS_WAIT_MS = 3_000;    // a client that announced roots but does not answer roots/list
@@ -175,10 +175,14 @@ export class McpServer {
                     const name = params?.name;
                     const tool = TOOLS.find(t => t.name === name) ?? LEGACY_TOOLS.find(t => t.name === name);
                     if (!tool) { this.#error(id, -32602, `Unknown tool: ${name}`); return; }
-                    const args = boundArgs(tool.inputSchema, params?.arguments);
-                    const missing = (tool.inputSchema.required ?? []).filter(k => args[k] === undefined || args[k] === null || args[k] === '');
+                    // other names for an argument are read as it before anything is found missing
+                    const named = normalizeArgs(name, params?.arguments);
+                    const args = boundArgs(tool.inputSchema, named.args);
+                    const missing = (tool.inputSchema.required ?? []).filter(k => args[k] === undefined || args[k] === null || args[k] === '' || (Array.isArray(args[k]) && !args[k].length));
                     if (missing.length) {
-                        done({ content: [{ type: 'text', text: `Missing required argument(s): ${missing.join(', ')}.` }], isError: true });
+                        const props = Object.keys(tool.inputSchema.properties ?? {});
+                        const takes = props.map(k => (tool.inputSchema.required?.includes(k) ? `${k} (required)` : k)).join(', ');
+                        done({ content: [{ type: 'text', text: [...named.notes, `Missing required argument(s): ${missing.join(', ')}. ${name} takes: ${takes}.`].join('\n') }], isError: true });
                         return;
                     }
                     let slot = null;
@@ -192,7 +196,9 @@ export class McpServer {
                         const note = await this.#awaitReady(slot);
                         await intel.ensureFresh();
                         const text = await callTool(intel, name, args, { readOnly: this.readOnly });
-                        const result = { content: [{ type: 'text', text: safeText(note ? `${note}\n${text}` : text) }] };
+                        // (said again with the folder known: an argument that only names it is not worth a note)
+                        const lead = [note, ...normalizeArgs(name, params?.arguments, { root: intel.root }).notes].filter(Boolean).join('\n');
+                        const result = { content: [{ type: 'text', text: safeText(lead ? `${lead}\n${text}` : text) }] };
                         if (this.ui && UI_TOOLS.has(name)) {
                             // the view's data rides in `_meta` (not `content`, not `structuredContent`): hosts pass it to the view only
                             try { const { modelForTool } = await import('../viz/model.mjs'); const model = await modelForTool(intel, name, args, { compact: true }); if (model) result._meta = { [UI_MODEL_KEY]: model }; } catch (err) { this.log(`view model for ${name} failed: ${err.message}`); }

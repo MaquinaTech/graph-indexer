@@ -3,36 +3,39 @@
  * way its own installer installs it for Claude Code, from the pinned build in bench/arena/.tools
  * (docs/BENCHMARKS.md, "The arena", says how to install them).
  *
- *   codegraph  CodeGraph 1.6.2: `codegraph install --target=claude --location=local --yes` run in
+ *   codegraph  CodeGraph 1.6.7: `codegraph install --target=claude --location=local --yes` run in
  *              the repository (the MCP server with alwaysLoad, its permission, the UserPromptSubmit
  *              hook, the .claude/CLAUDE.md section), then `codegraph init`; the `codegraph` CLI on
  *              the session's PATH, as the installer puts it there
- *   cbm        codebase-memory-mcp 0.11.0: `install -y --clients=claude` writes user-scope files
+ *   cbm        codebase-memory-mcp 0.13.0: `install -y --clients=claude` writes user-scope files
  *              (MCP server, hooks, sub-agents, skill); it runs once against a scratch HOME and its
  *              files are copied into the project's scope, which Claude Code loads the same way;
- *              the repository is indexed with its CLI beforehand
+ *              the repository is indexed with its CLI beforehand (its hooks add graph
+ *              context while the session's MCP server has its daemon running)
  *
- *   serena     Serena 1.7.0 (pip install serena-agent==1.7.0 uv into WORK/tools/serena-venv; its Python
- *              language server is started through uvx), as its
+ *   serena     Serena 2.1.0 (pip install serena-agent==2.1.0 and uv into WORK/tools/serena-venv-2.1.0; its
+ *              TypeScript and Python language servers are fetched by its own `serena project index`, gopls
+ *              is `go install`ed into WORK/tools/gopls-bin as its Go server asks), as its
  *              guide for Claude Code sets it up (oraios.github.io/serena, "Clients"): the MCP server with
- *              --context claude-code for the project, all four recommended hooks (remind,
- *              auto-approve, activate, cleanup) and the system prompt it "highly recommends"
+ *              --context claude-code for the project (the guide's per-project form), the four hooks of
+ *              its guide (remind, auto-approve, activate, cleanup) and the system prompt it recommends
  *              (`serena prompts print-cc-system-prompt-override`, passed with --system-prompt); the
  *              project's symbols are put in its LSP cache beforehand (`serena project index`)
  *
- *   zvec       zvec-grep 0.3.0 (the darwin-arm64 npm platform package, checked against its checksums.json,
- *              in bench/arena/.tools/zvec): `zg --install --target claude --yes` writes user-scope files
- *              (the stdio MCP server, the permission for its tools, a CLAUDE.md block); it runs once
- *              against a scratch HOME and its files are put in the project's scope. The repository is
- *              indexed with `zg --index` beforehand, with the embedding model of the run (ZVEC_EMBEDDING:
- *              default its catalog's qwen/text-embedding-v4 slot pointed at ZVEC_ENDPOINT, the bench's
- *              loopback proxy to the local Qwen3-Embedding-0.6B server, bench/zvec-client.mjs proxy),
- *              and the workspace is granted Remote Embedding the way `zg --auth grant` does it
- *
+ *   zvec       zvec-grep 0.3.1 (npm @zvec/zvec-grep with its darwin-arm64 platform package, whose
+ *              postinstall checks the payload against checksums.json, in bench/arena/.tools/zvec):
+ *              `zg --install --target claude --yes` writes user-scope files (the stdio MCP server, the
+ *              permission for its tools, a CLAUDE.md block); it runs once against a scratch HOME and its
+ *              files are put in the project's scope. The repository is indexed with `zg --index --graph`
+ *              beforehand (--graph so that its callers/callees tools work), with its
+ *              default model (local/potion-code-16m-v2 on the CPU; fetched once into the model cache,
+ *              then fully offline)
+
  *   serena-prompt  a control: Serena's recommended system prompt alone, with no Serena (no MCP
  *              server, hooks or index) — what the prompt does by itself
  *
- * Telemetry is turned off where a tool has it (CODEGRAPH_TELEMETRY=0): it changes nothing the
+ * Telemetry is turned off where a tool has it (CODEGRAPH_TELEMETRY=0, SERENA_USAGE_REPORTING=false) and so are update checks
+ * (CODEGRAPH_NO_UPDATE_CHECK=1): it changes nothing the
  * agent sees, and the sessions work offline.
  */
 import fs from 'node:fs';
@@ -40,49 +43,49 @@ import path from 'node:path';
 import { sh, WORK, GI_ROOT } from './lib.mjs';
 
 const TOOLS = path.join(GI_ROOT, 'bench', 'arena', '.tools');
-const ZVEC_HOME = path.join(WORK, 'tools', 'zvec-home');
-const ZVEC_EMBEDDING = process.env.ZVEC_EMBEDDING || 'qwen/text-embedding-v4';
-const ZVEC_ENDPOINT = process.env.ZVEC_ENDPOINT || 'http://127.0.0.1:47811/v1/embeddings';
-const zvecRemote = () => ZVEC_EMBEDDING.startsWith('qwen/');
-const SERENA_BIN = path.join(WORK, 'tools', 'serena-venv', 'bin');
+const ZVEC_HOME = path.join(WORK, 'tools', 'zvec-home-0.3.1');
+const SERENA_BIN = path.join(WORK, 'tools', 'serena-venv-2.1.0', 'bin');
+// Serena's Python server runs through uv (pip-installed beside it, as its guide requires uv); its Go server needs gopls on PATH, which it does not install
+const GOPLS = path.join(WORK, 'tools', 'gopls-bin', 'gopls');
 
 export const COMPETITORS = {
     codegraph: {
-        label: 'CodeGraph 1.6.2',
+        label: 'CodeGraph 1.6.7',
         server: 'codegraph',
         exclude: ['.codegraph/'],
         bin: path.join(TOOLS, 'codegraph', 'node_modules', '.bin', 'codegraph'),
-        env: { CODEGRAPH_TELEMETRY: '0' },
+        // telemetry and the daily update check (a request to the npm registry) off
+        env: { CODEGRAPH_TELEMETRY: '0', CODEGRAPH_NO_UPDATE_CHECK: '1' },
     },
     cbm: {
-        label: 'codebase-memory-mcp 0.11.0',
+        label: 'codebase-memory-mcp 0.13.0',
         server: 'codebase-memory-mcp',
         exclude: [],
         bin: path.join(TOOLS, 'cbm', 'x', 'codebase-memory-mcp'),
         env: {},
     },
     serena: {
-        label: 'Serena 1.7.0',
+        label: 'Serena 2.1.0',
         server: 'serena',
         exclude: ['.serena/'],
         bin: path.join(SERENA_BIN, 'serena'),
         // its own settings home (no dashboard window per session; nothing else changed)
-        env: {},
+        env: { SERENA_USAGE_REPORTING: 'false' },
     },
     zvec: {
-        label: 'zvec-grep 0.3.0',
+        label: 'zvec-grep 0.3.1',
         server: 'zvec_grep',
         exclude: ['.zvec-grep/'],
-        bin: path.join(TOOLS, 'zvec', 'bin', 'zg'),
-        // its own state and model cache; the proxy holds the server key, zg only a placeholder
-        env: { ZVEC_GREP_HOME: ZVEC_HOME, ZVEC_GREP_MODEL_CACHE: path.join(WORK, 'tools', 'zvec-models'), NO_COLOR: '1' },
+        bin: path.join(TOOLS, 'zvec', 'node_modules', '.bin', 'zg'),
+        // its own state and model cache
+        env: { ZVEC_GREP_HOME: ZVEC_HOME, ZVEC_GREP_MODEL_CACHE: path.join(WORK, 'tools', 'zvec-models-0.3.1'), NO_COLOR: '1' },
     },
     'serena-prompt': {
-        label: "Serena 1.7.0's system prompt, without Serena",
+        label: "Serena 2.1.0's system prompt, without Serena",
         server: null,
         exclude: [],
         bin: path.join(SERENA_BIN, 'serena'),
-        env: {},
+        env: { SERENA_USAGE_REPORTING: 'false' },
     },
 };
 
@@ -96,7 +99,7 @@ export function pathDir(name) {
     const dir = path.join(WORK, 'tools', `path-${name}`);
     fs.mkdirSync(dir, { recursive: true });
     const links = name === 'serena-prompt' ? []
-        : name === 'serena' ? [['serena', c.bin], ['serena-hooks', path.join(SERENA_BIN, 'serena-hooks')], ['uv', path.join(SERENA_BIN, 'uv')], ['uvx', path.join(SERENA_BIN, 'uvx')]]
+        : name === 'serena' ? [['serena', c.bin], ['serena-hooks', path.join(SERENA_BIN, 'serena-hooks')], ['uv', path.join(SERENA_BIN, 'uv')], ['uvx', path.join(SERENA_BIN, 'uvx')], ['gopls', GOPLS]]
         : [[name === 'cbm' ? 'codebase-memory-mcp' : name === 'zvec' ? 'zg' : 'codegraph', c.bin]];
     for (const [n, target] of links) if (!fs.existsSync(path.join(dir, n))) fs.symlinkSync(target, path.join(dir, n));
     return dir;
@@ -111,11 +114,11 @@ export function sessionEnv(name, base) {
     return env;
 }
 
-const cbmCache = () => path.join(WORK, 'tools', 'cbm-cache');
+const cbmCache = () => path.join(WORK, 'tools', 'cbm-cache-0.13.0');
 
 /** Serena's settings: its defaults, with the dashboard not opened in a browser for every session. */
 function serenaHome() {
-    const home = path.join(WORK, 'tools', 'serena-home');
+    const home = path.join(WORK, 'tools', 'serena-home-2.1.0');
     const cfg = path.join(home, 'serena_config.yml');
     if (!fs.existsSync(cfg)) {
         fs.mkdirSync(home, { recursive: true });
@@ -127,7 +130,7 @@ function serenaHome() {
 
 /** What cbm's installer writes for Claude Code, captured once from a scratch HOME. */
 function cbmInstalled() {
-    const root = path.join(WORK, 'tools', 'cbm-install');
+    const root = path.join(WORK, 'tools', 'cbm-install-0.13.0');
     const home = path.join(root, 'home');
     if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) {
         fs.rmSync(root, { recursive: true, force: true });
@@ -144,7 +147,7 @@ function cbmInstalled() {
 
 /** What zvec-grep's installer writes for Claude Code, captured once from a scratch HOME (its daemon stopped after). */
 function zvecInstalled() {
-    const root = path.join(WORK, 'tools', 'zvec-install');
+    const root = path.join(WORK, 'tools', 'zvec-install-0.3.1');
     const home = path.join(root, 'home');
     if (!fs.existsSync(path.join(home, '.claude', 'CLAUDE.md'))) {
         fs.rmSync(root, { recursive: true, force: true });
@@ -169,7 +172,7 @@ export function installCompetitor(name, checkout) {
     need(c);
     const env = sessionEnv(name, process.env);
     if (name === 'codegraph') {
-        const scratchHome = path.join(WORK, 'tools', 'codegraph-home');
+        const scratchHome = path.join(WORK, 'tools', 'codegraph-home-1.6.7');
         fs.mkdirSync(scratchHome, { recursive: true });
         let r = sh(`${JSON.stringify(c.bin)} install --target=claude --location=local --yes`, { cwd: checkout, env: { ...env, HOME: scratchHome } });
         if (r.code !== 0) throw new Error(`codegraph install failed: ${r.stderr.slice(-400)}`);
@@ -180,13 +183,10 @@ export function installCompetitor(name, checkout) {
     }
     if (name === 'zvec') {
         const { home } = zvecInstalled();
-        const remote = zvecRemote() ? ['--endpoint', ZVEC_ENDPOINT, '--api-key', 'via-bench-proxy'] : [];
-        const zenv = { ...env, ...(zvecRemote() ? { ZVEC_GREP_API_KEY: 'via-bench-proxy' } : {}) };
-        // the bench proxy embeds documents while the checkout is indexed, queries afterwards
-        const proxyMode = (m) => { if (zvecRemote()) sh(`curl -sf -X POST --data ${m} ${JSON.stringify(new URL('/bench/mode', ZVEC_ENDPOINT).href)}`); };
-        proxyMode('document');
-        let r;
-        try { r = sh(`${JSON.stringify(c.bin)} --index ${JSON.stringify(checkout)} --embedding ${ZVEC_EMBEDDING} --mode direct --color never ${remote.map(a => JSON.stringify(a)).join(' ')}${zvecRemote() ? ' --allow-remote' : ''}`, { cwd: checkout, env: zenv, timeout: 7_200_000 }); } finally { proxyMode('query'); }
+        // graph indexing is off by default, yet its MCP server lists zvec_grep_callers/callees, which fail
+        // without it ("Rebuild the index with `zg --index --rebuild --graph`"): on unless GI_ZVEC_GRAPH=0
+        const graph = process.env.GI_ZVEC_GRAPH === '0' ? '' : ' --graph';
+        let r = sh(`${JSON.stringify(c.bin)} --index ${JSON.stringify(checkout)}${graph} --mode direct --color never`, { cwd: checkout, env, timeout: 7_200_000 });
         if (r.code !== 0) {
             // zg reports files it cannot index (pylint's UTF-32 test data, say) and exits 1, yet
             // serves searches from the rest; a user would be left with the same index
@@ -198,10 +198,6 @@ export function installCompetitor(name, checkout) {
             console.error(`zg --index: ${failed} of ${total} files could not be indexed; the rest is searchable`);
         }
         const indexMs = r.ms;
-        if (zvecRemote()) {
-            r = sh(`${JSON.stringify(c.bin)} --auth grant ${JSON.stringify(checkout)} --capability embedding --scope workspace --embedding ${ZVEC_EMBEDDING} --endpoint ${JSON.stringify(ZVEC_ENDPOINT)} --color never`, { cwd: checkout, env: zenv });
-            if (r.code !== 0) throw new Error(`zg --auth grant failed: ${(r.stderr || r.stdout).slice(-600)}`);
-        }
         // the installer's CLAUDE.md block and permission, in the project's scope
         const block = fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8').trim();
         const md = path.join(checkout, 'CLAUDE.md');
@@ -209,7 +205,7 @@ export function installCompetitor(name, checkout) {
         if (!old.includes('ZVEC_GREP_START')) fs.writeFileSync(md, (old ? old.replace(/\n*$/, '\n\n') : '') + block + '\n');
         const user = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
         const servers = {};
-        for (const [k, s] of Object.entries(user.mcpServers ?? {})) servers[k] = { ...s, command: c.bin, env: { ...(s.env ?? {}), ...c.env, ...(zvecRemote() ? { ZVEC_GREP_API_KEY: 'via-bench-proxy' } : {}) } };
+        for (const [k, s] of Object.entries(user.mcpServers ?? {})) servers[k] = { ...s, command: c.bin, env: { ...(s.env ?? {}), ...c.env } };
         return { mcpServers: servers, allowed: ['mcp__zvec_grep'], indexMs };
     }
     if (name === 'serena-prompt') {
@@ -231,7 +227,12 @@ export function installCompetitor(name, checkout) {
         if (r.code !== 0) throw new Error(`serena project index failed: ${(r.stderr || r.stdout).slice(-600)}`);
         const sp = sh(`${JSON.stringify(c.bin)} prompts print-cc-system-prompt-override`, { env });
         if (sp.code !== 0 || !sp.stdout.trim()) throw new Error('serena: no system prompt override');
-        return { mcpServers: { serena: { command: 'serena', args: ['start-mcp-server', '--context', 'claude-code', '--project', checkout] } },
+        // Serena 2 offers its operations through one REPL tool by default (agent_interface: REPL, which its guide's
+        // command leaves as is), while its recommended system prompt names the classic one-tool-per-operation
+        // tools (find_symbol, replace_symbol_body, …): the arm uses that classic interface, so the prompt and the
+        // tools agree (the owner's choice, 2026-12-10); GI_SERENA_INTERFACE=repl gives the REPL default
+        const iface = process.env.GI_SERENA_INTERFACE === 'repl' ? [] : ['--agent-interface', 'tools'];
+        return { mcpServers: { serena: { command: 'serena', args: ['start-mcp-server', '--context', 'claude-code', '--project', checkout, ...iface] } },
             allowed: ['mcp__serena'], indexMs: r.ms, systemPrompt: sp.stdout };
     }
     // cbm: its user-scope files, in the project's scope

@@ -29,7 +29,7 @@ const SNIPPET = `${BLOCK_START}
 The [\`graph-indexer\`](https://github.com/MaquinaTech/graph-indexer) MCP server answers what a text search cannot answer exactly:
 - Fixing an issue or bug report: make your first call \`explore\` with the names and terms the issue uses (or its text as written). It ranks the code where the names the issue uses meet (usually what you will change) and shows it with its callers, the definitions it uses and the tests to run; read further only what it leaves out.
 - Starting on any other task in code you have not read: \`explore\` with the task in words.
-- Uses of a function, method or class that other code shares a name with: \`find_references\` (exact call sites, says when the list is complete; kind \`inherit\` for subclasses and implementations). Callers of callers: \`call_graph\`.
+- Uses of a function, method or class that other code shares a name with: \`find_references\` (exact call sites, says when the list is complete; kind \`inherit\` for subclasses and implementations). Callers of callers: one \`call_graph\` on the symbol itself with direction \`callers\` and depth 2 — not one call per caller.
 - Before changing a signature other code relies on: \`change_impact\`; after: \`check_changes\`.
 - Renaming a function, method, class or field everywhere it is used: \`rename_symbol\` (lists the edits; \`apply: true\` writes them).
 ${BLOCK_END}`;

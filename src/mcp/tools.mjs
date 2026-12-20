@@ -10,8 +10,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeQuery } from '../search/tokenize.mjs';
 import { MAX_QUERIES, WANTS_DOCS } from '../search/search.mjs';
 import { loc, clip, codeBlock, symHeader, confWord, matchingLines, plural } from './render.mjs';
-import { textSearch, findFiles, identifierOf } from '../query/textsearch.mjs';
+import { textSearch, findFiles, identifierOf, markLiterals } from '../query/textsearch.mjs';
 import { checkChanges } from '../query/check.mjs';
+import { gitSync } from '../util/git.mjs';
 import { renameSymbol } from '../query/rename.mjs';
 import { definitionsUsed, testsUsing } from '../query/read.mjs';
 import { factsForRange, renderFacts } from '../query/facts.mjs';
@@ -114,7 +115,7 @@ export const TOOLS = [
     {
         name: 'call_graph',
         title: 'Call graph',
-        description: 'Callers (transitively, up to `depth`) and/or callees of a function or method, as a tree with locations and confidence: request and data flow across files.',
+        description: 'Who calls a function or method, and who calls those callers, in one call: with direction `callers`, the tree of callers `depth` levels up (2 = callers and their callers), each with the lines it is declared at. With `callees`, what it calls. Says when the tree is complete, so the callers need not be looked up one by one.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -304,7 +305,8 @@ function unboundNote(u, s, max = 8) {
     const what = `"${s.name}(…)" call${u.total === 1 ? '' : 's'}`;
     const typeText = u.typeNames.length ? typeList(u.typeNames, true) : null;
     if (!u.plausible.length) {
-        return [`Unbound: ${u.total} other ${what} with receivers of unknown type; ${typeText ? `none is in a file that mentions ${typeText}` : 'none is in a file that imports this one or sits next to it'}, so none is likely to be a call to it.`];
+        const sites = (u.rest ?? []).slice(0, 6).map(r => `${r.path}:${r.line}${r.recv ? ` (${r.recv}.${s.name})` : ''}`);
+        return [`Unbound: ${u.total} other ${what} with receivers of unknown type; ${typeText ? `none is in a file that mentions ${typeText}` : 'none is in a file that imports this one or sits next to it'}, so none is likely to be a call to it${sites.length ? `: ${sites.join(', ')}${u.total > sites.length ? `, … ${u.total - sites.length} more` : ''}` : ''}.`];
     }
     const one = u.plausible.length === 1;
     const where = typeText ? `${one ? 'is in a file that mentions' : 'are in files that mention'} ${typeText}` : `${one ? 'is in a file that imports' : 'are in files that import'} this one or next to it`;
@@ -312,6 +314,106 @@ function unboundNote(u, s, max = 8) {
     for (const r of u.plausible.slice(0, max)) out.push(`  ${r.path}:${r.line}${r.recv ? `  (${r.recv}.${s.name})` : ''}`);
     if (u.plausible.length > max) out.push(`  … ${u.plausible.length - max} more`);
     if (others) out.push(`The other ${others} unbound "${s.name}(…)" call${others === 1 ? ' is in a file' : 's are in files'} that never mention${others === 1 ? 's' : ''} ${typeText ?? 'it'}.`);
+    return out;
+}
+
+/**
+ * What a `via T` row is: a call on the supertype T (an interface it implements, a class it
+ * extends) that reaches this method only when the value is of this type — the same call sites are
+ * listed for every other implementation. Said once, with the counts, so that such a row is neither
+ * taken for a call that names this method nor checked again by hand.
+ */
+function dispatchNote(intel, s, res, whole = null) {
+    const by = new Map();
+    let direct = 0;
+    for (const rows of res.groups.values()) for (const r of rows) { if (r.via) by.set(r.via, (by.get(r.via) ?? 0) + 1); }
+    // "no call is on the type itself" is said of every use, not of the ones a path filter kept
+    for (const rows of (whole ?? res).groups.values()) for (const r of rows) if (!r.via && r.kind === 'call') direct++;
+    const ownerOf = (m) => (m.parent_id != null ? intel.sym(m.parent_id)?.name : null) ?? (m.qname.includes('.') ? m.qname.split('.').slice(-2, -1)[0] : null);
+    // the declaring type: the parent, or the receiver type of a method declared outside it (Go, Rust)
+    const ownerName = (s.parent_id != null ? intel.sym(s.parent_id)?.name : null) ?? (s.qname.includes('.') ? s.qname.split('.').slice(-2, -1)[0] : null);
+    if (!by.size || !ownerName) return [];
+    const owner = { name: ownerName };
+    const out = [];
+    const fam = intel.methodFamily(s);
+    for (const [via, n] of by) {
+        const up = fam.up.find(m => ownerOf(m) === via);
+        // the other types that declare the member for the same supertype
+        const siblings = up ? intel.methodFamily(up).down.filter(m => m.id !== s.id).length : 0;
+        out.push(up
+            ? `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), which ${owner.name} ${up.kind === 'method' && intel.sym(up.parent_id)?.kind === 'interface' ? 'implements' : 'extends'}: ${n === 1 ? 'it runs' : 'they run'} ${s.qname} only when the value is a ${owner.name}${siblings ? ` — ${plural(siblings, 'other type')} ${siblings === 1 ? 'declares' : 'declare'} ${s.name} for ${via} and ${siblings === 1 ? 'is' : 'are'} reached by the same ${n === 1 ? 'call' : 'calls'}` : ''}. ${direct ? `${plural(direct, 'call')} ${direct === 1 ? 'is' : 'are'} on a ${owner.name} itself.` : `No call is on a value typed ${owner.name} itself.`}`
+            : fam.down.some(m => ownerOf(m) === via)
+                // the subtype has its own: the call runs that one, and is listed as a use of what it implements
+                ? `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), which declares its own ${s.name}: ${n === 1 ? 'it runs' : 'they run'} ${via}.${s.name}, listed here because it implements or overrides ${s.qname}.`
+                : `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), a subtype of ${owner.name} that inherits ${s.name}.`);
+    }
+    return out;
+}
+
+/**
+ * Where the name is written as a call and is not one: inside a string (a program kept as text, a
+ * template) or a comment. A text search finds these lines; said here, they are not added to the answer.
+ */
+const TEXT_NOTE_MAX_FILES = 3000;
+const PROSE_FILE = /\.(md|mdx|markdown|rst|txt|adoc|html?)$/i;
+async function textOnlyNote(intel, s, { includeTests = true, max = 6 } = {}) {
+    if (!CALLABLE_KINDS.has(s.kind) || !/^[A-Za-z_$][\w$]*$/.test(s.name) || s.name.length < 3) return [];
+    let r;
+    // source files only, and in a large repository only the ones that already use the name: the note
+    // says where a search would mislead, it does not claim to list every string
+    let files = intel.store.all('SELECT path FROM files').map(f => f.path).filter(f => !PROSE_FILE.test(f));
+    if (files.length > TEXT_NOTE_MAX_FILES) {
+        files = intel.store.all(`SELECT DISTINCT f.path FROM refs r JOIN files f ON f.id = r.file_id WHERE r.name = ?
+            UNION SELECT DISTINCT f.path FROM refs_unbound r JOIN files f ON f.id = r.file_id WHERE r.name = ?`, s.name, s.name).map(f => f.path).filter(f => !PROSE_FILE.test(f)).slice(0, TEXT_NOTE_MAX_FILES);
+    }
+    try { r = await textSearch(intel, { pattern: `(?:^|[^\\w$])${s.name.replace(/[$]/g, '\\$&')}\\s*\\(`, limit: 1, onlyFiles: files }); } catch { return []; }
+    if (!r || r.error || !r.all) return [];
+    // lines of source files that read like code and are not: a comment line is seen for what it is, and
+    // prose files (README) are not where calls are looked for
+    const cand = r.all.filter(m => m.what === 'text' && m.code && !PROSE_FILE.test(m.path) && (includeTests || !m.isTest) && callLike(m.text, s.name) && !/^\s*(\*|\/\/|#|--|<!--)/.test(m.text)).slice(0, 60);
+    await markLiterals(intel, cand, { ident: s.name });
+    const hits = cand.filter(m => m.literal);
+    if (!hits.length) return [];
+    const sites = hits.slice(0, max).map((m, i, a) => (i && a[i - 1].path === m.path ? `:${m.line}` : `${m.path}:${m.line}`));
+    return [`Not calls: "${s.name}(" is also written inside ${hits.length === 1 ? 'a string or comment' : 'strings or comments'} at ${sites.join(', ')}${hits.length > max ? `, … ${hits.length - max} more` : ''} — text, which a search for the name also finds.`];
+}
+
+/**
+ * After the definition's file has been edited: the call sites listed above that no longer fit its
+ * parameters, as check_changes would report them. The list of uses is where an agent looks after
+ * changing a signature, and the one call it left as it was reads the same as the ones it updated.
+ */
+async function signatureNote(intel, s) {
+    if (!CALLABLE_KINDS.has(s.kind)) return [];
+    const st = gitSync(intel.root, ['status', '--porcelain', '--', s.path]);
+    if (st.status !== 0 || !String(st.stdout ?? '').trim()) return [];
+    let r;
+    try { r = await checkChanges(intel, { files: [s.path], tests: false }); } catch { return []; }
+    if (!r || r.error) return [];
+    const out = [];
+    for (const a of r.arity.filter(x => !x.newCall && !x.keyword && x.target === s.qname && x.path === s.path)) {
+        out.push(`✗ ${s.path} has uncommitted changes and ${a.sites.length} of the ${plural(a.total, 'call site')} no longer fit${a.sites.length === 1 ? 's' : ''} ${s.qname} (now takes ${a.is}, was ${a.was}) — still to update:`);
+        for (const x of a.sites.slice(0, 12)) out.push(`    ${x.path}:${x.line}${x.src_qname ? `  in ${x.src_qname}` : ''}  passes ${x.argc.n}${x.argc.open ? '+' : ''}  │ ${clip(x.text ?? '', 110)}`);
+        if (a.sites.length > 12) out.push(`    … ${a.sites.length - 12} more (${tn('check_changes')} lists them)`);
+    }
+    return out;
+}
+
+/**
+ * Where the other uses of the name went: the definitions they are bound to, each with its lines.
+ * A use listed here is NOT a use of the symbol asked about — the lines are there so that it can be
+ * recognised when it turns up in a search, not to be added to the answer.
+ */
+function elsewhereNote(res, s) {
+    if (!res.elsewhere?.length) return [];
+    const shownN = res.elsewhere.reduce((n, e) => n + e.n, 0);
+    const more = res.elsewhereTotal ? { n: res.elsewhereTotal.n - shownN, d: res.elsewhereTotal.d - res.elsewhere.length } : { n: 0, d: 0 };
+    const out = [`Other uses of the name "${s.name}" are bound to other definitions — not uses of ${s.qname}, leave them out:`];
+    for (const e of res.elsewhere) {
+        const sites = (e.sites ?? []).map((x, i, a) => (i && a[i - 1].path === x.path ? `:${x.line}` : `${x.path}:${x.line}`));
+        out.push(`  ${e.n} → ${e.qname} (${e.path}:${e.line})${sites.length ? `: ${sites.join(', ')}${e.n > sites.length ? ', …' : ''}` : ''}`);
+    }
+    if (more.n > 0) out.push(`  … ${more.n} more to ${plural(more.d, 'other definition')}`);
     return out;
 }
 
@@ -356,8 +458,92 @@ function relativePaths(intel, args) {
     return out;
 }
 
+/**
+ * Other names agents send for an argument, by the name the tools declare. A model that calls a tool
+ * before it has read its schema (deferred tools) guesses: `query` for `pattern`, `symbols` for
+ * `targets`. A guess with one possible meaning is taken as meant, and the answer says so.
+ */
+const ARG_ALIASES = {
+    symbol: ['name', 'target', 'symbol_name', 'identifier', 'symbols', 'targets', 'query'],
+    targets: ['target', 'symbols', 'symbol', 'names', 'name', 'queries', 'query', 'paths', 'path', 'files', 'file', 'file_path'],
+    pattern: ['query', 'regex', 'regexp', 'text', 'search', 'q'],
+    query: ['q', 'question', 'task', 'prompt', 'pattern', 'text', 'description'],
+    symbols: ['symbol', 'targets', 'target', 'names', 'name'],
+    // not `file`: on find_references and call_graph it would mean the declaring file, and path keeps the files that use the symbol
+    path: ['dir', 'directory', 'folder', 'scope', 'under'],
+    new_name: ['to', 'new', 'replacement', 'rename_to', 'newname'],
+    limit: ['max', 'max_results', 'top_k', 'n', 'count'],
+    depth: ['max_depth', 'levels', 'level'],
+    include_tests: ['tests', 'with_tests'],
+    ignore_case: ['case_insensitive', 'insensitive', 'i'],
+    max_tokens: ['budget', 'tokens'],
+    base: ['ref', 'revision', 'since', 'against'],
+};
+/** A tool that answers about one symbol, given several: one answer after another. */
+const WHOLE_REPO_ARGS = new Set(['path', 'dir', 'directory', 'folder', 'root', 'repo', 'repository', 'cwd', 'scope', 'project']);
+const PER_SYMBOL = new Set(['find_references', 'call_graph']);
+// one more of a list the call already gives (`targets: [...]` and `target: "x"`): added to it
+const ADDS_TO = { target: 'targets', symbol: 'symbols', query: 'queries' };
+const CODE_TOOLS = new Set(['read_code', 'explore', 'get_symbol']);
+const MAX_SYMBOLS = 6;
+
+const snake = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
+
+/**
+ * The arguments under the names the tool declares: other spellings (`includeTests`), and the
+ * names of ARG_ALIASES when the declared argument is not given, are read as it; what is left
+ * unknown is dropped. `notes` says each thing done, for the answer.
+ */
+export function normalizeArgs(name, raw, { root = null } = {}) {
+    const tool = TOOLS.find(t => t.name === name) ?? LEGACY_TOOLS.find(t => t.name === name);
+    const props = tool?.inputSchema?.properties;
+    if (!props || !raw || typeof raw !== 'object' || Array.isArray(raw)) return { args: raw ?? {}, notes: [] };
+    const args = {}, notes = [], unknown = [];
+    const has = (k) => Object.hasOwn(props, k);
+    for (const [k, v] of Object.entries(raw)) {
+        if (has(k)) args[k] = v;
+        else if (has(snake(k)) && !Object.hasOwn(raw, snake(k))) args[snake(k)] = v;
+        else unknown.push([k, v]);
+    }
+    const given = (k) => args[k] !== undefined && args[k] !== null && args[k] !== '' && !(Array.isArray(args[k]) && !args[k].length);
+    for (const [k, v] of unknown) {
+        const to = v == null ? null : Object.keys(props).find(c => !given(c) && ARG_ALIASES[c]?.includes(snake(k)));
+        const more = v != null && !to ? ADDS_TO[snake(k)] : null;
+        if (more && has(more) && props[more].type === 'array' && Array.isArray(args[more])) {
+            args[more] = [...(Array.isArray(v) ? v : [v]), ...args[more]];
+            notes.push(`note: "${k}" added to ${more}.`);
+            continue;
+        }
+        // the repository itself, given to a tool that has no scope to set: nothing was asked that the answer lacks
+        if (!to && root && typeof v === 'string' && WHOLE_REPO_ARGS.has(snake(k)) && path.resolve(root, v) === path.resolve(root)) continue;
+        if (!to) { notes.push(`note: ${name} has no argument "${k}" (ignored); it takes ${Object.keys(props).join(', ')}.`); continue; }
+        const list = props[to].type === 'array';
+        const several = !list && Array.isArray(v) && !(to === 'symbol' && PER_SYMBOL.has(name));
+        // several names in one string (`files: "a.ts, b.ts"`) are several; a sentence is one
+        const split = (x) => (typeof x === 'string' && x.includes(',') && to !== 'queries' ? x.split(/\s*,\s*/).filter(Boolean) : [x]);
+        args[to] = list ? (Array.isArray(v) ? v : split(v)) : several ? v[0] : v;
+        notes.push(`note: "${k}" read as ${to}${several && v.length > 1 ? ` (the first of ${v.length}: one per call)` : ''}.`);
+    }
+    return { args, notes };
+}
+
 export async function callTool(intel, name, args = {}, { cli = false, readOnly = false } = {}) {
-    return callContext.run({ cli, writes: !readOnly }, () => dispatchTool(intel, name, relativePaths(intel, args ?? {})));
+    const n = normalizeArgs(name, args ?? {}, { root: intel?.root });
+    const run = (a) => dispatchTool(intel, name, relativePaths(intel, a));
+    return callContext.run({ cli, writes: !readOnly }, async () => {
+        let text;
+        if (PER_SYMBOL.has(name) && Array.isArray(n.args.symbol)) {
+            const list = [...new Set(n.args.symbol.map(x => String(x ?? '').trim()).filter(Boolean))];
+            if (!list.length) return [...n.notes, `${name} needs a symbol: a name, Class.member, path:Name or path:line.`].join('\n');
+            const parts = [];
+            for (const symbol of list.slice(0, MAX_SYMBOLS)) parts.push(await run({ ...n.args, symbol }));
+            if (list.length > MAX_SYMBOLS) parts.push(`… ${list.length - MAX_SYMBOLS} more symbols not answered (${MAX_SYMBOLS} per call): ${list.slice(MAX_SYMBOLS).join(', ')}`);
+            text = parts.join('\n\n────────\n\n');
+        } else text = await run(n.args);
+        // code is shown as it is in the file; where that is with tabs, say so once (they look like spaces)
+        if (CODE_TOOLS.has(name) && typeof text === 'string' && /^ *\d+[ ›] \t/m.test(text)) text += '\n(code lines above are indented with tabs, as in the files)';
+        return n.notes.length && typeof text === 'string' ? `${n.notes.join('\n')}\n${text}` : text;
+    });
 }
 
 async function dispatchTool(intel, name, args) {
@@ -433,28 +619,35 @@ async function toolText(intel, { pattern, path: p = null, literal = false, ignor
     if (!r.total) return [`No matches for ${shownPat}${p ? ` under ${p}` : ''}.`, ...definitionRescue(intel, pattern, literal, r)].join('\n');
     const out = [`${plural(r.total, 'match', 'matches')} in ${plural(r.files, 'file')} for ${shownPat}${p ? ` under ${p}` : ''}${r.truncated ? ` (showing ${r.shown.length}; code first, then tests, examples and other files)` : ''}:`];
     let cur = null;
+    const sm = r.summary;
+    if (sm) await markLiterals(intel, r.shown, { ident: sm.ident });
     for (const m of r.shown) {
         if (m.path !== cur) { cur = m.path; out.push(m.path + (m.isTest ? '  (test)' : '')); }
         // compact: the enclosing definition is the context; tags only where they add something
-        const tag = m.what === 'def' ? 'def' : m.what === 'ref' ? `→ ${m.target}` : m.what === 'unbound' ? 'unbound' : m.what === 'comment' ? 'comment' : '';
+        // `external`: a use of something outside the repository (a library's, the language's); `text`: the
+        // name where the code has no reference — inside a string or a comment that spans lines
+        const tag = m.what === 'def' ? 'def' : m.what === 'ref' ? `→ ${m.target}` : m.what === 'unbound' ? 'unbound' : m.what === 'comment' ? 'comment' : m.what === 'external' ? 'external' : m.what === 'text' && m.literal ? 'in a string/comment' : '';
         const where = m.encl && m.what !== 'def' ? `(${m.encl})` : '';
         const label = [tag, where].filter(Boolean).join(' ');
         out.push(`${String(m.line).padStart(6)} ${label ? label + ' ' : ''}│ ${clip(m.text.trim(), 120)}`);
     }
     if (r.truncated) out.push(`… ${r.total - r.shown.length} more matching lines (narrow with path, or raise limit)`);
-    const sm = r.summary;
     if (sm) {
         const parts = [...sm.targets].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => { const [q, fp] = k.split('\u0000'); return `${n} → ${q} (${fp})`; });
         if (sm.targets.size > 6) parts.push(`${sm.targets.size - 6} more targets`);
         if (sm.defs) parts.push(`${sm.defs} definition${sm.defs === 1 ? '' : 's'}`);
         if (sm.unbound) parts.push(`${sm.unbound} unbound`);
-        if (sm.text) parts.push(`${sm.text} in comments/strings/other text`);
+        if (sm.external) parts.push(`${sm.external} of a "${sm.ident}" outside the repository (a library's or the language's)`);
+        if (sm.text) parts.push(`${sm.text} with no reference in the index (comments, strings, uses of other packages' names)`);
         if (sm.nonCode) parts.push(`${sm.nonCode} in non-code files`);
         out.push(`"${sm.ident}" across ${r.annotated < r.total ? `the first ${r.annotated} of` : 'all'} ${r.total} matches: ${parts.join(', ')}.`);
     }
     out.push(...definitionRescue(intel, pattern, literal, r));
     return out.join('\n');
 }
+
+/** Is the name written as a call on this line (`x.name(`, `name(`)? Where the index has no reference for it, it is not code. */
+const callLike = (text, ident) => !!ident && new RegExp(`(?:^|[^\\w$])${ident.replace(/[$]/g, '\\$&')}\\s*\\(`).test(text);
 
 /**
  * A search for a name whose definition it did not match — wrong file or directory, a pattern that
@@ -512,6 +705,8 @@ const cardRows = (n) => Math.min(12, Math.max(5, Math.round(n / 20)));
 // whole-file reads return files up to this many lines; longer ones come back as their outline
 const READ_WHOLE_MAX = 300;
 
+const READ_ANSWER_MAX = 32000; // characters, ~8k tokens: under what agent hosts accept as one tool result
+
 async function toolRead(intel, { targets = [], target = null, full = false, max_lines = 200 }) {
     let list = Array.isArray(targets) ? [...targets] : typeof targets === 'string' ? targets.split(/[\s,]+/) : [];
     if (target) list.unshift(target);
@@ -519,7 +714,17 @@ async function toolRead(intel, { targets = [], target = null, full = false, max_
     if (!list.length) return 'Provide one or more targets: a symbol (Class.method), a file, or file:START-END.';
     const seen = new Set();
     const sections = [];
-    for (const t of list.slice(0, 12)) sections.push(await readOne(intel, t, { full, maxLines: max_lines, seen }));
+    // an answer a host cuts or moves to a file is worth less than a shorter one that says what is
+    // left: once the answer is this long, the remaining targets are named, not read
+    let size = 0;
+    const left = [];
+    for (const t of list.slice(0, 12)) {
+        if (size > READ_ANSWER_MAX) { left.push(t); continue; }
+        const text = await readOne(intel, t, { full, maxLines: max_lines, seen });
+        sections.push(text);
+        size += text.length;
+    }
+    if (left.length) sections.push(`(not read, this answer is already long: ${left.join(', ')} — ask for ${left.length === 1 ? 'it' : 'them'} in another call)`);
     if (list.length > 12) sections.push(`(${list.length - 12} more targets not read: at most 12 per call)`);
     return sections.join('\n\n');
 }
@@ -534,6 +739,19 @@ async function readOne(intel, raw, { full, maxLines, seen }) {
     const m = /^(.+?):(\d+)-(\d+)$/.exec(t);
     if (m && isFile(intel, m[1])) return readRange(intel, m[1], Number(m[2]), Number(m[3]), { maxLines, seen });
     if (isFile(intel, t)) return readFile(intel, t, { full, seen });
+    // a file named without its directory (`leaffileloader.go`, `tls/values.go:10-40`): the one indexed file that ends so
+    const bare = /^([\w@.+-]+(?:\/[\w@.+-]+)*\.[A-Za-z0-9]{1,8})(?::(\d+)-(\d+))?$/.exec(t);
+    if (bare) {
+        // LIKE ignores the case of ASCII letters: the path has to end so as written, or `WaitGroup.Go`
+        // (a method) would read as the file waitgroup.go
+        const hits = intel.store.all("SELECT path FROM files WHERE path = ? OR path LIKE ? ESCAPE '\\' LIMIT 40", bare[1], '%/' + bare[1].replace(/[\\%_]/g, '\\$&'))
+            .filter(h => h.path === bare[1] || h.path.endsWith('/' + bare[1])).slice(0, 6);
+        if (hits.length === 1) {
+            const body = bare[2] ? await readRange(intel, hits[0].path, Number(bare[2]), Number(bare[3]), { maxLines, seen }) : await readFile(intel, hits[0].path, { full, seen });
+            return bare[2] ? body : `(${bare[1]} is ${hits[0].path})\n${body}`;
+        }
+        if (hits.length > 1) return `"${bare[1]}" names ${hits.length === 6 ? 'several' : hits.length} files: ${hits.map(h => h.path).join(', ')}${hits.length === 6 ? ', …' : ''}. Pass one with its path.`;
+    }
     // anything else names a definition: name, Class.member, path:Name, path:LINE
     return toolSymbol(intel, { symbol: t, include_code: true, max_lines: maxLines, seen });
 }
@@ -719,7 +937,10 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
         for (const r of head) {
             // an `implements`/`extends` clause may sit lines below the declaration it belongs to
             const decl = r.kind === 'inherit' && r.src_line && r.src_line !== r.line ? ` (${r.src_kind} at line ${r.src_line})` : '';
-            const src = r.src_qname ? `in ${r.src_qname}${decl}` : 'module level';
+            // the enclosing definition with the line it is declared at (the one that holds this use: of
+            // overloads, the implementation), so "which function calls it, and where is it" is one answer
+            const at = !decl && r.src_qname && r.src_line && r.src_line !== r.line ? `:${r.src_line}` : '';
+            const src = r.src_qname ? `in ${r.src_qname}${at}${decl}` : 'module level';
             const via = r.via ? ` via ${r.via}` : '';
             const conf = r.confidence === 'exact' ? '' : ` [${r.confidence}${r.ncand > 1 ? `, ${r.ncand} candidates` : ''}]`;
             out.push(`  ${String(r.line).padStart(5)}  ${r.kind.padEnd(9)} ${src}${via}${conf}  │ ${clip((lines?.[r.line - 1] ?? '').trim(), 120)}`);
@@ -727,18 +948,26 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
         }
     }
     out.push(...restOfReferences(rest, res.total - shown, limit));
+    out.push(...dispatchNote(intel, s, res, p ? all : null));
     if (TYPE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'inherit')) out.push(...indirectNote(intel, s, { includeTests: include_tests, inPath, p }));
-    const allKinds = !res.total && kind && kind !== 'all' ? intel.references(s.id, { includeTests: include_tests }).total : 0;
-    if (allKinds) out.push(`No references of kind "${kind}"; ${plural(allKinds, 'reference')} of other kinds exist (use kind: "all").`);
+    const allKinds = !res.total && !all.total && kind && kind !== 'all' ? intel.references(s.id, { includeTests: include_tests }).total : 0;
+    if (!res.total && all.total) {
+        // the path filter, not the index, left nothing: say where the references are
+        const where = [...all.groups.keys()].slice(0, 4);
+        out.push(`None of the ${plural(all.total, 'reference')} is in a file under "${p}"${p === s.path ? ' (the file that declares it)' : ''}: path keeps the files that USE the symbol. They are in ${where.join(', ')}${all.groups.size > where.length ? ` and ${all.groups.size - where.length} more files` : ''} — call again without path.`);
+    } else if (allKinds) out.push(`No references of kind "${kind}"; ${plural(allKinds, 'reference')} of other kinds exist (use kind: "all").`);
     else if (!res.total) out.push(VALUE_KINDS.has(s.kind)
         ? `No bound references. Uses of fields/attributes through untyped receivers are not all indexed — grep "${s.name}" before concluding it is unused.`
         : 'No bound references. It may be unused, an entry point, invoked by a framework/reflection, or only called through dynamic receivers.');
-    if (res.elsewhere?.length) out.push(`Other references named "${s.name}" resolve elsewhere: ${res.elsewhere.map(e => `${e.n} → ${e.qname} (${e.path})`).join(', ')}.`);
-    out.push(...unboundNote(res.unbound, s));
+    const filteredOut = !res.total && all.total; // the path filter left nothing: the notes below would be about other files
+    if (!filteredOut) out.push(...elsewhereNote(res, s));
+    if (!filteredOut) out.push(...unboundNote(res.unbound, s));
     const gaps = parseGaps(intel, s);
     if (CALLABLE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'call') && all.total && !res.unbound?.total) {
-        out.push(`Complete${gaps.length ? ' in the files the parser read' : ''}: every "${s.name}(…)" call in the indexed files is bound${res.elsewhere?.length ? ', here or to the definitions named above' : ' to this definition'}; none is left unresolved.`);
+        out.push(`Complete${gaps.length ? ' in the files the parser read' : ''}: every "${s.name}(…)" call in the indexed files${include_tests ? ', tests included,' : ' outside tests (include_tests is false)'} is bound${res.elsewhere?.length ? ', here or to the definitions named above' : ' to this definition'}; none is left unresolved.`);
     }
+    if (!filteredOut && (!kind || kind === 'all' || kind === 'call')) out.push(...await textOnlyNote(intel, s, { includeTests: include_tests }));
+    out.push(...await signatureNote(intel, s));
     out.push(...parseGapNote(gaps, s));
     out.push(...stringMentionNote(intel, s));
     out.push(...injectionNote(intel, s));
@@ -1365,11 +1594,18 @@ async function toolExplore(intel, { query = '', queries = null, symbols = [], pa
         if (CALLABLE_KINDS.has(s.kind) || TYPE_KINDS.has(s.kind)) {
             const { code, tests, modules, testModules, more } = exploreCallers(intel, s);
             const total = code.length + modules.length + more;
+            const inTests = tests.length + testModules.length;
             if (total) {
-                const shown = code.slice(0, 6).map(x => `${x.c.qname} ${x.site.path}:${x.site.line}${x.info.conf < 0.9 ? ` [${confWord(x.info.conf)}]` : ''}`);
-                for (const m of modules.slice(0, Math.max(0, 6 - shown.length))) shown.push(`module level ${m.file}:${m.line}`);
-                facts.push(`called by (${total}): ${shown.join(', ')}${total > shown.length ? `, … (${tn('call_graph')} / ${tn('find_references')} for all)` : ''}`);
+                // every call line of each caller, not only its first: the second call in a function is
+                // the one an edit misses
+                const lines = (x) => { const ss = (x.info.sites?.length ? x.info.sites : [x.site]).filter(y => y.path === x.site.path).map(y => y.line); return [...new Set(ss)].sort((p, q) => p - q); };
+                const shown = code.slice(0, 8).map(x => `${x.c.qname} ${x.site.path}:${lines(x).slice(0, 6).join(', :')}${lines(x).length > 6 ? ', …' : ''}${x.info.conf < 0.9 ? ` [${confWord(x.info.conf)}]` : ''}`);
+                for (const m of modules.slice(0, Math.max(0, 8 - shown.length))) shown.push(`module level ${m.file}:${m.line}`);
+                const sites = code.reduce((n, x) => n + lines(x).length, 0) + modules.length;
+                const fns = code.length + modules.length + more;
+                facts.push(`called by (${plural(fns, 'caller')}${sites > fns ? `, ${sites} call sites` : ''}${inTests ? `; ${inTests} more in tests, below` : ''}): ${shown.join('; ')}${fns > shown.length ? `; … (${tn('find_references')} for all)` : ''}`);
             } else if (why.startsWith('handles ')) facts.push(`called by: the web framework, for ${why.slice(8)}`);
+            else if (inTests) facts.push(`called by: tests only (${inTests}, below)`);
             else if (!s.is_test) facts.push('called by: no bound callers (entry point, framework-invoked, or dynamic dispatch)');
             const u = intel.unboundFor(s.id);
             if (u.plausible.length) facts.push(`possibly also called at: ${u.plausible.slice(0, 3).map(r => `${r.path}:${r.line}`).join(', ')}${u.plausible.length > 3 ? ', …' : ''} (receiver type unknown)`);

@@ -166,7 +166,7 @@ function simplifyChain(text) {
     // a turbofish (Rust `channel::<u8>(1)`, `iter.collect::<Vec<_>>()`) names type arguments, not a path segment
     s = s.replace(/\s+/g, '');
     // to a fixed point: a removal can never leave a new `<…>(` behind unnoticed
-    for (let prev = null; prev !== s;) { prev = s; s = s.replace(/::<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>(?=\()/g, '').replace(/<[^<>()]*>(?=\()/g, ''); }
+    for (let prev = null; prev !== s;) { prev = s; s = s.replace(/::<(?:[^<>()]|<(?:[^<>()]|<[^<>()]*>)*>)*>(?=\(|::|$)/g, '').replace(/<[^<>()]*>(?=\()/g, ''); }
     if (s.length > 600) return null;
     for (let i = 0; i < 12 && /[()[\]]/.test(s); i++) {
         const next = s.replace(/\([^()[\]]*\)/g, '\u0001').replace(/\[[^()[\]]*\]/g, '\u0002');
@@ -226,7 +226,7 @@ function receiverDescriptor(node, spec) {
         return tt ? 'as ' + tt : '?';
     }
     if (spec.receiverDescriptor) {
-        const d = spec.receiverDescriptor(node, (n) => receiverDescriptor(n, spec));
+        const d = spec.receiverDescriptor(node, (n) => receiverDescriptor(n, spec), (tx) => normalizeType(tx, spec));
         if (d !== undefined) return d;
     }
     // a chain that starts with a cast: `val.(Module).CaddyModule().ID`, `(x as Foo).bar()` → `(T).a().b`
@@ -367,8 +367,8 @@ function typeNarrowings(root, source) {
  * of the same length (`spec.rewriteSource`: Rust macro arguments, syntax a grammar does not know
  * yet), so every position still points at the file.
  */
-export function rewrittenSource(spec, parser, source) {
-    return spec.rewriteSource ? spec.rewriteSource(source, (s) => parseBounded(parser, s)) : source;
+export function rewrittenSource(spec, parser, source, notes) {
+    return spec.rewriteSource ? spec.rewriteSource(source, (s) => parseBounded(parser, s), notes) : source;
 }
 
 // parsing is near-linear for real code, but some grammars degrade badly on crafted input (40 KB of
@@ -393,10 +393,12 @@ export async function extractFile(spec, source, relPath) {
     if (spec.extract) return spec.extract(source, relPath);
     const { query, parser } = await prepareLanguage(spec);
     // a language may rewrite its source first, keeping every position (Rust macro arguments)
-    source = rewrittenSource(spec, parser, source);
+    // …and say which names the rewrite took out of the text (`notes`: references kept by position)
+    const notes = [];
+    source = rewrittenSource(spec, parser, source, notes);
     const tree = parseBounded(parser, source);
     try {
-        return extractFromTree(spec, query, tree, source, relPath);
+        return extractFromTree(spec, query, tree, source, relPath, notes);
     } finally {
         tree.delete();
     }
@@ -406,7 +408,7 @@ export async function extractFile(spec, source, relPath) {
 // minutes): such a file is given up after this long instead of stalling the whole index
 const QUERY_BUDGET_MS = 15_000;
 
-function extractFromTree(spec, query, tree, source, relPath) {
+function extractFromTree(spec, query, tree, source, relPath, notes) {
     // a language may adjust its spec to the file (a Rust file whose own crate defines `Mutex`)
     if (spec.specForSource) spec = spec.specForSource(source) ?? spec;
     const root = tree.rootNode;
@@ -493,6 +495,20 @@ function extractFromTree(spec, query, tree, source, relPath) {
             }
             continue;
         }
+        // Go `v, err := f()`: the names after the first are the call's other results (`f().1`); of any
+        // other right-hand side (`v, ok := m[k]`, `a, b := 1, 2`) they are locals of no known type
+        if (role === 'bind' && bindTuple && spec.multiResults) {
+            const right = main.childForFieldName('right')?.namedChildren ?? [];
+            const names = bindTuple.namedChildren;
+            const call = right.length === 1 && right[0].type === 'call_expression' ? receiverDescriptor(right[0], spec) : null;
+            names.forEach((el, i) => {
+                if (i === 0 || el.type !== 'identifier' || el.text === '_') return;
+                // `a, b := x, y`: each name is the expression at its position
+                const d = right.length === names.length ? receiverDescriptor(right[i], spec) : call && call.endsWith(')') ? memberOfDescriptor(call, String(i)) : null;
+                binds.push(d && d !== '?' ? { node: main, name: el.text, expr: d } : { node: main, name: el.text, local: true });
+            });
+            continue;
+        }
         // `let (a, mut b) = e`: each name is the element of e at its position (`e.0`, `e.1`)
         if (role === 'bind' && bindTuple && bindExpr) {
             const expr = receiverDescriptor(bindExpr, spec);
@@ -546,12 +562,13 @@ function extractFromTree(spec, query, tree, source, relPath) {
                 else expr = memberOfDescriptor(expr, bindKey);
             }
             // a varargs parameter (`T... xs`) is an array
-            const rec = { node: main, name: bindName, type: bindType && main.type === 'spread_parameter' ? bindType + '[]' : bindType, new: bindNew, call: bindCall, var: bindVar, local: bindLocal,
+            const rec = { node: main, name: bindName, type: bindType && (main.type === 'spread_parameter' || main.type === 'variadic_parameter_declaration') ? bindType + '[]' : bindType, new: bindNew, call: bindCall, var: bindVar, local: bindLocal,
                 expr, elem: bindElem ? elementsDescriptor(bindElem, spec) : null,
-                each: bindEach ? elementsDescriptor(bindEach, spec) : null, inline: bindInline, inlineElem: bindInlineElem };
+                each: bindEach ? elementsDescriptor(bindEach, spec) : null, inline: bindInline, inlineElem: bindInlineElem,
+                fnResults: spec.funcResults ? spec.funcResults(bindExpr, bindType) : null };
             const prev = bindSites.get(key);
             if (prev === undefined) { bindSites.set(key, list.length); list.push(rec); }
-            else { const p = list[prev]; for (const k of ['type', 'new', 'call', 'var', 'expr', 'elem', 'each', 'inline', 'inlineElem']) p[k] ??= rec[k]; p.local ||= rec.local; }
+            else { const p = list[prev]; for (const k of ['type', 'new', 'call', 'var', 'expr', 'elem', 'each', 'inline', 'inlineElem', 'fnResults']) p[k] ??= rec[k]; p.local ||= rec.local; }
         }
     }
 
@@ -709,7 +726,8 @@ function extractFromTree(spec, query, tree, source, relPath) {
     const typeText = (t) => {
         const n = normalizeType(t, spec);
         if (!n) return null;
-        return !/(\[\]|\{\})$/.test(n) && spec.isPrimitiveType?.(n) ? '!' : n;
+        // (kept by name where the repository may implement its traits for it: `impl Ext for str`, see `stdMethods`)
+        return !/(\[\]|\{\})$/.test(n) && spec.isPrimitiveType?.(n) && !spec.stdMethods ? '!' : n;
     };
     // narrowed types by source range: { key (receiver descriptor), type, from, to }
     const narrowed = [];
@@ -797,6 +815,8 @@ function extractFromTree(spec, query, tree, source, relPath) {
         return null;
     };
     for (const b of binds) {
+        // `tc := tc` (a per-iteration copy for a closure): the same value under the same name, not a second binding
+        if (b.expr && b.expr === b.name && !b.type && !spec.shadowing) continue;
         const ctx = { ...ctxAt(b.node.startIndex), pos: b.node.startIndex };
         const end = b.node.endIndex; // the local is in effect from here on
         const from = spec.shadowing && b.node.type !== 'let_declaration' && b.node.type !== 'parameter' ? b.node.startIndex : end;
@@ -810,6 +830,8 @@ function extractFromTree(spec, query, tree, source, relPath) {
         // a type written in place (Go: `tc := struct { in Request; want string }{…}`, and a table of them)
         if (b.inline) { setLocal(ctx.scope, b.name, { inline: b.inline, ctx, end }); continue; }
         if (b.inlineElem) { setLocal(ctx.scope, b.name, { inlineElem: b.inlineElem, ctx, end }); continue; }
+        // a function value (Go: `get := func() *T {…}`, a parameter `next func(k string) (T, error)`): what calling it gives
+        if (b.fnResults) { setLocal(ctx.scope, b.name, { fnResults: b.fnResults.map(r => typeText(r)), ctx, end }); continue; }
         const typed = b.expr && /^(new|as) /.test(b.expr) ? b.expr.slice(3).trim() : null; // `new X(…)` / `… as X`
         let type = b.type ? typeText(b.type) : (b.new ? typeText(b.new) : typed ? typeText(typed) : b.expr === '!' ? '!' : null);
         // `me: &Arc<Self>` (Rust): Self is the type of the enclosing impl
@@ -857,6 +879,9 @@ function extractFromTree(spec, query, tree, source, relPath) {
             if (op === '()') { if (!deferred(t) || (t.startsWith('cb:') && !t.includes('#'))) return null; continue; } // a method's type is its return type
             if (deferred(t)) t += '[]';
             else if (t.endsWith('[]') || t.endsWith('{}')) t = t.slice(0, -2); // element / map value
+            // a type declared as a collection (`type RouteList []Route`, Go): an element of it, which
+            // the resolver reads from the declaration
+            else if (spec.closedTypes && /^[A-Za-z_][\w.]*$/.test(t)) t += '#[]';
             else return null; // indexing a string or an untyped object
         }
         return t;
@@ -927,14 +952,32 @@ function extractFromTree(spec, query, tree, source, relPath) {
         return target ? `arg:${c.i}:${target}` : null;
     };
     /** The inline type of a value: its own, or that of the collection it is an element of (`for _, tc := range tests`). */
-    const inlineOf = (v) => {
+    const inlineOf = (v, depth = 0) => {
         if (v.inline) return v.inline;
         if (v.elem && /^[A-Za-z_$][\w$]*$/.test(v.elem)) return lookupLocal(v.ctx, v.elem)?.inlineElem ?? null;
+        // a copy of such a value (`tc := tc` before a closure, `tt := tests[i]`): what it was copied from,
+        // looked up from just before the copy so that `tc := tc` finds the outer one
+        if (v.expr && depth < 4 && v.ctx?.pos != null) {
+            const m = /^([A-Za-z_$][\w$]*)(\[\])?$/.exec(v.expr);
+            const src = m ? lookupLocal({ ...v.ctx, pos: v.ctx.pos - 1 }, m[1]) : null;
+            if (src && src !== v) return m[2] ? src.inlineElem ?? null : inlineOf(src, depth + 1);
+        }
         return null;
+    };
+    // the local a call of `name` at `ctx.pos` goes through: one declared in a function after that
+    // point is not it yet (`process().M()` before `process := func() *B {…}` calls the package's)
+    const funcValue = (ctx, name) => {
+        const v = lookupLocal(ctx, name);
+        return v && ctx.pos != null && v.ctx?.scope >= 0 && v.end > ctx.pos ? null : v;
     };
     const bindingType = (v, depth) => {
         if (v.type) return v.type;
-        if (v.call) return 'call:' + v.call;
+        if (v.call) {
+            // …of a local function value (`c, err := next(k)`): its first result
+            const fv = spec.funcResults && v.ctx && /^[A-Za-z_]\w*$/.test(v.call) ? funcValue(v.ctx, v.call) : null;
+            if (fv && !fv.fnResults && fv.type && /^[A-Za-z_][\w.]*$/.test(fv.type)) return fv.type + '#()';
+            return fv?.fnResults ? fv.fnResults[0] ?? null : 'call:' + v.call;
+        }
         if (v.cb) return depth > 5 ? null : callbackType(v.cb, v.ctx, depth);
         if (v.expr) return inferType(v.expr, v.ctx, depth + 1);
         if (v.elem) return elemOf(inferType(v.elem, v.ctx, depth + 1));
@@ -1001,10 +1044,20 @@ function extractFromTree(spec, query, tree, source, relPath) {
             const nt = !isCall && ctx.pos != null && narrowed.length ? narrowedAt(ctx.pos, first.name) : null;
             const v = isCall ? null : nt ? { type: nt } : lookupLocal(ctx, first.name);
             // a value of an inline object type: its member's written type
-            const inl = v && !first.ops.length && segs.length > 1 ? inlineOf(v) : null;
+            // …or an element of a collection of them, indexed (`tests[i].want`)
+            const inl = v && segs.length > 1 ? (!first.ops.length ? inlineOf(v) : first.ops.length === 1 && first.ops[0] === '[]' ? v.inlineElem ?? null : null) : null;
             if (inl) { t = applyOps(typeText((spec.inlineMemberType ?? inlineMemberType)(inl, segs[1].name)), segs[1].ops); i = 2; }
             else if (v) t = applyOps(bindingType(v, depth), first.ops);
-            else if (isCall) t = applyOps('call:' + first.name, first.ops.slice(1));
+            else if (isCall) {
+                // a call of a local function value gives what its type says, not what a function of that name returns
+                const fv = spec.funcResults ? funcValue(ctx, first.name) : null;
+                // …and of a local whose type is a named function type, what that type says (`T#()`, the resolver's to read)
+                const named = fv && !fv.fnResults && fv.type && /^[A-Za-z_][\w.]*$/.test(fv.type) ? fv.type + '#()' : null;
+                // `v, ok := next(k)`: the name after the first is the result at its position (`next().1`), not a member of the first
+                const at = fv?.fnResults && first.ops.length === 1 && segs[1] && /^\d+$/.test(segs[1].name) ? Number(segs[1].name) : -1;
+                if (at >= 0) { t = applyOps(fv.fnResults[at] ?? null, segs[1].ops); i = 2; }
+                else t = applyOps(fv?.fnResults ? fv.fnResults[0] ?? null : named ?? 'call:' + first.name, first.ops.slice(1));
+            }
             else if (spec.implicitThis && classOf(ctx.sym, symbols) >= 0) {
                 t = applyOps(fieldTypes.get(classOf(ctx.sym, symbols) + ':' + first.name) ?? null, first.ops);
                 // a field the class inherits (declared in a base, maybe in another file): the resolver's to find
@@ -1168,11 +1221,13 @@ function extractFromTree(spec, query, tree, source, relPath) {
     const inferReceiverType = (recv, ctx) => {
         if (!recv || recv === 'this') return null;
         const t = inferType(recv, { ...ctx, receiver: true });
-        return t && !deferred(t) && /(\[\]|\{\})$/.test(t) ? '!' : t; // a collection's own methods are the language's
+        // a collection's own methods are the language's (Rust: the repository may implement a trait for it, `impl Buf for &[u8]`)
+        return t && !deferred(t) && /(\[\]|\{\})$/.test(t) && !(spec.stdMethods && t.endsWith('[]')) ? '!' : t;
     };
 
     // ── references ─────────────────────────────────────────────────────────────
     const refs = [];
+    const outerBases = []; // embedded types of packages whose references are not kept (see externalReceivers)
     for (const r of rawRefs) {
         // a definition's own name; except `self.x = …` of a new attribute (Python), which may run a
         // base class's property setter: kept as a read through the bases only (`~base`)
@@ -1214,7 +1269,12 @@ function extractFromTree(spec, query, tree, source, relPath) {
         if (kind === 'call' && !recv && spec.builtinCalls?.has(name) && !isDeclared(ctx, name)) continue;
         const root = recv.split('.')[0];
         // `module.x()` is the CommonJS global only when no local `module` is in scope
-        if (recv && !selfArg && spec.externalReceivers?.has(root) && !isDeclared(ctx, root)) continue;
+        if (recv && !selfArg && spec.externalReceivers?.has(root) && !isDeclared(ctx, root)) {
+            // an embedded type of a well-known package (`struct { sync.Mutex }`) is no reference to
+            // anything here, but it is still what the type takes its other members from
+            if (kind === 'inherit' && spec.qualifiedTypes && /^[A-Za-z_]\w*$/.test(recv)) outerBases.push({ symIdx: enclosingIdx(r.nameNode.startIndex), base: recv + '.' + name });
+            continue;
+        }
         if (kind === 'value' && spec.isNoiseValue?.(name)) continue;
         // a value or a call by the name of a local (`stack := stack(3); log(stack)`, `check := func…;
         // check()`) is the local, in languages where no local stands for repository code (Go: no
@@ -1237,6 +1297,9 @@ function extractFromTree(spec, query, tree, source, relPath) {
         }
         // an object that is a parameter nothing types (`def test_x(app): app.run()`): its class is whatever the caller passes
         if (!recvType && recv && spec.paramReceivers && isUntypedParam(ctx, recv.split('.')[0], r.nameNode.startIndex)) recvType = '~param';
+        // a local nothing types (`ifn, fs := o.ifn, o.fs` of an unread type): still the local, not the
+        // package the file imports under that name
+        if (!recvType && recv && spec.localShadows && isDeclaredLocally(ctx, recv.split('.')[0], r.nameNode.startIndex)) recvType = '~local';
         // arguments passed: tells overloads apart where each one is a method of its own
         const a = spec.distinctOverloads && (kind === 'call' || kind === 'new') ? callArgc(r.node) : null;
         // and, where overloads differ by type (`append(char)` / `append(String)`), what each argument is
@@ -1245,12 +1308,32 @@ function extractFromTree(spec, query, tree, source, relPath) {
         const argTypes = selfArg ? ['=' + selfArg, ...(typed ?? [])] : typed;
         refs.push({ name, kind, line: pos.row + 1, col: pos.column, recv, recvType, symIdx: encl, argc: a ? (a.open ? -1 : a.n) : null, argTypes });
     }
+    // a call into a package the file shows to be generic (`spec.genericCallers`): marked `call:~pkg.F`, for
+    // the index not to hold what the value hands back as declared outside the repository
+    if (spec.genericCallers) for (const r of refs) {
+        const m = r.recvType ? /^call:([A-Za-z_]\w*)\./.exec(r.recvType) : null;
+        if (m && spec.genericCallers.has(m[1])) r.recvType = 'call:~' + r.recvType.slice(5);
+    }
+    // a name the rewrite of the source removed (a macro whose arguments were read in its place): still a call of it, where it stood
+    let line = 1, lineStart = 0;
+    for (const n of (notes ?? []).sort((x, y) => x.index - y.index)) {
+        for (let i = source.indexOf('\n', lineStart); i >= 0 && i < n.index; i = source.indexOf('\n', lineStart)) { line++; lineStart = i + 1; }
+        refs.push({ name: n.name, kind: 'call', line, col: n.index - lineStart, recv: null, recvType: null, symIdx: enclosingIdx(n.index), argc: null, argTypes: null });
+    }
 
     // inheritance: attach base names to the enclosing class symbol
+    for (const o of outerBases) {
+        const s = o.symIdx >= 0 ? symbols[o.symIdx] : null;
+        if (s && ['class', 'interface', 'struct'].includes(s.kind) && !s.bases.includes(o.base)) s.bases.push(o.base);
+    }
     for (const r of refs) {
         if (r.kind !== 'inherit' || r.symIdx < 0) continue;
         const s = symbols[r.symIdx];
-        if (['class', 'interface', 'struct', 'trait', 'enum', 'object', 'impl'].includes(s.kind) && !s.bases.includes(r.name)) s.bases.push(r.name);
+        if (!['class', 'interface', 'struct', 'trait', 'enum', 'object', 'impl'].includes(s.kind)) continue;
+        // where a type keeps its package (Go), so does an embedded one: `struct { context.Context }`
+        // embeds the library's Context, whatever the repository's own types are called
+        const base = spec.qualifiedTypes && r.recv && /^[A-Za-z_]\w*$/.test(r.recv) ? r.recv + '.' + r.name : r.name;
+        if (!s.bases.includes(base)) s.bases.push(base);
     }
 
     // ── imports ────────────────────────────────────────────────────────────────
@@ -1345,6 +1428,9 @@ export function normalizeType(t, spec, depth = 0) {
         }
     }
     if (splitTop(s, '&').length > 1 || splitTop(s, ',').length > 1) return null; // intersections / tuples
+    // `atomic.Pointer[T]`: a generic type of another package, which a library's may be: what its
+    // members hand back is then the caller's own type again (marked `pkg.T<>`, see Resolver)
+    const instance = !!spec?.closedTypes && /^[A-Za-z_]\w*\.[A-Za-z_]\w*\s*\[/.test(s);
     let m;
     if ((m = /^\((.*)\)$/s.exec(s))) {
         // a tuple, where the language has them (Rust `(Sender<T>, Receiver<T>)`): `(A,B)`, `?` for an element it cannot type
@@ -1376,7 +1462,7 @@ export function normalizeType(t, spec, depth = 0) {
     // `std::fs::DirEntry` (Rust): a path rooted in the standard library is never a type of the repository
     if (spec?.externalRoots?.has(segs[0]) && segs.length > 1 && /::/.test(s)) return '!';
     // `http.Request`: the package tells a type of the repository from a library's (see Resolver)
-    if (spec?.qualifiedTypes && segs.length === 2 && /^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(s)) return s;
+    if (spec?.qualifiedTypes && segs.length === 2 && /^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(s)) return instance ? s + '<>' : s;
     // `Token.Comment`, `org.x.Outer.Inner`: a nested type keeps its enclosing types, not its package
     if (spec?.nestedTypes && segs.length >= 2 && segs.every(x => /^[A-Za-z_$][\w$]*$/.test(x))) {
         let k = segs.length - 1;

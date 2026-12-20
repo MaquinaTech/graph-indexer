@@ -1403,10 +1403,22 @@ tens of dollars, billed to the account the `claude` CLI is logged in with (a sub
 or `ANTHROPIC_API_KEY`); the runs are graded where they ran, since the answers and edits stay in
 the work area.
 
-**Against other tools (protocol item 10).** Install the pinned builds as
-[BENCHMARKS.md](BENCHMARKS.md#the-arena-other-tools-measured-the-same-way) says (CodeGraph and
-codebase-memory-mcp under `bench/arena/.tools`; Serena with
-`python3 -m venv $GI_AGENTIC_WORK/tools/serena-venv && $GI_AGENTIC_WORK/tools/serena-venv/bin/pip install serena-agent==1.7.0 uv`),
+**Against other tools (protocol item 10).** Install the builds `competitors.mjs` names, each as its
+own documentation does, into `bench/arena/.tools` (git-ignored) and `$GI_AGENTIC_WORK/tools`
+(`--ignore-scripts` for the npm packages whose scripts are not needed; the checksums or provenance
+below are checked, not assumed):
+
+```sh
+npm i --prefix bench/arena/.tools/codegraph --ignore-scripts @colbymchenry/codegraph@1.6.7   # npm audit signatures
+# codebase-memory-mcp 0.13.0: darwin-arm64 tarball and checksums.txt of the v0.13.0 release into bench/arena/.tools/cbm,
+# shasum -a 256 -c --ignore-missing checksums.txt, tar xzf into bench/arena/.tools/cbm/x
+npm i --prefix bench/arena/.tools/zvec --ignore-scripts @zvec/zvec-grep@0.3.1 @zvec/zvec-grep-darwin-arm64@0.3.1
+ZG_INSTALL_ACCELERATOR=cpu node bench/arena/.tools/zvec/node_modules/@zvec/zvec-grep/install.cjs  # the postinstall: verifies and copies the payload
+python3.12 -m venv $GI_AGENTIC_WORK/tools/serena-venv-2.1.0
+$GI_AGENTIC_WORK/tools/serena-venv-2.1.0/bin/pip install --only-binary=:all: --no-binary=proxy_tools serena-agent==2.1.0 uv
+GOBIN=$GI_AGENTIC_WORK/tools/gopls-bin go install golang.org/x/tools/gopls@latest              # Serena's Go server
+```
+
 then:
 
 ```sh

@@ -27,11 +27,12 @@ const { opt, list, args, flag } = argv();
  */
 function finished(transcript, minIdleSec) {
     const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n');
-    // a headless session ends with its result event; one stopped by its spending ceiling is graded
-    // as it stands (the ceiling is the same for every arm), one stopped by an error is re-run
+    // a headless session ends with its result event; one stopped by its spending ceiling or by its
+    // wall-clock ceiling (GI_SESSION_WALL_MIN) is graded as it stands (the ceiling is the same for
+    // every arm), one stopped by an error is re-run
     try {
         const end = JSON.parse(lines[lines.length - 1]);
-        if (end.type === 'result') return !end.is_error || /budget/i.test(end.subtype ?? '') ? true : 'interrupted';
+        if (end.type === 'result') return !end.is_error || /budget|max_wall_time/i.test(end.subtype ?? '') ? true : 'interrupted';
     } catch { /* partial line */ }
     let last = null;
     for (let i = lines.length - 1; i >= 0 && !last; i--) {

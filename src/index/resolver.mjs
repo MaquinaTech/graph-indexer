@@ -60,6 +60,10 @@ function push(map, key, val) {
 
 /** Receiver type whose members never live in the repository (primitives, builtins, collections). */
 export const EXTERNAL = Object.freeze({ external: true });
+// a generic type of another package (`atomic.Pointer[T]`): its members are that package's, but what
+// they hand back may be a type of the repository, which nothing here reads
+const EXTERNAL_OPEN = Object.freeze({ external: true, open: true });
+const AMBIGUOUS = Object.freeze([]); // several declarations fit and nothing read tells them apart
 
 /** Split a list at top-level commas (brackets, generics and nested function types kept whole). */
 function splitTopLevel(text, sep = ',') {
@@ -436,7 +440,10 @@ export class Resolver {
         const out = [];
         if (type.id != null) for (const id of this.t.childrenNamed(type.id, name)) out.push(id);
         const ownSym = type.id != null ? this.t.sym(type.id) : null;
-        for (const id of this.t.byOwner.get(type.name) ?? []) {
+        // a type declared inside a function has no method declared for it (Go): the ones written for a
+        // type of that name outside the function are that type's
+        const inFunction = ownSym?.parentId != null && CALLABLE_KINDS.has(this.t.sym(ownSym.parentId)?.kind) && this.specs[this.t.file(ownSym.fileId)?.lang]?.closedTypes;
+        for (const id of inFunction ? [] : this.t.byOwner.get(type.name) ?? []) {
             const s = this.t.sym(id);
             if (s.name !== name) continue;
             // a blanket impl's method (`impl<M: Matcher> Matcher for &M`) is the trait's own, called through its declaration
@@ -476,6 +483,12 @@ export class Resolver {
             }
         }
         if (found || out.length) return found ?? out;
+        // Go: a type declared as another (`type DummyLogger = testhelper.DummyLogger`, `type Handlers
+        // HandlerMap`) has that one's fields, and its methods when it is an alias or an interface
+        if (typeSym?.kind === 'type' && typeSym.type && !/(\[\]|\{\})$/.test(typeSym.type) && !typeSym.type.startsWith('|') && this.specs[this.t.file(typeSym.fileId)?.lang]?.closedTypes) {
+            const target = this.typeFromString(typeSym.type, typeSym.fileId);
+            if (target && target !== EXTERNAL && target.id != null && target.id !== typeSym.id) return this.membersOf({ id: target.id, name: target.name, fileId: target.fileId }, name, depth + 1, seen);
+        }
         // a union (`type Provider = ClassProvider | ValueProvider`): the member of the one alternative
         // that declares it; one that several declare is none in particular
         const alts = this.#alternatives(typeSym);
@@ -563,6 +576,9 @@ export class Resolver {
 
     /** Resolve a type name visible from a file to a type symbol. */
     resolveTypeName(name, fileId) {
+        if (name?.endsWith('<>')) name = name.slice(0, -2); // `pkg.T<>`: a generic instance, the type is pkg.T
+        // `~#id`: a type named by what it is (the interface a Go type satisfies, see #goImplements)
+        if (name?.startsWith('~#')) { const s = this.t.sym(Number(name.slice(2))); return s && TYPE_KINDS.has(s.kind) ? s : null; }
         if (!name || name.endsWith('[]') || name === '!') return null;
         const k = 't|' + fileId + '|' + name;
         if (this.memo.has(k)) return this.memo.get(k);
@@ -581,6 +597,7 @@ export class Resolver {
      * package has no such type; undefined when the name is not package-qualified.
      */
     #qualifiedType(name, fileId) {
+        if (name.endsWith('<>')) name = name.slice(0, -2);
         const dot = name.indexOf('.');
         if (dot <= 0 || name.indexOf('.', dot + 1) >= 0) return undefined;
         const lang = this.t.file(fileId)?.lang;
@@ -617,10 +634,16 @@ export class Resolver {
      * element access that many times (`xs[i]`, loop variables).
      */
     typeFromString(str, fileId, elem = 0) {
+        const t = this.#typeOf(str, fileId, elem);
+        return t === EXTERNAL_OPEN ? EXTERNAL : t;
+    }
+
+    /** typeFromString, telling a generic type of another package (EXTERNAL_OPEN) from the other external ones. */
+    #typeOf(str, fileId, elem = 0) {
         if (!str) return null;
         if (str.startsWith('call:') || str.startsWith('cb:') || str.startsWith('arg:') || str.includes('#')) {
             const desc = str + '[]'.repeat(elem);
-            return desc.split('[]').length - 1 > MAX_ELEM ? null : this.resolveRecvType(desc, fileId, null);
+            return desc.split('[]').length - 1 > MAX_ELEM ? null : this.#recvType(desc, fileId, null);
         }
         let s = str;
         // a tuple (`(A,B)`, Rust): its elements are reached by position (`#0`), see resolveRecvType
@@ -643,23 +666,80 @@ export class Resolver {
         }
         if (s.endsWith('[]')) return { arrayOf: s.slice(0, -2), fileId }; // a collection value
         if (s.endsWith('{}')) return { mapOf: s.slice(0, -2), fileId };   // a map value
-        if (this.#qualifiedType(s, fileId) === EXTERNAL || this.#nestedType(s, fileId) === EXTERNAL) return EXTERNAL;
+        if (this.#qualifiedType(s, fileId) === EXTERNAL) return s.endsWith('<>') ? EXTERNAL_OPEN : EXTERNAL;
+        if (this.#nestedType(s, fileId) === EXTERNAL) return EXTERNAL;
         const t = this.resolveTypeName(s, fileId);
         if (t) return t;
         const spec = this.specs[this.t.file(fileId)?.lang];
         return spec?.isPrimitiveType?.(s) ? EXTERNAL : null;
     }
 
+    /**
+     * A type declared inside the definition a reference stands in (`type capable interface{…}` in a
+     * function body): in scope there only, and it hides a type of that name declared outside.
+     */
+    #localType(name, srcId) {
+        if (srcId == null || name.includes('.')) return null;
+        for (let s = this.t.sym(srcId), g = 0; s && g < 32; s = s.parentId != null ? this.t.sym(s.parentId) : null, g++) {
+            if (!CALLABLE_KINDS.has(s.kind)) continue;
+            const id = this.t.childrenNamed(s.id, name).find(c => TYPE_KINDS.has(this.t.sym(c)?.kind));
+            if (id != null) return this.t.sym(id);
+        }
+        return null;
+    }
+
     /** An element of a type, `elem` levels down: of a collection value, or of a collection class. */
     #elementOf(t, elem) {
-        if (t.arrayOf != null) return this.typeFromString(t.arrayOf, t.fileId, elem - 1);
-        if (t.mapOf != null) return this.typeFromString(t.mapOf, t.fileId, elem - 1); // a map's value
+        if (t.arrayOf != null) return this.#typeOf(t.arrayOf, t.fileId, elem - 1);
+        if (t.mapOf != null) return this.#typeOf(t.mapOf, t.fileId, elem - 1); // a map's value
         const s = t.id != null ? this.t.sym(t.id) : null;
-        return s?.type && /(\[\]|\{\})$/.test(s.type) ? this.typeFromString(s.type, s.fileId, elem) : null;
+        return s?.type && /(\[\]|\{\})$/.test(s.type) ? this.#typeOf(s.type, s.fileId, elem) : null;
+    }
+
+    /**
+     * Rust: the methods the repository gives a type it does not declare (`impl BufMut for Vec<u8>`,
+     * `impl Buf for &[u8]`, `impl Ext for str`), and the provided methods of those traits. Only
+     * traits declared here count: the standard library's (`From`, `PartialEq`) have impls of their
+     * own for these types, and its own methods of a type win over any trait's.
+     */
+    #foreignMembers(desc, name, fileId, srcId) {
+        const spec = this.specs[this.t.file(fileId)?.lang];
+        if (!spec?.stdMethods || spec.stdMethods.has(name) || !desc) return [];
+        // the type as named first, then what it dereferences to (a String is a str, a Vec a slice).
+        // A sequence is not told from another here (`Vec<u8>`, `&[u8]` and `VecDeque<u8>` are all
+        // `u8[]`): a method that the impls for two of them declare stays undecided below
+        let tiers;
+        const sequences = () => [[...(spec.elementTypes ?? []), 'slice', 'array']];
+        if (/^[A-Za-z_]\w*$/.test(desc)) tiers = desc === 'String' ? [['String'], ['str']] : desc === 'Vec' ? [['Vec'], ['slice']] : [[desc]];
+        else if (/^[A-Za-z_?]\w*\[\]$/.test(desc)) tiers = sequences();
+        else { this.#recvType(desc, fileId, srcId); if (!this.memo.get('c|r|' + fileId + '|' + (srcId ?? '') + '|' + desc)) return []; tiers = sequences(); }
+        const traits = new Set();
+        for (const owners of tiers) {
+            const own = [];
+            for (const o of owners) for (const id of this.t.byOwner.get(o) ?? []) {
+                const s = this.t.sym(id);
+                if (!s?.bases?.length || this.t.file(s.fileId)?.lang !== this.t.file(fileId)?.lang) continue;
+                const tr = this.resolveTypeName(s.bases[0], s.fileId);
+                if (!tr || this.t.sym(tr.id)?.kind !== 'trait') continue;
+                traits.add(tr.id);
+                if (s.name === name) own.push(id);
+            }
+            // several impls declare it (`impl AsyncWrite for Cursor<Vec<u8>>` and `for Cursor<&mut [u8]>`, a
+            // Vec's and a slice's): which one runs is a matter of the type arguments, not read here
+            if (own.length) return own.length === 1 ? own : AMBIGUOUS;
+        }
+        const out = new Set();
+        for (const tid of traits) for (const id of this.t.childrenNamed(tid, name)) out.add(id);
+        return out.size === 1 ? [...out] : out.size ? AMBIGUOUS : [];
     }
 
     /** Resolve an extraction-time receiver type descriptor to a type {id,name,fileId} or EXTERNAL. */
     resolveRecvType(desc, fileId, srcId) {
+        const t = this.#recvType(desc, fileId, srcId);
+        return t === EXTERNAL_OPEN ? EXTERNAL : t;
+    }
+
+    #recvType(desc, fileId, srcId) {
         if (!desc) return null;
         if (desc === '!') return EXTERNAL;
         // where overloads are told apart by the arguments of the reference being resolved, the answer
@@ -675,45 +755,63 @@ export class Resolver {
         const parts = desc.split('#').map(splitElem);
         const head = parts[0];
         let cur = null;
+        let from = 1;
+        const spec = this.specs[this.t.file(fileId)?.lang];
+        // `f#1`, `x.m#1`: the second value a call yields (Go `v, err := f()`), read from the signature
+        const resultAt = (i) => (spec?.resultTypes && /^\d+$/.test(parts[i]?.name ?? '') ? Number(parts[i].name) : -1);
         if (head.name.startsWith('call:')) {
-            const callee = head.name.slice(5);
+            // `call:~pkg.F`: a package its file gives type arguments to (see `genericCallers`)
+            const generic = head.name[5] === '~', callee = head.name.slice(generic ? 6 : 5);
             const dot = callee.lastIndexOf('.');
             // `call:pkg.New`: the function is reached through a module / import alias
             const r = dot > 0 ? this.#resolveMember(callee.slice(dot + 1), 'call', callee.slice(0, dot), null, fileId, srcId)
                 : this.#resolveName(callee, 'call', fileId, srcId);
             const s = r?.id != null ? this.t.sym(r.id) : null;
-            if (s) {
+            if (s && resultAt(1) >= 0 && !head.elem) { cur = this.#resultOf(s, resultAt(1), parts[1].elem); from = 2; }
+            else if (s) {
                 if (TYPE_KINDS.has(s.kind)) cur = head.elem ? null : s; // constructor call
-                else if (s.type) cur = this.typeFromString(s.type, s.fileId, head.elem);
+                else if (s.type) cur = this.#typeOf(s.type, s.fileId, head.elem);
             }
-            if ((cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null) && parts.length === 1) cur = EXTERNAL;
+            if ((cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null) && parts.length === 1) { if (cur.arrayOf != null) this.memo.set('c|' + k, true); cur = EXTERNAL; }
+            // a function of a package outside the repository returns a value of a type declared outside
+            // it, and such a type has no member declared here (Go) — unless the package is generic over
+            // its caller's types (`slices.Max(xs)`), whose result is the caller's own
+            // …or its file gives it type arguments somewhere (`mapset.Set[*Node]`): then the value's own
+            // members are still that package's, and what they hand back is not read
+            if (!s && r?.external && dot > 0 && this.specs[this.t.file(fileId)?.lang]?.closedTypes && !this.#genericPackage(fileId, callee.slice(0, dot), srcId)) {
+                cur = generic ? EXTERNAL_OPEN : EXTERNAL;
+            }
         } else if (head.name.startsWith('cb:')) {
             cur = this.#callbackParam(head.name, fileId, srcId, head.elem);
         } else if (head.name.startsWith('arg:')) {
             cur = this.#argumentParam(head.name, fileId, srcId, head.elem);
         } else if (!head.elem) {
             // same-file qualified name first (this.x → Class#x uses the class qname)
-            const q = (this.t.byQname.get(head.name) ?? []).map(id => this.t.sym(id)).find(s => s.fileId === fileId && TYPE_KINDS.has(s.kind));
+            const q = this.#localType(head.name, srcId)
+                ?? (this.t.byQname.get(head.name) ?? []).map(id => this.t.sym(id)).find(s => s.fileId === fileId && TYPE_KINDS.has(s.kind));
             const qt = q ? undefined : this.#qualifiedType(head.name, fileId) ?? this.#nestedType(head.name, fileId);
-            cur = q ?? (qt !== undefined ? qt : this.typeFromString(head.name.split('.').pop(), fileId));
+            cur = q ?? (qt !== undefined ? (qt === EXTERNAL && head.name.endsWith('<>') ? EXTERNAL_OPEN : qt) : this.#typeOf(head.name.split('.').pop(), fileId));
             if (!cur && !head.name.includes('.')) {
                 // a capitalised root can be a value rather than a type: `export const NestFactory =
                 // new NestFactoryStatic()` makes `NestFactory.create()` a member of NestFactoryStatic
                 const r = this.#resolveName(head.name, 'value', fileId, srcId);
                 const v = r?.id != null ? this.t.sym(r.id) : null;
-                if (v && VALUE_TYPED_KINDS.has(v.kind) && v.type && v.type !== head.name) cur = this.typeFromString(v.type, v.fileId);
+                if (v && VALUE_TYPED_KINDS.has(v.kind) && v.type && v.type !== head.name) cur = this.#typeOf(v.type, v.fileId);
             }
             if (!cur && head.name.includes('.')) {
                 // enclosing class that is not a symbol itself (e.g. JS prototype owner)
                 cur = { id: null, name: head.name.split('.').pop(), fileId };
             }
         }
-        const spec = this.specs[this.t.file(fileId)?.lang];
-        for (let i = 1; i < parts.length && cur && cur !== EXTERNAL; i++) {
+        for (let i = from; i < parts.length && cur && cur !== EXTERNAL; i++) {
+            // a member of a generic type of another package: what it hands back is not read here
+            if (cur === EXTERNAL_OPEN) { cur = null; break; }
             let { name, elem } = parts[i];
             if (!name) { cur = elem ? this.#elementOf(cur, elem) : cur; continue; } // `T#[]`: an element of T itself
             // `T#|a,b`: T as an object literal with the keys a and b has it (the alternative of a union)
             if (name.startsWith('|')) { if (cur.id != null) cur = this.#narrowUnion(cur, name.slice(1).split(',')) ?? cur; continue; }
+            // `T#()`: a value of a type declared as a function (`type Factory func(…) (Matcher, error)`), called
+            if (name === '()') { cur = cur.id != null ? this.#funcValueResult(this.t.sym(cur.id), elem) : null; continue; }
             // `m()`: a step that is called (marked where the language tells a method from a field of
             // the same name: see `memberRef` in extract.mjs); no parentheses, a member read
             const called = name.endsWith('()');
@@ -729,18 +827,18 @@ export class Resolver {
             }
             if (cur.tupleOf != null) {
                 const el = /^\d+$/.test(name) ? cur.tupleOf[Number(name)] : null;
-                cur = el && el !== '?' ? this.typeFromString(el, cur.fileId, elem) : EXTERNAL;
+                cur = el && el !== '?' ? this.#typeOf(el, cur.fileId, elem) : EXTERNAL;
                 continue;
             }
             if (cur.arrayOf != null) {
                 // `list.get(0)` / `xs.first()` reach the element; other members are the language's
-                cur = spec?.elementMethods?.has(name) ? this.typeFromString(cur.arrayOf, cur.fileId, elem) : EXTERNAL;
+                cur = spec?.elementMethods?.has(name) ? this.#typeOf(cur.arrayOf, cur.fileId, elem) : EXTERNAL;
                 continue;
             }
             if (cur.mapOf != null) {
                 // `m.get(k)` reaches a value, `m.values()` the collection of values
-                cur = spec?.mapMethods?.has(name) ? this.typeFromString(cur.mapOf, cur.fileId, elem)
-                    : spec?.mapValueMethods?.has(name) ? this.typeFromString(cur.mapOf + '[]', cur.fileId, elem) : EXTERNAL;
+                cur = spec?.mapMethods?.has(name) ? this.#typeOf(cur.mapOf, cur.fileId, elem)
+                    : spec?.mapValueMethods?.has(name) ? this.#typeOf(cur.mapOf + '[]', cur.fileId, elem) : EXTERNAL;
                 continue;
             }
             let mem = this.membersOf(asType(cur), name);
@@ -761,16 +859,24 @@ export class Resolver {
             if (!mem.length && cur.id != null) {
                 // a class that is a collection (`class Registry extends Map<string, Module>`): `get` & co.
                 const ct = this.t.sym(cur.id)?.type;
-                const c = ct && !ct.startsWith('|') ? this.typeFromString(ct, cur.fileId) : null;
+                const c = ct && !ct.startsWith('|') ? this.#typeOf(ct, cur.fileId) : null;
                 if (c && (c.arrayOf != null || c.mapOf != null)) { cur = c; i--; continue; }
+            }
+            if (resultAt(i + 1) >= 0 && !elem) {
+                const m = mem.map(id => this.t.sym(id)).find(x => x && CALLABLE_KINDS.has(x.kind));
+                cur = m ? this.#resultOf(m, resultAt(i + 1), parts[i + 1].elem) : !mem.length && this.#embedsOutside(cur) === true ? EXTERNAL : null;
+                i++;
+                continue;
             }
             let next = null;
             for (const id of mem) {
                 const m = this.t.sym(id);
                 // a nested type reached through its outer one (`Token.TokenType.valueOf(…)`)
                 if (TYPE_KINDS.has(m.kind) && !elem) { next = { id: m.id, name: m.name, fileId: m.fileId }; break; }
-                if (m.type) { next = this.typeFromString(m.type, m.fileId, elem); if (next) break; }
+                if (m.type) { next = this.#typeOf(m.type, m.fileId, elem); if (next) break; }
             }
+            // a field that holds a function (`New func() Module`, Go): like a method, it stands for what calling it gives
+            if (!next) for (const id of mem) { next = this.#funcValueResult(this.t.sym(id), elem); if (next) break; }
             if (!next && !elem) {
                 // a member typed in place (`context: { settings: Settings }`): its fields are declared under it
                 const inline = mem.map(id => this.t.sym(id)).find(m => m && !m.type && this.#holdsFields(m.id));
@@ -781,17 +887,78 @@ export class Resolver {
                 let owner = cur;
                 for (let d = 0; owner && !next && d < 5; d++) {
                     const ft = this.t.fieldTypes.get(owner.qname ?? owner.name)?.get(name);
-                    if (ft) { next = this.typeFromString(ft, owner.fileId ?? fileId, elem); break; }
+                    if (ft) { next = this.#typeOf(ft, owner.fileId ?? fileId, elem); break; }
                     const os = owner.id != null ? this.t.sym(owner.id) : null;
                     const base = os?.bases?.[0];
                     owner = base ? this.resolveTypeName(base, os.fileId) : null;
                 }
             }
+            // no such member in the repository, on a type that embeds one from outside it: the member is
+            // the embedded type's (`rw.Header()` on a struct embedding http.ResponseWriter)
+            if (!next && !mem.length && this.#embedsOutside(cur) === true) next = EXTERNAL;
             cur = next;
         }
-        const res = cur === EXTERNAL || cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null ? EXTERNAL : cur ? asType(cur) : null;
+        const res = cur === EXTERNAL_OPEN ? cur : cur === EXTERNAL || cur?.arrayOf != null || cur?.mapOf != null || cur?.tupleOf != null ? EXTERNAL : cur ? asType(cur) : null;
+        if (cur?.arrayOf != null) this.memo.set('c|' + k, true); // a sequence: see #foreignMembers
         this.memo.set(k, res);
         return res;
+    }
+
+    /** The type of value `idx` of those a call of `sym` yields, from its signature; null when unread. */
+    #resultOf(sym, idx, elem = 0) {
+        if (!CALLABLE_KINDS.has(sym.kind) || !this.sigOf) return null;
+        const spec = this.specs[this.t.file(sym.fileId)?.lang];
+        const text = spec?.resultTypes?.(this.sigOf(sym.id), sym.name)?.[idx];
+        const type = text ? normalizeType(text, spec) : null;
+        return type ? this.#typeOf(type, sym.fileId, elem) : null;
+    }
+
+    /** What calling a value gives, for a symbol whose signature is a function type (see spec.funcValueResults). */
+    #funcValueResult(sym, elem = 0) {
+        if (!sym || !this.sigOf || CALLABLE_KINDS.has(sym.kind)) return null;
+        const spec = this.specs[this.t.file(sym.fileId)?.lang];
+        const text = spec?.funcValueResults?.(this.sigOf(sym.id), sym.name)?.[0];
+        const type = text ? normalizeType(text, spec) : null;
+        return type ? this.#typeOf(type, sym.fileId, elem) : null;
+    }
+
+    /** Is `alias` (an import's local name in the file) a package generic over its caller's types? */
+    #genericPackage(fileId, alias, srcId) {
+        const re = this.specs[this.t.file(fileId)?.lang]?.genericPackages;
+        const imp = re ? this.#importFor(fileId, alias.split('.')[0], srcId) : null;
+        return !!imp && re.test(imp.source);
+    }
+
+    /**
+     * Where types are closed (Go), does a repository type take members from outside the repository?
+     * True when it embeds, directly or through the repository types it embeds, a type of a package
+     * that is not in the repository (or is an alias of one, or declared over one); false when every
+     * embedded type is the repository's; null when one of them cannot be placed, which proves nothing.
+     */
+    #embedsOutside(type, depth = 0, seen = new Set()) {
+        const s = type?.id != null ? this.t.sym(type.id) : null;
+        const spec = s ? this.specs[this.t.file(s.fileId)?.lang] : null;
+        if (!spec?.closedTypes) return false;
+        if (depth > 6) return null;
+        if (seen.has(s.id)) return false;
+        seen.add(s.id);
+        let outside = false;
+        if (s.kind === 'type' && s.type && !/(\[\]|\{\})$/.test(s.type) && !s.type.startsWith('|')) {
+            const q = this.typeFromString(s.type, s.fileId);
+            if (q === EXTERNAL) outside = !spec.isPrimitiveType?.(s.type);
+            else if (q?.id != null && q.id !== s.id) { const r = this.#embedsOutside(q, depth + 1, seen); if (r === null) return null; outside ||= r; }
+        }
+        for (const b of s.declaredBases ?? s.bases ?? []) {
+            if (s.structural?.has(b)) continue;
+            if (this.#qualifiedType(b, s.fileId) === EXTERNAL || spec.isPrimitiveType?.(b)) { outside = true; continue; }
+            const bt = this.resolveTypeName(b, s.fileId);
+            if (!bt) return null;
+            if (bt.id === s.id) continue;
+            const r = this.#embedsOutside(bt, depth + 1, seen);
+            if (r === null) return null;
+            outside ||= r;
+        }
+        return outside;
     }
 
     /** Does a definition hold fields of its own (those of a type written in place)? */
@@ -1129,6 +1296,11 @@ export class Resolver {
         // Rust: a method of a trait implemented for the type and for references to it (`impl
         // IntoIterator for Map` and `for &'a Map`): a call on the value reaches the value's impl
         if (cands.length > 1 && cands.some(s => s.byRef) && cands.some(s => !s.byRef) && cands.every(s => s.qname === cands[0].qname)) cands = cands.filter(s => !s.byRef);
+        // declared once per build constraint (Go `//go:build go_json` next to the default file): the one a plain build compiles
+        if (cands.length > 1 && cands.some(s => this.t.file(s.fileId)?.buildOff)) {
+            const on = cands.filter(s => !this.t.file(s.fileId)?.buildOff);
+            if (on.length) cands = on;
+        }
         if (cands.length === 1) return { id: cands[0].id, conf, ncand: 1 };
         // overloads / redeclarations in one type or file: prefer the definition with a body (larger span)
         const sameQ = cands.every(s => s.qname === cands[0].qname);
@@ -1295,6 +1467,9 @@ export class Resolver {
         // index brought it. Types are still looked up (an annotation's name may be imported only
         // under TYPE_CHECKING, and a type recorded for a receiver has lost its module: `routing.APIRouter`)
         if (file.lang === 'python' && kind !== 'type' && kind !== 'inherit' && !(this.t.imports.get(fileId) ?? []).some(w => w.wildcard && w.targetFileId == null)) return null;
+        // nor for a bare name in a language where one is the file's package's or nothing (Go: another
+        // package's names are always written `pkg.Name`), unless a dot import may have brought it
+        if (this.specs[file.lang]?.packageValues && !(this.t.imports.get(fileId) ?? []).some(w => w.wildcard)) return null;
         return this.#global(name, kind, fileId);
     }
 
@@ -1396,6 +1571,8 @@ export class Resolver {
                     } else ids = this.#sameImpl(this.membersOf(type, name), srcId, fileId);
                     const r = this.#pick(this.#byStatic(ids, false), kind, 0.95, fileId);
                     if (r) return r;
+                    // Rust: `self.len()` in `impl Buf for &[u8]`: the slice's own method
+                    if (type.id == null && (type.name === 'slice' || type.name === 'array') && file.lang === 'rust') return { id: null, conf: 0, ncand: 0, external: true };
                     return { id: null, conf: 0, ncand: 0 };
                 }
             }
@@ -1425,14 +1602,32 @@ export class Resolver {
         // an untyped parameter's members: a guess by name only outside test code (where pytest fills it)
         const paramRecv = recvType === '~param';
         if (paramRecv) recvType = null;
+        // a local of no known type: neither an import alias nor a type or package-level value of its name
+        const localRecv = recvType === '~local';
+        if (localRecv) recvType = null;
+        // a bare name the file imports a package under is that package, whatever package-level value
+        // of that name another package declares (Go: `queries.NewClient()` after `import ".../queries"`)
+        if (recvType && recvType === recv && this.specs[file.lang]?.packageValues && this.#importFor(fileId, recv, srcId)) recvType = null;
         // inferred receiver type (locals, params, fields, factories; chains across files)
         if (recvType) {
             const type = this.resolveRecvType(recvType, fileId, srcId);
+            if (!type || type === EXTERNAL) {
+                // a trait of the repository implemented for a type of outside it (`impl BufMut for Vec<u8>`)
+                const ids = kind === 'call' ? this.#foreignMembers(recvType, name, fileId, srcId) : [];
+                if (ids === AMBIGUOUS) return { id: null, conf: 0, ncand: 2 }; // one of the repository's, which one is not read
+                const r = this.#pick(ids, kind, 0.8, fileId);
+                if (r) return r;
+                // a sequence has no other member declared here
+                if (!type && this.specs[file.lang]?.stdMethods && /^[A-Za-z_?]\w*(\[\]|\{\})+$/.test(recvType)) return { id: null, conf: 0, ncand: 0, external: true };
+            }
             if (type === EXTERNAL) return { id: null, conf: 0, ncand: 0, external: true };
             if (type) {
                 const ids = this.#byStatic(this.#overloadsReached(type, this.membersOf(type, name), name), false);
                 const r = this.#pick(ids, kind, 0.9, fileId);
                 if (r) return r;
+                // a member the repository does not declare for a type that embeds one from outside it
+                // (`ctx.Done()` on `struct { context.Context }`) is the embedded type's
+                if (!ids.length && this.#embedsOutside(type) === true) return { id: null, conf: 0, ncand: 0, external: true };
                 // interface / abstract receiver: the member may be declared only on implementations
                 return { id: null, conf: 0, ncand: 0 };
             }
@@ -1445,7 +1640,7 @@ export class Resolver {
             }
         }
         // receiver is an imported module / namespace / package alias
-        const imp = this.#importFor(fileId, root, srcId) ?? this.#importFor(fileId, recv, srcId);
+        const imp = localRecv ? null : this.#importFor(fileId, root, srcId) ?? this.#importFor(fileId, recv, srcId);
         if (imp) {
             const rest = recv === imp.local ? [] : recv.slice(imp.local.length + 1).split('.').filter(Boolean);
             let ids = [];
@@ -1490,7 +1685,7 @@ export class Resolver {
             if (imp.targetFileId == null && !imp.targetDir && !PACKAGE_LANGS.has(file.lang)) return { id: null, conf: 0, ncand: 0, external: true };
         }
         // receiver is a type name (static call / namespace-like object)
-        if (/^[A-Za-z_$][\w$]*$/.test(root) && !recv.includes('.')) {
+        if (!localRecv && /^[A-Za-z_$][\w$]*$/.test(root) && !recv.includes('.')) {
             const r0 = this.#resolveName(root, 'type', fileId, srcId);
             let typeSym = r0?.id != null ? this.t.sym(r0.id) : null;
             if (!typeSym) {
@@ -1502,9 +1697,13 @@ export class Resolver {
                     if (r) return r;
                 }
                 // JS object namespaces (`proto.handle`, `utils.merge`): same-file owner
-                const owned = (this.t.byOwner.get(root) ?? []).filter(id => this.t.sym(id).name === name);
+                // (Rust's `slice` and `array` own the methods of impls for `[T]` and `[T; N]`: no name a path can say)
+                const owned = file.lang === 'rust' && (root === 'slice' || root === 'array') ? [] : (this.t.byOwner.get(root) ?? []).filter(id => this.t.sym(id).name === name);
                 const r = this.#pick(owned, kind, owned.some(id => this.t.sym(id).fileId === fileId) ? 0.8 : 0.6, fileId);
                 if (r) return r;
+                // Rust: `Vec::with_capacity(8)`, `Regex::new(p)`: a type the repository does not declare has the
+                // members its impls here give it and no other type's (`T::new()` on a type parameter is not such a type)
+                if (file.lang === 'rust' && root !== 'Self' && /^[A-Z]\w*[a-z]\w*$/.test(root) && root.length > 2) return { id: null, conf: 0, ncand: 0, external: true };
             } else {
                 // an enum constant with a body (`InBody { boolean process(…) {…} }`) is a value of the enum: `InBody.process(…)`
                 // names the enum's member, the body being an anonymous class (JLS 8.9.1)
@@ -1670,7 +1869,8 @@ export class Resolver {
             return f && familyOf(f.lang) === fam;
         });
         if (!ids.length) return null;
-        if (ids.length > 1 || COMMON_BY_FAMILY[fam]?.has(name)) return { id: null, conf: 0, ncand: ids.length };
+        // (Rust: a method the standard library's own types have, called on a value of no known type, is theirs more often than not)
+        if (ids.length > 1 || COMMON_BY_FAMILY[fam]?.has(name) || this.specs[file.lang]?.stdMethods?.has(name)) return { id: null, conf: 0, ncand: ids.length };
         return this.#pick(ids, kind, 0.5, fileId);
     }
 }

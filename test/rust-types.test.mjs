@@ -14,12 +14,14 @@ async function repo(t, files) {
     await intel.open();
     t.after(() => { intel.close(); rmrf(root); });
     /** Lines in `file` that reference the definition `target` (`path:Qual.name`). */
-    return (target, file) => {
+    const at = (target, file) => {
         const [p, q] = target.split(':');
         const s = intel.findSymbols(q).matches.find(m => m.path === p);
         assert.ok(s, `symbol ${target} not found`);
         return [...intel.references(s.id).groups.values()].flat().filter(r => r.path === file && r.kind !== 'import').map(r => r.line).sort((a, b) => a - b);
     };
+    at.store = intel.store;
+    return at;
 }
 
 test('rust: methods belong to the impl of the type their file sees, among same-name types of a workspace', async (t) => {
@@ -344,4 +346,229 @@ test('rust: a method of a primitive parameter is not a repository method of that
         ].join('\n'),
     });
     assert.deepEqual(at('src/lib.rs:Error.classify', 'src/lib.rs'), []);
+});
+
+test('rust: the arms of select! are code: the future, its bound value and the handler', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub struct Rx;',                                                   // 1
+            'pub struct Msg;',                                                  // 2
+            'impl Rx {',                                                        // 3
+            '    pub async fn recv(&mut self) -> Option<Msg> { None }',         // 4
+            '    pub async fn closed(&self) {}',                                // 5
+            '    pub fn is_open(&self) -> bool { true }',                       // 6
+            '}',                                                                // 7
+            'impl Msg { pub fn handle(&self) {} }',                             // 8
+            'pub fn done() {}',                                                 // 9
+            'pub async fn run(mut rx: Rx, other: Rx) {',                        // 10
+            '    loop {',                                                       // 11
+            '        tokio::select! {',                                         // 12
+            '            biased;',                                              // 13
+            '            _ = other.closed() => break,',                         // 14
+            '            Some(msg) = rx.recv(), if rx.is_open() => {',          // 15
+            '                msg.handle();',                                    // 16
+            '            }',                                                    // 17
+            '            else => { done(); }',                                  // 18
+            '        }',                                                        // 19
+            '    }',                                                            // 20
+            '    tokio::select! { _ = other.closed() => {}, _ = rx.closed() => done() }', // 21
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:Rx.closed', 'src/lib.rs'), [14, 21, 21]);
+    assert.deepEqual(at('src/lib.rs:Rx.recv', 'src/lib.rs'), [15]);
+    assert.deepEqual(at('src/lib.rs:Rx.is_open', 'src/lib.rs'), [15]);
+    assert.deepEqual(at('src/lib.rs:Msg.handle', 'src/lib.rs'), [16]);
+    assert.deepEqual(at('src/lib.rs:done', 'src/lib.rs'), [18, 21]);
+});
+
+test('rust: a macro that wraps items or statements is read whatever its delimiters, also around a macro definition', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub struct Seed;',                                                 // 1
+            'pub struct Handle { seed: Seed }',                                 // 2
+            'impl Seed { pub fn next(&self) -> u32 { 0 } }',                    // 3
+            'pub fn make() -> u32 { 0 }',                                       // 4
+            'cfg_rt! {',                                                        // 5
+            '    macro_rules! pick { ($x:expr) => { $x.seed } }',               // 6
+            '    pub fn seed(h: &Handle) -> &Seed { &h.seed }',                 // 7
+            '}',                                                                // 8
+            'cfg_unix!(',                                                       // 9
+            '    impl Handle {',                                                // 10
+            '        pub fn roll(&self) -> u32 { self.seed.next() }',           // 11
+            '    }',                                                            // 12
+            ');',                                                               // 13
+            'pub fn run(h: &Handle) -> u32 {',                                  // 14
+            '    thread_local!(static LAST: u32 = make());',                    // 15
+            '    cfg_metrics! {',                                               // 16
+            '        let n = h.roll();',                                        // 17
+            '    }',                                                            // 18
+            '    let pair = join! { make(), h.roll() };',                       // 19
+            '    n',                                                            // 20
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:Seed', 'src/lib.rs'), [2, 3, 7]); // the field, its own impl, the function inside cfg_rt!
+    assert.deepEqual(at('src/lib.rs:Seed.next', 'src/lib.rs'), [11]);
+    assert.deepEqual(at('src/lib.rs:Handle.roll', 'src/lib.rs'), [17, 19]);
+    assert.deepEqual(at('src/lib.rs:make', 'src/lib.rs'), [15, 19]);
+});
+
+test('rust: code quoted as tokens is not the code of the file', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub fn real() {}',                                                 // 1
+            'pub fn emit() -> TokenStream {',                                   // 2
+            '    let a = quote! { fn fake() { real() } };',                     // 3
+            '    quote! { real(); }',                                           // 4
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:real', 'src/lib.rs'), []);
+});
+
+test('rust: a function named as a value is a use of it, and a local of that name is not', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub struct Vtable { clone: fn(u8) -> u8, drop: fn(u8) -> u8 }',    // 1
+            'fn my_clone(x: u8) -> u8 { x }',                                   // 2
+            'fn my_drop<W>(x: u8) -> u8 { x }',                                 // 3
+            'fn remaining() -> u8 { 0 }',                                       // 4
+            'static VT: Vtable = Vtable { clone: my_clone, drop: my_drop::<u8> };', // 5
+            'fn apply(f: fn(u8) -> u8, n: u8) -> u8 { f(n) }',                  // 6
+            'fn run(my_drop: u8) -> u8 {',                                      // 7
+            '    let g = my_clone;',                                            // 8
+            '    let pair = (my_clone, 1);',                                    // 9
+            '    let remaining = g(1);',                                        // 10
+            '    apply(my_clone, remaining) + apply(g, my_drop)',               // 11
+            '}',
+            'fn each(xs: Vec<u8>) -> u8 {',                                     // 13
+            '    match xs.first() { Some(remaining) => apply(my_clone, *remaining), None => apply(my_clone, remaining()) }', // 14
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:my_clone', 'src/lib.rs'), [5, 8, 9, 11, 14, 14]);
+    assert.deepEqual(at('src/lib.rs:my_drop', 'src/lib.rs'), [5]);
+    assert.deepEqual(at('src/lib.rs:remaining', 'src/lib.rs'), [14]);
+});
+
+test('rust: a trait of the repository implemented for a standard type gives that type its methods, and no other type\'s are guessed', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub struct Own { cap: usize }',                                    // 1
+            'impl Own {',                                                       // 2
+            '    pub fn with_capacity(n: usize) -> Own { Own { cap: n } }',     // 3
+            '    pub fn reserve(&mut self, n: usize) {}',                       // 4
+            '    pub fn held(&self) {}',                                        // 5
+            '}',                                                                // 6
+            'pub trait Buf { fn remaining(&self) -> usize; fn advance(&mut self, n: usize); fn peek(&self) -> usize { self.remaining() } }', // 7
+            'impl Buf for &[u8] {',                                             // 8
+            '    fn remaining(&self) -> usize { self.len() }',                  // 9
+            '    fn advance(&mut self, n: usize) {}',                           // 10
+            '}',                                                                // 11
+            'pub trait Twice { fn twice(&self) -> usize; }',                    // 12
+            'impl Twice for str { fn twice(&self) -> usize { 2 } }',            // 13
+            'impl Twice for std::collections::VecDeque<u8> { fn twice(&self) -> usize { 2 } }', // 14
+            'impl Twice for Vec<u8> { fn twice(&self) -> usize { 2 } }',        // 15
+            'fn user(mut buf: &[u8], s: &str, slice: &mut [u8]) -> usize {',    // 16
+            '    let mut parts = Vec::with_capacity(8);',                       // 17
+            '    let mut raw = Vec::<u8>::with_capacity(256);',                 // 18
+            '    raw.reserve(1);',                                              // 19
+            '    let m = std::mem::ManuallyDrop::new(Own::with_capacity(1));',  // 20
+            '    m.held();',                                                    // 21
+            '    buf.advance(1);',                                              // 22
+            '    slice.advance(1);',                                            // 23
+            '    buf.remaining() + buf.peek() + s.twice() + raw.twice()',       // 24
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:Own.with_capacity', 'src/lib.rs'), [20], 'Vec::with_capacity is not Own\'s');
+    assert.deepEqual(at('src/lib.rs:Own.reserve', 'src/lib.rs'), []);
+    assert.deepEqual(at('src/lib.rs:Own.held', 'src/lib.rs'), [21], 'through ManuallyDrop');
+    assert.deepEqual(at('src/lib.rs:slice.advance', 'src/lib.rs'), [22, 23]);
+    assert.deepEqual(at('src/lib.rs:slice.remaining', 'src/lib.rs'), [24]);
+    assert.deepEqual(at('src/lib.rs:Buf.peek', 'src/lib.rs'), [24]);
+    assert.deepEqual(at('src/lib.rs:str.twice', 'src/lib.rs'), [24]);
+    // a Vec and a VecDeque are both sequences to the index: which impl runs is not decided
+    assert.deepEqual(at('src/lib.rs:Vec.twice', 'src/lib.rs'), []);
+    assert.deepEqual(at('src/lib.rs:VecDeque.twice', 'src/lib.rs'), []);
+});
+
+test('rust: a macro of the repository whose arguments are read in its place is still called there', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'macro_rules! guarded { ($($b:tt)*) => { $($b)* }; }',              // 1
+            'pub fn work() -> u32 { 1 }',                                       // 2
+            'pub fn later(x: u32) -> u32 { x }',                                // 3
+            'pub fn f() {',                                                     // 4
+            '    guarded! {',                                                   // 5
+            '        let a = work();',                                          // 6
+            '    }',                                                            // 7
+            '    guarded!(work());',                                            // 8
+            '    let b = guarded! { work() };',                                 // 9
+            '    guarded! { later(1) }',                                        // 10
+            '    let y = later(2);',                                            // 11
+            '    let n = stringify!(later(work()));',                           // 12
+            '    let c = concat!("x", stringify!(work()));',                    // 13
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:guarded', 'src/lib.rs'), [5, 8, 9, 10]);
+    // the statement after a macro in braces is a statement of its own; text handed to stringify! is not code
+    assert.deepEqual(at('src/lib.rs:work', 'src/lib.rs'), [6, 8, 9]);
+    assert.deepEqual(at('src/lib.rs:later', 'src/lib.rs'), [10, 11]);
+});
+
+test('rust: of the impls of a trait for standard types, the named type\'s own comes first and two sequences stay undecided', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\n',
+        'src/lib.rs': [
+            'pub trait Encode { fn encode(&self) -> usize; }',                  // 1
+            'impl Encode for Vec<u8> { fn encode(&self) -> usize { 1 } }',      // 2
+            'impl Encode for [u16] { fn encode(&self) -> usize { 2 } }',        // 3
+            'impl Encode for String { fn encode(&self) -> usize { 3 } }',       // 4
+            'impl Encode for str { fn encode(&self) -> usize { 4 } }',          // 5
+            'pub fn f(a: Vec<u8>, b: &[u16], s: String, t: &str) -> usize {',   // 6
+            '    a.encode() + b.encode()',                                      // 7
+            '        + s.encode()',                                             // 8
+            '        + t.encode()',                                             // 9
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:String.encode', 'src/lib.rs'), [8]);
+    assert.deepEqual(at('src/lib.rs:str.encode', 'src/lib.rs'), [9]);
+    assert.deepEqual(at('src/lib.rs:Vec.encode', 'src/lib.rs'), []);
+    // one of the repository's impls runs there: not a call that leaves it
+    assert.equal(at.store.get("SELECT COUNT(*) n FROM refs_unbound WHERE name = 'encode'").n, 0);
+    assert.equal(at.store.get("SELECT COUNT(*) n FROM refs WHERE name = 'encode' AND kind = 'call' AND dst_id IS NULL AND line = 7").n, 2);
+});
+
+test('rust: a name bound earlier in a chain of lets is that local in the rest of the condition', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': '[package]\nname = "app"\nedition = "2024"\n',
+        'src/lib.rs': [
+            'pub fn a() -> u32 { 1 }',                                          // 1
+            'pub fn f(_x: u32) -> Option<u32> { None }',                        // 2
+            'pub fn apply(g: fn() -> u32) -> u32 { g() }',                      // 3
+            'pub fn run(x: Option<u32>) {',                                     // 4
+            '    if let Some(a) = x && let Some(b) = f(a) { let _ = (a, b); }', // 5
+            '    if let Some(c) = Some(apply(a)) { let _ = c; }',               // 6
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:a', 'src/lib.rs'), [6]);
 });

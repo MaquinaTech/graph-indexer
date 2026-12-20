@@ -168,10 +168,26 @@ function launch(meta, args, files, file) {
     return new Promise((resolve) => {
         const competitor = SESSION_ARMS[meta.arm]?.competitor;
         const child = spawn(claude, args, { cwd: meta.inRepo ? meta.checkout : meta.runDir, stdio: ['ignore', 'pipe', 'pipe'], env: competitor ? sessionEnv(competitor, envFor(meta)) : envFor(meta) });
-        child.stdout.pipe(out);
+        child.stdout.pipe(out, { end: false });
         let err = '';
         child.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
-        child.on('close', (c) => { if (c) fs.writeFileSync(path.join(meta.runDir, 'headless.stderr'), err); resolve(c); });
+        // GI_SESSION_WALL_MIN: a wall-clock ceiling per session, the same for every arm. For a model that is
+        // never charged (a local one, where --max-budget-usd never trips) and may not stop on its own. The
+        // session is stopped and its transcript closed with a result event, graded as it stands
+        // (grade-batch treats it like the spending ceiling).
+        const wallMin = Number(process.env.GI_SESSION_WALL_MIN || 0);
+        let timedOut = false;
+        const timer = wallMin > 0 ? setTimeout(() => {
+            timedOut = true;
+            child.kill('SIGTERM');
+            setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 15000).unref();
+        }, wallMin * 60000) : null;
+        child.on('close', (c) => {
+            if (timer) clearTimeout(timer);
+            if (c) fs.writeFileSync(path.join(meta.runDir, 'headless.stderr'), err);
+            const tail = timedOut ? JSON.stringify({ type: 'result', subtype: 'error_max_wall_time', is_error: true, wall_minutes: wallMin }) + '\n' : '';
+            out.end(tail, () => resolve(c));
+        });
         child.on('error', (e) => { fs.writeFileSync(path.join(meta.runDir, 'headless.stderr'), String(e)); resolve(-1); });
     });
 }
@@ -180,6 +196,12 @@ async function runOne(meta) {
     const { args, files } = commandFor(meta, { bin: usesIndex(meta.arm) ? giBin(label) : null });
     const agent = `h-${meta.runId.replace(/[^\w.+-]/g, '_')}-${Date.now().toString(36)}`;
     if (dry) { console.log(`${agent}\t${claude} ${args.map(a => JSON.stringify(a)).join(' ')}`); return; }
+    // GI_PRE_SESSION_CMD: run before every session, outside its clock (e.g. restart a local model server so
+    // every session starts from the same memory state and an empty prompt cache)
+    if (process.env.GI_PRE_SESSION_CMD) {
+        const r = spawnSync('/bin/sh', ['-c', process.env.GI_PRE_SESSION_CMD], { stdio: 'inherit' });
+        if (r.status !== 0) throw new Error(`GI_PRE_SESSION_CMD exited ${r.status} before ${meta.runId}`);
+    }
     // registered before it starts: grade-batch only grades it once its transcript shows it finished
     fs.appendFileSync(tsv, `${agent}\t${meta.runId}\n`);
     const t0 = Date.now();

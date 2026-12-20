@@ -1,0 +1,17 @@
+{
+  "target": {
+    "file": "src/tui/light.go",
+    "cls": "LightRenderer",
+    "name": "flush",
+    "newName": "flushChecked",
+    "params": 0
+  },
+  "decoys": [
+    {
+      "file": "src/terminal.go",
+      "cls": "Terminal",
+      "name": "flush",
+      "params": 0
+    }
+  ]
+}

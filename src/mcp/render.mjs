@@ -27,7 +27,8 @@ export function codeBlock(lines, from, to, { highlight = null, maxLines = 400 } 
     for (let i = a; i <= b; i++) {
         if (shown >= maxLines) { out.push(`${' '.repeat(w)}  … ${b - i + 1} more lines (${i}-${b})`); break; }
         const mark = highlight?.has(i) ? '›' : ' ';
-        out.push(`${String(i).padStart(w)}${mark} ${clip(lines[i - 1].replace(/\t/g, '    '))}`);
+        // the line as it is in the file, tabs included: an edit has to match it character for character
+        out.push(`${String(i).padStart(w)}${mark} ${clip(lines[i - 1])}`);
         shown++;
     }
     return out.join('\n');

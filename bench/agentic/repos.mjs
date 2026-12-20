@@ -38,6 +38,26 @@ export const REPOS = {
         language: 'go',
         testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module, `go vet ./...` also compiles the tests, and `go test ./modules/caddyhttp/...` runs the tests of one directory tree.',
     },
+    // Go repositories no resolution rule was written against (the held-out half of the Go work):
+    // generated questions and refactors, graded by the Go type checker like caddy's
+    fzf: {
+        source: path.join(WORK, 'repos-held-go', 'fzf'),
+        fetch: `git clone https://github.com/junegunn/fzf.git ${path.join(WORK, 'repos-held-go', 'fzf')} && (cd ${path.join(WORK, 'repos-held-go', 'fzf')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
+    },
+    cobra: {
+        source: path.join(WORK, 'repos-held-go', 'cobra'),
+        fetch: `git clone https://github.com/spf13/cobra.git ${path.join(WORK, 'repos-held-go', 'cobra')} && (cd ${path.join(WORK, 'repos-held-go', 'cobra')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
+    },
+    raft: {
+        source: path.join(WORK, 'repos-held-go', 'raft'),
+        fetch: `git clone https://github.com/hashicorp/raft.git ${path.join(WORK, 'repos-held-go', 'raft')} && (cd ${path.join(WORK, 'repos-held-go', 'raft')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
+    },
     // a product monorepo (NestJS server, React front, shared package), not a library; graded with
     // its own TypeScript program: GI_TSCONFIG=bench/agentic/tsconfig/twenty.json
     twenty: {

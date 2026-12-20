@@ -77,9 +77,9 @@ export class Indexer {
         }
         // an interrupted run may have written files whose references were never resolved
         this.resolveAll = s.getMeta('resolve_pending') === '1';
-        const files = s.all('SELECT id, path, lang, package, is_test, deps FROM files ORDER BY path');
+        const files = s.all('SELECT id, path, lang, package, is_test, build_off, deps FROM files ORDER BY path');
         for (const f of files) {
-            this.table.addFile({ id: f.id, path: f.path, lang: f.lang, package: f.package, isTest: !!f.is_test });
+            this.table.addFile({ id: f.id, path: f.path, lang: f.lang, package: f.package, isTest: !!f.is_test, buildOff: !!f.build_off });
             this.deps.set(f.id, f.deps ? new Uint32Array(f.deps.buffer.slice(f.deps.byteOffset, f.deps.byteOffset + f.deps.byteLength)) : EMPTY_DEPS);
         }
         this.modulesFp = s.getMeta('modules_fp');
@@ -87,12 +87,14 @@ export class Indexer {
             this.table.addSym(rowToSym(r));
         }
         // the interfaces a Go type satisfies implicitly are stored only as `~structural` edges
-        for (const r of s.all("SELECT DISTINCT src_id, name FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'")) {
+        // (as `~#id` among its bases: the interface itself, not whichever type of its name is in reach)
+        for (const r of s.all("SELECT DISTINCT src_id, name, dst_id FROM refs WHERE kind = 'inherit' AND recv_type = '~structural' AND dst_id IS NOT NULL")) {
             const ty = this.table.sym(r.src_id);
             if (!ty) continue;
             ty.declaredBases ??= [...ty.bases];
             ty.structural ??= new Set();
-            if (!ty.bases.includes(r.name)) { ty.bases.push(r.name); ty.structural.add(r.name); }
+            const base = '~#' + r.dst_id;
+            if (!ty.declaredBases.includes(r.name) && !ty.bases.includes(base)) { ty.bases.push(base); ty.structural.add(base); }
         }
         const imps = new Map();
         for (const r of s.all('SELECT file_id, source, imported, local, reexport, wildcard, line, target_file_id, target_dir, target_path FROM imports ORDER BY rowid')) {
@@ -499,6 +501,7 @@ export class Indexer {
         const lines = lineStarts(source);
         const isTest = spec.testFile?.test(rel) ? 1 : 0;
         const pkg = fileInfo?.package ?? null;
+        const buildOff = fileInfo?.buildOff ? 1 : 0;
         let fileId;
         let oldSyms = [];
         let before = null; // what the rest of the repository could read of this file before the change
@@ -510,19 +513,20 @@ export class Indexer {
                 imports: importsKey(Map.prototype.get.call(t.imports, fileId) ?? []),
                 fields: fieldsByOwner(t.fieldRows.get(fileId) ?? []),
                 pkg: t.file(fileId)?.package ?? null,
+                buildOff: t.file(fileId)?.buildOff ? 1 : 0,
             };
             for (const o of oldSyms) { s.run('DELETE FROM fts WHERE rowid = ?', o.id); s.run('DELETE FROM doc_fts WHERE rowid = ?', o.id); }
             s.run('DELETE FROM file_fts WHERE rowid = ?', fileId);
             for (const tb of ['symbols', 'refs', 'refs_unbound', 'imports', 'fields']) s.run(`DELETE FROM ${tb} WHERE file_id = ?`, fileId);
-            s.run('UPDATE files SET lang = ?, size = ?, mtime_ms = ?, hash = ?, lines = ?, package = ?, is_test = ?, parse_errors = ?, parse_error_lines = ?, indexed_at = ? WHERE id = ?',
-                spec.id, st.size, Math.floor(st.mtimeMs), hash, lines.length, pkg, isTest, errors, errorLines?.length ? JSON.stringify(errorLines) : null, Date.now(), fileId);
+            s.run('UPDATE files SET lang = ?, size = ?, mtime_ms = ?, hash = ?, lines = ?, package = ?, is_test = ?, build_off = ?, parse_errors = ?, parse_error_lines = ?, indexed_at = ? WHERE id = ?',
+                spec.id, st.size, Math.floor(st.mtimeMs), hash, lines.length, pkg, isTest, buildOff, errors, errorLines?.length ? JSON.stringify(errorLines) : null, Date.now(), fileId);
             t.removeFile(fileId);
         } else {
-            const r = s.run('INSERT INTO files (path, lang, size, mtime_ms, hash, lines, package, is_test, parse_errors, parse_error_lines, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                rel, spec.id, st.size, Math.floor(st.mtimeMs), hash, lines.length, pkg, isTest, errors, errorLines?.length ? JSON.stringify(errorLines) : null, Date.now());
+            const r = s.run('INSERT INTO files (path, lang, size, mtime_ms, hash, lines, package, is_test, build_off, parse_errors, parse_error_lines, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                rel, spec.id, st.size, Math.floor(st.mtimeMs), hash, lines.length, pkg, isTest, buildOff, errors, errorLines?.length ? JSON.stringify(errorLines) : null, Date.now());
             fileId = Number(r.lastInsertRowid);
         }
-        t.addFile({ id: fileId, path: rel, lang: spec.id, package: pkg, isTest: !!isTest });
+        t.addFile({ id: fileId, path: rel, lang: spec.id, package: pkg, isTest: !!isTest, buildOff: !!buildOff });
 
         // stable ids: reuse by (qname, kind, ordinal)
         const oldByKey = new Map(oldSyms.map(o => [o.qname + '\0' + o.kind + '\0' + o.ordinal, o.id]));
@@ -607,7 +611,7 @@ export class Indexer {
             this.#emitFile(fileId, after, emit);
             emit('P', rel);
         } else {
-            const moved = before.pkg !== pkg; // another package: every definition is a different one to its users
+            const moved = before.pkg !== pkg || before.buildOff !== buildOff; // another package, or in or out of the default build: every definition is a different one to its users
             for (const [id, o] of before.snap) {
                 const n = after.get(id);
                 if (!n || n.sig !== o.sig || moved) { this.#emitSym(fileId, o, emit); if (n) this.#emitSym(fileId, n, emit); }
@@ -660,11 +664,11 @@ export class Indexer {
     /** Take Go's implicit implementations out of the table and the store (they are derived again after resolution). */
     #stripStructural() {
         const s = this.store, t = this.table;
-        const old = s.all("SELECT DISTINCT src_id, name FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'");
+        const old = s.all("SELECT DISTINCT src_id FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'");
         s.run("DELETE FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'");
         for (const o of old) {
             const sym = t.sym(o.src_id);
-            if (sym && sym.structural?.has(o.name)) { sym.bases = sym.bases.filter(b => b !== o.name || sym.declaredBases?.includes(b)); sym.structural.delete(o.name); }
+            if (sym?.structural?.size) { sym.bases = sym.bases.filter(b => !sym.structural.has(b)); sym.structural.clear(); }
         }
     }
 
@@ -679,12 +683,14 @@ export class Indexer {
         const s = this.store, t = this.table;
         s.tx(() => {
             const goFile = (fid) => t.file(fid)?.lang === 'go';
+            const isAlias = (sym) => !!sym.type && new RegExp(`^${sym.name}\\s*(?:\\[[^\\]]*\\])?\\s*=`).test(s.get('SELECT sig FROM symbols WHERE id = ?', sym.id)?.sig ?? '');
             const dirOf = (fid) => { const f = t.file(fid); return f ? path.posix.dirname(f.path) : null; };
             const ifaces = [], types = [];
             for (const sym of t.syms.values()) {
                 if (!goFile(sym.fileId)) continue;
                 if (sym.kind === 'interface') ifaces.push(sym);
-                else if (sym.kind === 'struct' || sym.kind === 'type' || sym.kind === 'class') types.push(sym);
+                // (an alias, `type A = pkg.B`, is no type of its own: B is the one that implements)
+                else if (sym.kind === 'struct' || sym.kind === 'class' || (sym.kind === 'type' && !isAlias(sym))) types.push(sym);
             }
             if (!ifaces.length || !types.length) return;
             // in the table's canonical order, whatever order the files were indexed in
@@ -694,6 +700,16 @@ export class Indexer {
             for (const i of ifaces) (ifaceByName.get(i.name) ?? ifaceByName.set(i.name, []).get(i.name)).push(i);
             // a method's signature shape (see go.mjs methodShape); null when unreadable, which matches any
             const shapeOf = (m) => this.resolver.specs.go?.methodShape?.(s.get('SELECT sig FROM symbols WHERE id = ?', m.id)?.sig, m.name) ?? null;
+            // an embedded name that is an interface of the standard library (`io.Writer`, under whatever name the
+            // file imports `io`; `error`): its methods
+            const std = (base, fileId) => {
+                const spec = this.resolver.specs.go;
+                if (!spec?.stdInterface) return null;
+                const dot = base.indexOf('.');
+                if (dot < 0) return spec.stdInterface(base);
+                const imp = (t.imports.get(fileId) ?? []).find(x => x.local === base.slice(0, dot) && x.targetFileId == null && x.targetDir == null);
+                return imp ? spec.stdInterface(imp.source + base.slice(dot)) : null;
+            };
             // methods of an interface (name → shape), following embedded interfaces declared in the same package
             const methodSet = (i, seen = new Set()) => {
                 const out = new Map();
@@ -703,7 +719,10 @@ export class Indexer {
                     const m = ids.map(id => t.sym(id)).find(x => x?.kind === 'method');
                     if (m) out.set(n, shapeOf(m));
                 }
-                for (const b of i.declaredBases ?? i.bases ?? []) for (const e of ifaceByName.get(b) ?? []) if (dirOf(e.fileId) === dirOf(i.fileId)) for (const [n, sh] of methodSet(e, seen)) if (!out.has(n)) out.set(n, sh);
+                for (const b of i.declaredBases ?? i.bases ?? []) {
+                    for (const e of ifaceByName.get(b) ?? []) if (dirOf(e.fileId) === dirOf(i.fileId)) for (const [n, sh] of methodSet(e, seen)) if (!out.has(n)) out.set(n, sh);
+                    for (const [n, sh] of std(b, i.fileId) ?? []) if (!out.has(n)) out.set(n, sh);
+                }
                 return out;
             };
             // methods per type (methods live outside the type body in Go: owner = type name), plus
@@ -727,6 +746,8 @@ export class Indexer {
                 for (const b of ty.declaredBases ?? ty.bases ?? []) {
                     const e = this.resolver.resolveTypeName(b, ty.fileId);
                     if (e && e.id !== ty.id) for (const [n, sh] of promoted(t.sym(e.id) ?? e, depth + 1, seen)) if (!out.has(n)) out.set(n, sh);
+                    // `struct { io.Writer }`: the embedded interface's methods are the struct's
+                    if (!e) for (const [n, sh] of std(b, ty.fileId) ?? []) if (!out.has(n)) out.set(n, sh);
                 }
                 return out;
             };
@@ -738,17 +759,21 @@ export class Indexer {
             for (const i of ifaces) {
                 const need = [...methodSet(i)];
                 if (!need.length) continue;
+                // a method that is not exported is its package's: only a type declared there has it
+                const local = need.some(([n]) => !/^[A-Z]/.test(n)) ? dirOf(i.fileId) : null;
                 need.sort((a, b) => (byMethod.get(a[0])?.size ?? 0) - (byMethod.get(b[0])?.size ?? 0));
                 const cands = byMethod.get(need[0][0]);
                 if (!cands) continue;
                 for (const tyId of cands.keys()) {
                     if (!need.every(([n, sh]) => byMethod.get(n)?.has(tyId) && fits(sh, byMethod.get(n).get(tyId)))) continue;
                     const ty = t.sym(tyId);
+                    if (local != null && dirOf(ty.fileId) !== local) continue;
                     s.run("INSERT INTO refs (file_id, src_id, name, kind, line, col, recv, recv_type, dst_id, conf, ncand) VALUES (?, ?, ?, 'inherit', ?, 0, NULL, '~structural', ?, 0.8, 1)",
                         ty.fileId, ty.id, i.name, ty.startLine, i.id);
                     ty.declaredBases ??= [...ty.bases];
                     ty.structural ??= new Set();
-                    if (!ty.bases.includes(i.name)) { ty.bases.push(i.name); ty.structural.add(i.name); }
+                    const base = '~#' + i.id;
+                    if (!ty.declaredBases.includes(i.name) && !ty.bases.includes(base)) { ty.bases.push(base); ty.structural.add(base); }
                 }
             }
         });

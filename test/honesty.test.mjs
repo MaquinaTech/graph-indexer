@@ -121,8 +121,10 @@ test('the unbound footer says why unrelated same-name calls can be ignored', asy
 test('unknown receivers in files that use a subclass inheriting the member are worth checking', async () => {
     const out = await callTool(intel, 'find_references', { symbol: 'TcpSocket.sendMessage' });
     assert.match(out, /Possibly missed[\s\S]*test\/connection\.spec\.ts:4/);
+    // for a type the file never mentions the same call is named as one that can be left out, not as one to check
     const other = await callTool(intel, 'find_references', { symbol: 'KafkaServer.sendMessage' });
-    assert.doesNotMatch(other, /connection\.spec\.ts:4/);
+    assert.doesNotMatch(other, /Possibly missed/);
+    assert.match(other, /Unbound: 1 other [^\n]*none is likely to be a call to it: test\/connection\.spec\.ts:4/);
 });
 
 test('instanceof narrows the receiver, also after an early return', async () => {
@@ -159,7 +161,8 @@ test('find_references keeps to a path', async () => {
 
 test('a call list with nothing left unbound says it is complete', async () => {
     const out = await callTool(intel, 'find_references', { symbol: 'Injector.loadInstance' });
-    assert.match(out, /Complete: every "loadInstance\(…\)" call in the indexed files is bound to this definition/);
+    assert.match(out, /Complete: every "loadInstance\(…\)" call in the indexed files, tests included, is bound to this definition/);
+    assert.match(out, /call\s+in Injector\.loadProvider:3 /, 'each use names the definition it is in and the line that declares it');
     const set = await callTool(intel, 'find_references', { symbol: 'HandlerStorage.set' });
     assert.doesNotMatch(set, /Complete:/);
 });
