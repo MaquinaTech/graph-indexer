@@ -155,6 +155,13 @@ function declaredTypeParams(sig, name) {
         .filter(Boolean).map(q => ({ name: q[1], bound: (q[2] ?? q[3] ?? '').trim() || null }));
 }
 
+/** The names of the type parameters a callable declares itself (`name<T, U extends X>(…)`), from its signature. */
+function ownTypeParams(sig, name) {
+    const m = sig ? new RegExp('(?:^|[^\\w$])' + escapeRegExp(name) + '\\s*<').exec(sig) : null;
+    const g = m ? angleGroup(sig, m.index + m[0].length - 1) : null;
+    return g ? splitTopLevel(g.inner).map(x => /^(?:(?:in|out|const)\s+)*([A-Za-z_$][\w$]*)/.exec(x.trim())?.[1]).filter(Boolean) : [];
+}
+
 /** The type arguments a class or interface passes to what it extends or implements, from its signature: base name → argument texts. */
 function heritageArguments(sig, name) {
     const out = new Map();
@@ -188,7 +195,8 @@ export function paramTypeTexts(sig, name, i) {
     const called = /^[A-Za-z_$][\w$]*/.exec(param)?.[0] ?? null; // none for a pattern (`{ a, b }: {…}`)
     // `A & B` is every type it names; so, for the keys of a literal passed there, is `A | B` (the key says which)
     const parts = splitTopLevel(type, '&').map(s => s.trim()).filter(Boolean);
-    const types = type.includes('=>') ? parts : parts.flatMap(s => { const alts = splitTopLevel(s, '|').map(x => x.trim()).filter(x => x && !/^(?:null|undefined|void)$/.test(x)); return alts.length ? alts : [s]; });
+    // (one with an alternative written in place, `{ a: A } | { b: B }`, is read whole: its fields are the callable's own)
+    const types = type.includes('=>') ? parts : parts.flatMap(s => { const alts = splitTopLevel(s, '|').map(x => x.trim()).filter(x => x && !/^(?:null|undefined|void)$/.test(x)); return alts.length && !alts.some(x => x.startsWith('{')) ? alts : [s]; });
     return { types, rest, name: called };
 }
 
@@ -447,13 +455,19 @@ export class Resolver {
             if (parent && MEMBER_HOLDERS.has(parent.kind) && parent.kind !== 'module' && (!s.owner || parent.name === s.owner)) continue;
             // a member of a class or an object written as a value (`static Proxy = class {…}`, `const api = { n: 0, next() { return this.n } }`): that value
             if (parent && (parent.kind === 'field' || parent.kind === 'property' || parent.kind === 'variable' || parent.kind === 'constant') && (CALLABLE_KINDS.has(s.kind) || s.kind === 'field' || s.kind === 'property')
-                && this.specs[this.t.file(s.fileId)?.lang]?.family === 'ecma' && this.#holdsFields(parent.id)) return { id: parent.id, name: parent.name, fileId: parent.fileId };
+                && this.specs[this.t.file(s.fileId)?.lang]?.family === 'ecma' && this.#holdsFields(parent.id) && !this.#isArrow(s)) return { id: parent.id, name: parent.name, fileId: parent.fileId };
             if (s.owner && (CALLABLE_KINDS.has(s.kind) || s.kind === 'field' || s.kind === 'property')) {
                 const typeSym = this.#typeByNameNear(s.owner, s.fileId);
                 return typeSym ? { id: typeSym.id, name: typeSym.name, fileId: typeSym.fileId } : { id: null, name: s.owner, fileId: s.fileId };
             }
         }
         return null;
+    }
+
+    /** A member written as an arrow function (`click: () => this.state`): `this` in it is the one around the value it is in. */
+    #isArrow(s) {
+        const sig = CALLABLE_KINDS.has(s.kind) && this.sigOf ? this.sigOf(s.id) : null;
+        return !!sig && sig.includes('=>') && !/\bfunction\b/.test(sig) && !/^\s*(?:(?:static|async|get|set|public|private|protected|override|readonly)\s+)*\*?\s*[\w$#'"]+\s*(?:<[^(]*>)?\s*\(/.test(sig);
     }
 
     #typeByNameNear(name, fileId) {
@@ -923,9 +937,13 @@ export class Resolver {
                 if (m.type && cur.id != null) { next = this.#typeParameter(m.type, m, cur, elem); if (next) break; }
                 if (m.type) {
                     next = this.#typeOf(m.type, m.fileId, elem);
-                    // …and fields written in place beside it (`defaults: Omit<Defaults, 'headers'> & { headers: … }`): those first
-                    if (next && next !== EXTERNAL && next !== EXTERNAL_OPEN && !elem && (next.id != null || next.allOf) && this.#holdsFields(m.id)) {
-                        next = { id: null, name: m.type, fileId: m.fileId, allOf: next.allOf ?? [next], first: { id: m.id, name: m.name, fileId: m.fileId } };
+                    // …and fields written in place beside it (`defaults: Omit<Defaults, 'headers'> & { headers: … }`): those
+                    // first, and alone where the type named beside them is not one of the repository (`IncomingMessage &
+                    // { cleanup(): void }`, `{ key: string } & T`). A callable's own are its parameters': not these.
+                    if (!elem && !CALLABLE_KINDS.has(m.kind) && this.#holdsFields(m.id)) {
+                        const own = { id: m.id, name: m.name, fileId: m.fileId };
+                        next = next && next !== EXTERNAL && next !== EXTERNAL_OPEN && (next.id != null || next.allOf)
+                            ? { id: null, name: m.type, fileId: m.fileId, allOf: next.allOf ?? [next], first: own } : own;
                     }
                     if (next) break;
                 }
@@ -1063,6 +1081,9 @@ export class Resolver {
         if (!spec?.typeArguments || !this.sigOf || !/^[A-Z][\w$]*$/.test(text) || member.parentId == null) return null;
         // a member of a callable is its parameter: the class is the callable's
         let owner = this.t.sym(member.parentId);
+        // (a callable that declares a parameter of that name itself means its own, and a static one sees none of the class's)
+        const fn = CALLABLE_KINDS.has(member.kind) ? member : owner && CALLABLE_KINDS.has(owner.kind) ? owner : null;
+        if (fn && (fn.isStatic || ownTypeParams(this.sigOf(fn.id), fn.name).includes(text))) return null;
         if (owner && CALLABLE_KINDS.has(owner.kind) && owner.parentId != null) owner = this.t.sym(owner.parentId);
         if (!owner || !TYPE_KINDS.has(owner.kind)) return null;
         const params = this.#typeParams(owner);
@@ -1102,7 +1123,7 @@ export class Resolver {
             const text = at >= 0 ? args.get(name)?.[at] : null;
             if (!text) continue;
             const n = normalizeType(text, spec);
-            if (!n || own.some(p => p.name === n)) continue; // passed through from a parameter of its own: not a type yet
+            if (!n || own.some(p => new RegExp('(?:^|[^\\w$])' + escapeRegExp(p.name) + '(?![\\w$])').test(text))) continue; // made of a parameter of its own (`Base<T>`, `Base<T[]>`): not a type yet
             const t = this.#typeOf(n, from.fileId);
             if (t && t !== EXTERNAL && t !== EXTERNAL_OPEN) return t;
         }

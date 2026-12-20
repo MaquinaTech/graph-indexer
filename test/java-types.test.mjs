@@ -197,3 +197,84 @@ test('java: overloads of one arity are not one family; an annotation line above 
     assert.deepEqual(at('src/p/Multi.java', 'Impl.put', 'src/p/Multi.java'), [], 'put(Multi) does not override put(Map)');
     assert.deepEqual(at('src/p/Multi.java', 'Multi.add', 'src/p/Multi.java'), [8], 'add(String, int) is not an override of add(String)');
 });
+
+test('java: a nested type named through its outer one is that one, where the class nests a type of the same name', async (t) => {
+    const at = await repo(t, {
+        'src/p/Connection.java': [
+            'package p;',                                                               // 1
+            'public interface Connection {',
+            '    interface Base<T extends Base<T>> { T header(String n, String v); }',  // 3
+            '    interface Request extends Base<Request> { int maxBodySize(); }',
+            '    interface Response extends Base<Response> { String parse(); }',        // 5
+            '}',
+        ].join('\n'),
+        'src/p/HttpConnection.java': [
+            'package p;',                                                               // 1
+            'public class HttpConnection implements Connection {',
+            '    private HttpConnection.Request req;',                                  // 3
+            '    private Connection.Response res;',
+            '    private static abstract class Base<T extends Connection.Base<T>> implements Connection.Base<T> {',   // 5
+            '        public T header(String n, String v) { return null; }',
+            '    }',
+            '    public static class Request extends HttpConnection.Base<Connection.Request> implements Connection.Request {',   // 8
+            '        public int maxBodySize() { return 0; }',
+            '    }',                                                                    // 10
+            '    public static class Response extends HttpConnection.Base<Connection.Response> implements Connection.Response {',
+            '        public String parse() { return ""; }',
+            '    }',
+            '    String run(Connection.Request plain) {',                               // 14
+            '        req.header("a", "b");',
+            '        int n = req.maxBodySize() + plain.maxBodySize();',                 // 16
+            '        Connection.Response other = new HttpConnection.Response();',
+            '        java.util.List<String> xs = new java.util.ArrayList<>();',         // 18
+            '        return res.parse() + other.parse();',
+            '    }',
+            '}',
+        ].join('\n'),
+    });
+    const F = 'src/p/HttpConnection.java';
+    // the interface, not the class of the same name next to the use
+    assert.deepEqual(at('src/p/Connection.java', 'Connection.Request', F), [8, 8, 14]);
+    assert.deepEqual(at('src/p/Connection.java', 'Connection.Response', F), [4, 11, 11, 17]);
+    assert.deepEqual(at(F, 'HttpConnection.Request', F), [3]);
+    assert.deepEqual(at(F, 'HttpConnection.Response', F), [17]);
+    // so the method of the interface and the one that implements it are one family
+    assert.deepEqual(at('src/p/Connection.java', 'Connection.Request.maxBodySize', F), [16, 16]);
+    assert.deepEqual(at('src/p/Connection.java', 'Connection.Base.header', F), [15]);
+    assert.deepEqual(at('src/p/Connection.java', 'Connection.Response.parse', F), [19, 19]);
+});
+
+test('java: a method reference names the method; a call to a method of the class is that method, whatever its name', async (t) => {
+    const at = await repo(t, {
+        'src/p/Evaluator.java': [
+            'package p;',                                                               // 1
+            'import java.util.*;',
+            'public abstract class Evaluator {',                                        // 3
+            '    protected int cost() { return 5; }',
+            '    static int rank(Evaluator e) { return 1; }',                           // 5
+            '    private Evaluator.@Deprecated Tag last;',
+            '    public static final class Tag extends Evaluator {',                    // 7
+            '        public static Tag valueOf(String a) { return valueOf(a, "x"); }',
+            '        public static Tag valueOf(String a, String b) { return null; }',   // 9
+            '        public String toString() { return String.valueOf(1) + valueOf("a"); }',
+            '        int size() { return 0; }',                                         // 11
+            '    }',
+            '    void sort(List<Evaluator> xs, Evaluator one) {',                       // 13
+            '        xs.sort(Comparator.comparingInt(Evaluator::cost));',
+            '        xs.sort(Comparator.comparingInt(Evaluator::rank));',               // 15
+            '        Runnable r = one::cost;',
+            '        Runnable q = this::cost;',                                         // 17
+            '        int n = last.size();',
+            '    }',
+            '}',
+        ].join('\n'),
+    });
+    const F = 'src/p/Evaluator.java';
+    assert.deepEqual(at(F, 'Evaluator.cost', F), [14, 16, 17]);
+    assert.deepEqual(at(F, 'Evaluator.rank', F), [15]);
+    // `valueOf` is the library's on a library type, the class's own inside the class, by its arguments
+    assert.deepEqual(at(F, 'Evaluator.Tag.valueOf', F, 8), [10]);
+    assert.deepEqual(at(F, 'Evaluator.Tag.valueOf', F, 9), [8]);
+    // an annotation inside a type is not part of its name
+    assert.deepEqual(at(F, 'Evaluator.Tag.size', F), [18]);
+});

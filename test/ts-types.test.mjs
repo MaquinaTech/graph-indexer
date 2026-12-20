@@ -207,3 +207,114 @@ test('typescript: a workspace package is read from its source, whatever its entr
     assert.deepEqual(at('packages/engine/lib/server.ts:Server.attach', 'packages/app/src/index.ts'), [3]);
     assert.deepEqual(at('packages/engine/lib/server.ts:Server', 'packages/app/src/index.ts'), [2, 4]);
 });
+
+// ── found by the independent review of the rules above ───────────────────────────────
+
+test('typescript: fields written in place are a member\'s, never a method\'s parameters\'; they stand alone beside a type of another package', async (t) => {
+    const at = await repo(t, {
+        'src/first.ts': [
+            "import { IncomingMessage } from 'http';",                                   // 1
+            'export interface Result { total: number; label: string }',
+            'export interface Flags { timeout: number }',                                // 3
+            'export type Entry<T> = { kind: string; metadata: { key: string } & T };',
+            'export class Maker {',                                                      // 5
+            '  private req!: IncomingMessage & { cleanup: () => void };',
+            '  constructor(private readonly flags: Flags & { single?: boolean } = {} as any) {}',   // 7
+            '  make(opts: { label: string }): Result { return null as any; }',
+            '  run(e: Entry<Flags>) { this.req.cleanup(); return this.flags.single || this.flags.timeout || e.metadata.key; }',   // 9
+            '}',
+            'export function use(m: Maker) {',                                           // 11
+            "  m.make({ label: 'a' }).label;",
+            "  const r = m.make({ label: 'b' });",                                       // 13
+            '  return r.label;',
+            '}',
+        ].join('\n'),
+    });
+    const F = 'src/first.ts';
+    assert.deepEqual(at(F + ':Result.label', F), [12, 14]);
+    assert.deepEqual(at(F + ':Maker.make.label', F), [12, 13]);
+    assert.deepEqual(at(F + ':Maker.req.cleanup', F), [9]);
+    assert.deepEqual(at(F + ':Maker.flags.single', F), [9]);
+    assert.deepEqual(at(F + ':Flags.timeout', F), [9]);
+    assert.deepEqual(at(F + ':Entry.metadata.key', F), [9]);
+});
+
+test('typescript: a type parameter is the class\'s only where the class\'s is meant', async (t) => {
+    const at = await repo(t, {
+        'src/tp.ts': [
+            'export interface Gamma { gamma: number }',                                  // 1
+            'export class Entity { id = 0; }',
+            'export interface User { userName: string }',                                // 3
+            'export class Box<T extends Gamma> {',
+            '  static of<T>(v: T) { return v; }',                                        // 5
+            '  put<T>(o: T): void {}',
+            '  add(o: T): void {}',                                                      // 7
+            '}',
+            'export class Base<T> { items!: T; }',                                       // 9
+            'export class Repo<Entity> extends Base<Entity[]> {}',
+            'export class UserRepo extends Repo<User> { go() { return this.items[0].id; } }',   // 11
+            'export function run(x: Box<Gamma>) {',
+            '  Box.of({ gamma: 1 });',                                                   // 13
+            '  x.put({ gamma: 3 });',
+            '}',
+        ].join('\n'),
+    });
+    // a method that declares `T` itself, and a static one, do not mean the class's
+    assert.deepEqual(at('src/tp.ts:Gamma.gamma', 'src/tp.ts'), []);
+    // `Base<Entity[]>` passes the parameter named Entity, not the class of that name
+    assert.deepEqual(at('src/tp.ts:Entity.id', 'src/tp.ts'), []);
+});
+
+test('typescript: `this` in an arrow function, a union of types written in place, names a constructor declares again', async (t) => {
+    const at = await repo(t, {
+        'src/panel.ts': [
+            'export class Panel {',                                                      // 1
+            '  state = 0;',
+            "  handlers: { state: string; click: () => number; press(): string } = { state: 'x', click: () => this.state, press() { return this.state; } };",   // 3
+            '}',
+            'export function conf(opts: { alpha: number; beta: string } | { gamma: boolean }) {}',   // 5
+            "conf({ alpha: 1, beta: 'x' });",
+            'conf({ gamma: true });',                                                    // 7
+            'export class Gen {',
+            '  constructor(private nsp: string, private other: string) {',               // 9
+            '    function* nsp() { yield other; }',
+            '    nsp();',                                                                // 11
+            '    const f = function other() { return 1; };',
+            '  }',
+            '}',
+        ].join('\n'),
+    });
+    const F = 'src/panel.ts';
+    assert.deepEqual(at(F + ':Panel.state', F), [3]);
+    assert.deepEqual(at(F + ':Panel.handlers.state', F), [3]); // (the method written in the literal: its `this` is the literal)
+    assert.deepEqual(at(F + ':conf.alpha', F), [6]);
+    assert.deepEqual(at(F + ':conf.gamma', F), [7]);
+    assert.deepEqual(at(F + ':Gen.nsp', F), []);
+    assert.deepEqual(at(F + ':Gen.other', F), []);
+});
+
+test('typescript: a doc comment names what the file declares under that name, whatever another file calls the same', async (t) => {
+    const at = await repo(t, {
+        'src/other.ts': 'export class Widget { size = 1 }\nexport class Gadget {}\n',
+        'src/bundle.js': [
+            'var Widget = /*#__PURE__*/function () { function Widget(opts) { this.size = opts; } return Widget; }();',   // 1
+            'const Gadget = function () {};',
+            '/**',                                                                       // 3
+            ' * @see Widget',
+            ' * @param {Widget} w',                                                      // 5
+            ' * @param {Gadget} g',
+            ' */',                                                                       // 7
+            'function make(w, g) { return new Widget(1); }',
+        ].join('\n'),
+        'src/k.ts': [
+            'export const MAX_SIZE = 10;',                                               // 1
+            'export function Helper() {}',
+            '/** See {@link MAX_SIZE} and {@link Helper}. */',                           // 3
+            'export function f() {}',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/other.ts:Widget', 'src/bundle.js'), []);
+    assert.deepEqual(at('src/other.ts:Gadget', 'src/bundle.js'), []);
+    assert.deepEqual(at('src/k.ts:MAX_SIZE', 'src/k.ts'), [3]);
+    assert.deepEqual(at('src/k.ts:Helper', 'src/k.ts'), [3]);
+});

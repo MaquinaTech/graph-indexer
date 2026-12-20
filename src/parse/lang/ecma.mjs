@@ -572,7 +572,8 @@ function parameterPropertyRefs(root) {
         if (!own.size) continue;
         // declared again in the body (a local, a parameter of an inner function): not the field there, so not read at all
         const again = (n) => { for (const x of [n, ...n.descendantsOfType(['identifier', 'shorthand_property_identifier_pattern'])]) if (own.has(x.text) && (x.type === 'identifier' || x.type === 'shorthand_property_identifier_pattern')) own.delete(x.text); };
-        for (const d of body.descendantsOfType(['variable_declarator', 'required_parameter', 'optional_parameter', 'catch_clause', 'function_declaration', 'class_declaration', 'arrow_function', 'for_in_statement'])) {
+        for (const d of body.descendantsOfType(['variable_declarator', 'required_parameter', 'optional_parameter', 'catch_clause', 'function_declaration', 'generator_function_declaration',
+            'function_expression', 'function', 'generator_function', 'class_declaration', 'abstract_class_declaration', 'class', 'enum_declaration', 'arrow_function', 'for_in_statement'])) {
             const n = d.type === 'catch_clause' || d.type === 'arrow_function' ? d.childForFieldName('parameter')
                 : d.type === 'for_in_statement' ? d.childForFieldName('left')
                 : d.childForFieldName('name') ?? d.childForFieldName('pattern');

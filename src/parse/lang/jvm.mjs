@@ -2,6 +2,8 @@ import { simpleParamType } from '../arity.mjs';
 /** Java extraction spec (Kotlin/Scala live in their own modules). */
 
 const T = (cap) => `[(type_identifier) @${cap} (generic_type (type_identifier) @${cap}) (scoped_type_identifier (type_identifier) @${cap} .) (generic_type (scoped_type_identifier (type_identifier) @${cap} .))]`;
+// …as a reference: `Outer.Inner` keeps what it is qualified by (`implements Connection.Request` inside a class that nests a Request of its own)
+const TQ = `[(type_identifier) @name (generic_type (type_identifier) @name) (scoped_type_identifier . (_) @recv (type_identifier) @name .) (generic_type (scoped_type_identifier . (_) @recv (type_identifier) @name .))]`;
 
 const JAVA_QUERY = `
 (class_declaration name: (identifier) @name) @def.class
@@ -21,15 +23,16 @@ const JAVA_QUERY = `
 
 (method_invocation !object name: (identifier) @name) @ref.call
 (method_invocation object: (_) @recv name: (identifier) @name) @ref.call
-(object_creation_expression type: ${T('name')}) @ref.new
-(superclass ${T('name')}) @ref.inherit
-(super_interfaces (type_list ${T('name')})) @ref.inherit
-(object_creation_expression type: ${T('name')} (class_body)) @ref.inherit
-(extends_interfaces (type_list ${T('name')})) @ref.inherit
+(object_creation_expression type: ${TQ}) @ref.new
+(superclass ${TQ}) @ref.inherit
+(super_interfaces (type_list ${TQ})) @ref.inherit
+(object_creation_expression type: ${TQ} (class_body)) @ref.inherit
+(extends_interfaces (type_list ${TQ})) @ref.inherit
+(scoped_type_identifier . (_) @recv (type_identifier) @name .) @ref.type
 (type_identifier) @name @ref.type
 (marker_annotation name: (identifier) @name) @ref.decorator
 (annotation name: (identifier) @name) @ref.decorator
-(method_reference . (identifier) @recv (identifier) @name) @ref.value
+(method_reference . (_) @recv (identifier) @name) @ref.call
 ; a class named on the left of a static access: StringUtil.join(…), Token.TokenType.EOF, Foo::bar
 ; (a constant in capitals is not a class; a name that is no type of the repository resolves to nothing)
 (method_invocation object: ((identifier) @name @ref.type (#match? @name "^[A-Z]\\w*[a-z]")))
@@ -113,7 +116,9 @@ export const java = {
     opaqueCollections: true, // `Deque<Iterator<E>>` is the library's Deque, not a type the index knows
     annotationLines: true, // a bodyless declaration's signature skips the annotation lines above it
     localValues: true, // an argument named like a local or parameter is that variable
-    nestedTypes: true, // `Token.Comment` names the class Comment nested in Token
+// an annotation written inside a type (`Connection.@Nullable Response`, `List<@NonNull String>`) says nothing of what the type is
+    cleanType: (t) => t.includes('@') ? t.replace(/@[\w.]+(?:\([^()]*\))?\s*/g, '').trim() : t,
+        nestedTypes: true, // `Token.Comment` names the class Comment nested in Token
     // an anonymous class (`new Transformer<>() {…}`) is `<anonymous>`, a subclass of what it instantiates
     normalizeName: (name, d) => (d.node.type === 'object_creation_expression' ? '<anonymous>' : name),
     // an enum constant with a body (`AfterBody { boolean process(…) {…} }`) is a subclass of its enum

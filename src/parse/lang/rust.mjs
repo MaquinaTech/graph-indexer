@@ -725,6 +725,7 @@ export const rust = {
     selfNames: ['self'],
     externalReceivers: new Set(['std', 'core', 'alloc', 'fmt', 'io', 'mem', 'ptr', 'env', 'fs', 'thread', 'log', 'tracing']),
     builtinCalls: BUILTIN_MACROS,
+    builtinsAreMacros: true, // `write!(…)` is the macro whatever the file declares as `fn write`
     testFile: /(^|\/)(tests|benches)\/|_test\.rs$/,
     commentTypes: ['line_comment', 'block_comment'],
     skipBeforeDoc: new Set(['attribute_item', 'inner_attribute_item']),

@@ -848,6 +848,19 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         else if (b.type || (b.expr && b.expr !== 'null') || b.local) setLocal(ctx.scope, b.name, { opaque: true, param: !!b.local && !b.type && !b.expr, ctx, end }); // shadows outer bindings
     }
     /** A local binding of `name` (typed or not) is visible at ctx: it shadows globals and builtins. */
+    let inPlace = null;
+    /** `classIdx:field` of the fields whose type declares fields of its own in place. */
+    const inPlaceFields = () => {
+        if (inPlace) return inPlace;
+        inPlace = new Set();
+        for (const x of symbols) {
+            const holder = (x.kind === 'field' || x.kind === 'property') && x.parentIdx >= 0 ? symbols[x.parentIdx] : null;
+            if (holder && (holder.kind === 'field' || holder.kind === 'property') && holder.parentIdx >= 0) inPlace.add(holder.parentIdx + ':' + holder.name);
+        }
+        return inPlace;
+    };
+    let ownCalls = null;
+    const ownCallables = () => ownCalls ??= new Set(symbols.filter(x => CALLABLE_KINDS.has(x.kind)).map(x => x.name));
     const isDeclared = (ctx, name) => {
         for (let k = ctx.scope; ; k = scopes[k].parent) {
             if (localTypes.has(k + ':' + name)) return true;
@@ -1034,7 +1047,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
                 t = applyOps(st.name + '#~' + segs[1].name, segs[1].ops.slice(1));
             } else {
                 const nt = ctx.pos != null && narrowed.length ? narrowedAt(ctx.pos, 'this.' + segs[1].name) : null;
-                let ft = nt ?? (st.idx >= 0 ? fieldTypes.get(st.idx + ':' + segs[1].name) : null);
+                // (a field with fields written in place in its type, `req: IncomingMessage & { cleanup(): void }`, is read where those are known: the resolver)
+                let ft = nt ?? (st.idx >= 0 && !inPlaceFields().has(st.idx + ':' + segs[1].name) ? fieldTypes.get(st.idx + ':' + segs[1].name) : null);
                 if (ft) ft = boundAt(ctx.pos, ft) ?? ft; // `formatter: F` in `impl<W, F: Formatter>`
                 t = applyOps(ft ?? st.name + '#' + memberRef(segs[1]), segs[1].ops);
             }
@@ -1249,6 +1263,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         if (r.kind === 'key') continue;
         const kind = accessor ? 'read' : r.kind;
         let recv = accessor ? 'this' : r.recvNode ? receiverDescriptor(r.recvNode, spec) : '';
+        // a type name qualified by its outer types keeps them (`Connection.Request`); qualified by a package it stands alone (`java.util.List`)
+        if (spec.nestedTypes && recv && (kind === 'type' || kind === 'inherit' || kind === 'new') && r.recvNode.parent?.type === 'scoped_type_identifier' && !/^[A-Z][\w$]*(?:\.[A-Z][\w$]*)*$/.test(recv)) recv = '';
         const ctx = ctxAt(r.nameNode.startIndex);
         // a trait-path call (Rust `Trait::m(x)`, `<T as Trait>::m(x)`): the type whose impl of the
         // trait runs is the first argument's, or the one named before `as`
@@ -1266,7 +1282,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
             }
             if (selfArg === '!') selfArg = null;
         }
-        if (kind === 'call' && !recv && spec.builtinCalls?.has(name) && !isDeclared(ctx, name)) continue;
+        // (a name the file itself declares as a method is that method: `valueOf(name, settings)` in the class that has it)
+        if (kind === 'call' && !recv && spec.builtinCalls?.has(name) && !isDeclared(ctx, name) && (spec.builtinsAreMacros || !ownCallables().has(name))) continue;
         const root = recv.split('.')[0];
         // `module.x()` is the CommonJS global only when no local `module` is in scope
         if (recv && !selfArg && spec.externalReceivers?.has(root) && !isDeclared(ctx, root)) {
@@ -1326,7 +1343,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         if (!['class', 'interface', 'struct', 'trait', 'enum', 'object', 'impl'].includes(s.kind)) continue;
         // where a type keeps its package (Go), so does an embedded one: `struct { context.Context }`
         // embeds the library's Context, whatever the repository's own types are called
-        const base = spec.qualifiedTypes && r.recv && /^[A-Za-z_]\w*$/.test(r.recv) ? r.recv + '.' + r.name : r.name;
+        // …and where a nested type is named through its outer one (Java: `implements Connection.Request`)
+        const base = (spec.qualifiedTypes && r.recv && /^[A-Za-z_]\w*$/.test(r.recv)) || (spec.nestedTypes && r.recv && /^[A-Z][\w$]*(?:\.[A-Z][\w$]*)*$/.test(r.recv)) ? r.recv + '.' + r.name : r.name;
         if (!s.bases.includes(base)) s.bases.push(base);
     }
 
@@ -1347,9 +1365,12 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     // members of the class the comment is in (`{@link send}` before a method of the class that has `send`)
     const docs = spec.docRefs?.(source) ?? [];
     if (docs.length) {
-        const inScope = new Set([...symbols.filter(x => x.parentIdx == null || x.parentIdx < 0).map(x => x.name), ...imports.map(x => x.local)]);
+        const top = symbols.filter(x => x.parentIdx == null || x.parentIdx < 0);
+        const inScope = new Set([...top.map(x => x.name), ...imports.map(x => x.local)]);
+        // (a type where the file declares one of that name; else a value: its own function, variable or constant, or what it imports)
+        const types = new Set(top.filter(x => ['class', 'interface', 'enum', 'type'].includes(x.kind)).map(x => x.name));
         for (const n of docs) {
-            if (inScope.has(n.of ?? n.name)) { placed.push({ ...n, kind: n.of ? 'read' : /^[A-Z]/.test(n.name) ? 'type' : 'value' }); continue; }
+            if (inScope.has(n.of ?? n.name)) { placed.push({ ...n, kind: n.of ? 'read' : types.has(n.name) ? 'type' : 'value' }); continue; }
             if (!n.link) continue;
             const cls = classOf(enclosingIdx(n.index), symbols);
             if (cls >= 0 && symbols.some(x => x.parentIdx === cls && x.name === n.name)) placed.push({ ...n, kind: 'read', self: true });
