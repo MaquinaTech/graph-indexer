@@ -51,6 +51,50 @@ test('outline renders a file and a repository map within budget', async () => {
     assert.match(map, /Repository map/);
 });
 
+test('a map leaves no file out when they all fit: each with its main definitions, tests and documentation counted', async () => {
+    assert.equal(await callTool(intel, 'outline', {}), [
+        'Repository map: every file that holds code, with its main definitions (1 test file is left out)',
+        'examples/demo.ts: verifyTokenDemo',
+        'src/auth/jwt.ts: verifyToken, checkSignature, isExpired', // what the file gives to others first; equals as written
+        'src/http/retry.ts: withRetry, sleep',
+    ].join('\n'));
+    assert.equal(await callTool(intel, 'outline', { path: 'src/http/' }), 'Map of src/http/: every file that holds code, with its main definitions (1 test file is left out)\nsrc/http/retry.ts: withRetry, sleep');
+    // around a focus the map is still the most central symbols, with their signatures
+    assert.match(await callTool(intel, 'outline', { focus: 'retry with backoff' }), /most central symbols first, focused on "retry with backoff"\nsrc\/http\/retry\.ts\n +2 async function withRetry<T>/);
+
+    const fns = (f) => Array.from({ length: 20 }, (_, i) => `export function ${f}Step${String(i).padStart(2, '0')}(x) { return x + ${i}; }`).join('\n') + '\n';
+    const files = {
+        'README.md': '# Thing\n\nWhat it is.\n', 'docs/guide.md': '# Guide\n\n## Install\n\nHow.\n',
+        'src/auth/login.js': fns('login'), 'src/authz/policy.js': fns('policy'), 'src/store/rows.js': fns('rows'), 'src/store/empty.js': '// nothing is defined here yet\n',
+        'src/store/rows.test.js': `import { rowsStep00 } from './rows.js';\ntest('rows', () => rowsStep00(1));\n`,
+    };
+    const root2 = makeRepo(files);
+    const other = new CodeIntel({ root: root2 });
+    try {
+        await other.open();
+        const map = await callTool(other, 'outline', { max_tokens: 120 });
+        const lines = map.split('\n');
+        assert.equal(lines[0], 'Repository map: every file that holds code, with its main definitions (1 test file and 2 documentation files are left out)');
+        assert.deepEqual(lines.slice(1).map(l => l.split(':')[0]), ['src/auth/login.js', 'src/authz/policy.js', 'src/store/empty.js', 'src/store/rows.js']);
+        assert.ok(map.length <= 120 * 4, String(map.length));
+        // the budget is spent in rounds: no file has two names more than another that had as many to give
+        const given = lines.slice(1).filter(l => l.includes(': ')).map(l => l.split(': ')[1].split(', '));
+        assert.equal(given.length, 3);
+        assert.ok(Math.max(...given.map(g => g.length)) - Math.min(...given.map(g => g.length)) <= 1, JSON.stringify(given.map(g => g.length)));
+        assert.ok(given.every(g => g.length >= 5 && g.length < 15), 'some names of every file, and not all of them');
+        assert.deepEqual(given[0].slice(0, 2), ['loginStep00', 'loginStep01']);
+        // a directory is its own files: `src/auth` is not `src/authz`
+        assert.deepEqual((await callTool(other, 'outline', { path: 'src/auth' })).split('\n').slice(1).map(l => l.split(':')[0]), ['src/auth/login.js']);
+        assert.doesNotMatch(await callTool(other, 'outline', { path: 'src/auth', focus: 'policy step' }), /authz/);
+        // where there is no code to list, the map is what it was: documentation by its sections
+        assert.match(await callTool(other, 'outline', { path: 'docs' }), /^Map of docs\/ \(most central symbols first\)\ndocs\/guide\.md\n/);
+        // and when the paths alone do not fit, the most central symbols of the files that do, saying how many are left
+        const tight = await callTool(other, 'outline', { max_tokens: 30 });
+        assert.match(tight, /^Repository map: 7 files, .*most central symbols first/);
+        assert.match(tight, /… \d+ more files \(raise max_tokens, narrow path, or add focus\)$/);
+    } finally { other.close(); rmrf(root2); }
+});
+
 test('symbols nothing tells apart are equally central: which was indexed first says nothing about them', async () => {
     const root3 = makeRepo({
         'a/first.js': 'export function alpha() { return 1; }\nexport function beta() { return 2; }\n',
@@ -65,6 +109,8 @@ test('symbols nothing tells apart are equally central: which was indexed first s
         assert.equal(of('alpha'), of('gamma'));
         assert.equal(of('gamma'), of('delta'));
         assert.ok(of('beta') > of('alpha'), 'what something calls is more central than what nothing does');
+        // and where the scores are equal, a map names a file's definitions as they are written
+        assert.match(await callTool(it, 'outline', {}), /^z\/last\.js: gamma, delta$/m);
     } finally { it.close(); rmrf(root3); }
 });
 

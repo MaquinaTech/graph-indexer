@@ -286,10 +286,14 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   check by hand. The index is reconciled with the working tree
   before anything is read, every edit is checked against the file as it is, and the files are
   written all or none.
-- **Maps** (`outline` of a directory or the repository) rank symbols by PageRank over the
-  reference graph, personalized to a focus query when given (Aider's repo-map idea applied to
-  symbols), within a token budget. Symbols of the same rank are equally central, whatever order
-  they were indexed in.
+- **Maps** (`outline` of a directory or the repository), within a token budget. When the paths
+  of every file that holds code fit, the map leaves none out: each file with its main
+  definitions, dealt in rounds (every file has its first name before any has its second), what a
+  file gives to others before what it keeps to itself, each by PageRank over the reference graph;
+  tests and documentation are counted, not listed. When they do not fit, or around a focus query
+  (PageRank personalized to it; Aider's repo-map idea applied to symbols), the map is the most
+  central symbols with their signatures. Symbols of the same rank are equally central, whatever
+  order they were indexed in.
 
 ## 6. Search
 

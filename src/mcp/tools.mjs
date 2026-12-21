@@ -24,6 +24,7 @@ import { collectModels, modelOf, prismaModelsNamed } from '../query/orm.mjs';
 import { isIssueText, issueSeeds } from '../query/issue.mjs';
 import fs from 'node:fs';
 import { withinRoot } from '../util/paths.mjs';
+import { codeSpecForPath } from '../parse/languages.mjs';
 
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
 const VALUE_KINDS = new Set(['field', 'property', 'variable', 'constant']);
@@ -158,7 +159,7 @@ export const TOOLS = [
     {
         name: 'outline',
         title: 'Outline',
-        description: 'Definitions without bodies: for a file, signatures and line ranges; for a directory or the repository (empty path), the most central symbols within a token budget, optionally centred on `focus`.',
+        description: 'Definitions without bodies: for a file, signatures and line ranges; for a directory or the repository (empty path), a map within a token budget: every file that holds code with its main definitions when they all fit, otherwise the most central symbols. `focus` centres the map on a task.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -1717,6 +1718,54 @@ function fileOutline(intel, rel, maxTokens = 1500) {
     return out.join('\n');
 }
 
+/** Definitions a map of every file names for one file, at most. */
+const MAP_NAMES = 15;
+
+/**
+ * A map that leaves no file out: every file that holds code under `rel` (the whole repository when empty), each with
+ * its main definitions, or null when the paths alone do not fit in `budgetChars`. To find where a change belongs, a
+ * file the map does not show is a file its reader cannot name; the definitions of a few central files, however
+ * detailed, do not make up for the rest. Names are dealt in rounds, the most central files first, so that every file
+ * has its first name before any has its second: what a file gives to others (top level and exported) before what it
+ * keeps to itself, each by centrality.
+ */
+function coverageMap(intel, rel, budgetChars) {
+    const prefix = rel ? `${rel}/` : '';
+    const rows = intel.store.all('SELECT path, is_test FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
+    const files = rows.filter(f => !f.is_test && codeSpecForPath(f.path)).map(f => f.path);
+    if (!files.length) return null;
+    const tests = rows.filter(f => f.is_test).length, docs = rows.length - tests - files.length;
+    const out = [tests && plural(tests, 'test file'), docs && plural(docs, 'documentation file')].filter(Boolean);
+    const head = `${rel ? `Map of ${rel}/` : 'Repository map'}: every file that holds code, with its main definitions${out.length ? ` (${out.join(' and ')} ${tests + docs === 1 ? 'is' : 'are'} left out)` : ''}`;
+    let size = head.length + files.reduce((n, f) => n + f.length + 1, 0);
+    if (size > budgetChars) return null;
+
+    const ranked = intel.rankedSymbols({ pathPrefix: prefix || null, limit: Infinity });
+    const names = new Map(files.map(f => [f, []]));
+    const order = []; // the files, the most central first
+    const seen = new Set();
+    for (const r of ranked) if (names.has(r.path) && !seen.has(r.path)) { seen.add(r.path); order.push(r.path); }
+    for (const tier of [r => r.parent_id == null && r.exported, r => r.parent_id == null && !r.exported, r => r.parent_id != null]) {
+        for (const r of ranked) {
+            const l = names.get(r.path);
+            if (l && l.length < MAP_NAMES && tier(r) && r.name !== 'constructor' && !l.includes(r.name)) l.push(r.name);
+        }
+    }
+    const take = new Map(files.map(f => [f, 0]));
+    for (let round = 0, dealt = true; dealt && round < MAP_NAMES; round++) {
+        dealt = false;
+        for (const f of order) {
+            const name = names.get(f)[round];
+            if (name === undefined || take.get(f) !== round) continue; // a file that had to pass on a name gets no later one
+            if (size + name.length + 2 > budgetChars) continue;
+            size += name.length + 2;
+            take.set(f, round + 1);
+            dealt = true;
+        }
+    }
+    return [head, ...files.map(f => (take.get(f) ? `${f}: ${names.get(f).slice(0, take.get(f)).join(', ')}` : f))].join('\n');
+}
+
 async function toolOutline(intel, { path: p = '', focus = null, max_tokens = 1500 }) {
     const rel = String(p || '').replace(/^\.\//, '').replace(/\/$/, '');
     const isFile = rel && intel.store.get('SELECT id FROM files WHERE path = ?', rel);
@@ -1724,13 +1773,14 @@ async function toolOutline(intel, { path: p = '', focus = null, max_tokens = 150
         await intel.revalidate([rel]);
         return fileOutline(intel, rel, max_tokens);
     }
-    // directory / repository map
+    // directory / repository map: every file when they all fit, and otherwise (or around a focus) the most central symbols
+    if (!focus) { const all = coverageMap(intel, rel, max_tokens * 4); if (all) return all; }
     let focusIds = null;
     if (focus) {
         const { results } = intel.search.search(focus, { limit: 10 });
         focusIds = results.map(r => r.id);
     }
-    const ranked = intel.rankedSymbols({ focusIds, pathPrefix: rel || null, limit: 600 });
+    const ranked = intel.rankedSymbols({ focusIds, pathPrefix: rel ? `${rel}/` : null, limit: 600 });
     if (!ranked.length) return rel ? `No indexed code under "${rel}".` : 'The index is empty.';
     const st = intel.stats();
     const header = rel ? `Map of ${rel}/ (most central symbols first${focus ? `, focused on "${clip(focus, 60)}"` : ''})` : `Repository map: ${st.files} files, ${st.symbols} symbols (${st.langs.slice(0, 5).map(l => `${l.lang} ${l.n}`).join(', ')}); most central symbols first${focus ? `, focused on "${clip(focus, 60)}"` : ''}`;
