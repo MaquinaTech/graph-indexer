@@ -340,6 +340,12 @@ the history was read (an editor, a checkout under way) gets no words from that w
 history is read once more at the next sync. It is brought up to date by a full sync after HEAD
 moves, and `GI_HISTORY=0` turns it off.
 
+The walk also records which focused commits changed which callable. `change_impact` reads it for
+the functions past commits changed together with the ones asked about, wherever they are: each
+commit two functions share counts, and counts less the more functions it changed; the first
+five. It is a ranking of where else to look and is worded as one: most of what it
+names is not part of any given change, so `check_changes` never reports it.
+
 ## 7. MCP server
 
 `src/mcp/server.mjs` implements JSON-RPC over stdio without an SDK. It negotiates protocol

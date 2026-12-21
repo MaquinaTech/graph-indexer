@@ -1342,6 +1342,9 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     if (blind.length) { out.push('not visible to the index (check by hand):'); for (const b of blind) out.push(`    ${b}`); }
     const co = intel.coChange([...seedFiles]);
     if (co.length) out.push(`often changed together (git): ${co.map(c => `${c.file} (${c.together}/${c.of})`).join(', ')}`);
+    // functions the history changed with these ones, wherever they are: a ranking of where else to look, not a finding
+    const coSyms = intel.coChangedSymbols(seedSyms.map(s => s.id));
+    if (coSyms.length) out.push(`past commits also changed, with ${seedSyms.length === 1 ? 'it' : 'these'} (most often first; a place to look, not a rule): ${coSyms.map(c => `${c.qname} ${c.path}:${c.start_line} (${c.together} of its ${plural(c.commits, 'commit')})`).join(', ')}`);
     const total = direct.length + overrides.length + inheritors.size + transTotal + moduleUses.length;
     let risk = total > 40 || affectedFiles.size > 15 ? 'high' : total > 8 ? 'medium' : 'low';
     if (!total && (blind.length || exported.length)) risk = `unknown (no bound dependents, but ${blind.length ? 'the index has blind spots listed above' : 'the code is exported and may be used by callers outside this repository or by a framework'})`;

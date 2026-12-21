@@ -164,7 +164,7 @@ that one definition (`npx graph-indexer demo` shows it again).
 | `call_graph` | trace callers and callees across files | a tree with locations and confidence |
 | `change_impact` | get the blast radius of a change, or of your uncommitted diff | transitive dependents by distance, tests to run, co-changed files, risk |
 | `check_changes` | verify uncommitted edits without building | syntax errors introduced, calls that no longer fit, removed or renamed names still in use (types, constants and attributes as well as calls), the same method still declared in a supertype or subtype, the tests to run |
-| `outline` | see a file's structure, or a map of a directory or the repo | for a file, signatures and line ranges; for a map, every file that holds code with its main definitions when they fit the token budget, otherwise the most central symbols |
+| `outline` | see a file's structure, or a map of a directory or the repo | for a file, signatures and line ranges; for a map, every file that holds code with its main definitions when they fit the token budget, otherwise every directory with its most central files |
 | `rename_symbol` | rename a function, method, class or field everywhere it is used, in one step | the edits by file (definition, uses, imports and exports, overrides that must keep matching), written all or none with `apply: true`; what it could not bind for sure, listed and left alone |
 
 Every tool is read-only except `rename_symbol`, which lists its edits and writes them only when

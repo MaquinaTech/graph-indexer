@@ -49,7 +49,7 @@ import path from 'node:path';
 import { gitSync, gitStream, gitAtLeast, diffPath } from '../util/git.mjs';
 import { tokenString } from '../search/tokenize.mjs';
 
-export const HISTORY_VERSION = 1;
+export const HISTORY_VERSION = 2;
 const MAX_COMMITS = 5000;   // first-parent commits walked
 const MAX_BYTES = 1 << 28;  // patch text read
 const MAX_RANGES = 1 << 20; // hunks and line ranges recorded: the walk's memory (5,000 commits of networkx take a fifth of it)
@@ -407,7 +407,7 @@ export async function syncHistory(indexer, opts = {}) {
         for (const [qname, set] of byName) {
             const cols = [[], [], []];
             for (const ci of [...set].sort((x, y) => x - y)) { const col = cols[focus[ci]]; if (col.length < PER_DOC) col.push(textOf(ci)); }
-            docs.push({ path: file, qname, commits: set.size, cols: cols.map(c => c.join(' . ')) });
+            docs.push({ path: file, qname, commits: set.size, cols: cols.map(c => c.join(' . ')), set });
         }
     }
     // Files that changed under the walk have no document: the walk is made once more at the next sync, which will have
@@ -415,12 +415,14 @@ export async function syncHistory(indexer, opts = {}) {
     const again = moved > 0 && seen !== `${stamp}?`;
     store.tx(() => {
         store.run('DELETE FROM hist_docs');
+        store.run('DELETE FROM hist_touch');
         store.run("INSERT INTO hist_fts(hist_fts) VALUES ('delete-all')");
         let id = 0;
         for (const d of docs) {
             id++;
             store.run('INSERT INTO hist_docs(id, path, qname, commits) VALUES (?, ?, ?, ?)', id, d.path, d.qname, d.commits);
             d.cols.forEach((body, k) => { if (body) store.run('INSERT INTO hist_fts(rowid, body) VALUES (?, ?)', id * 4 + k, body); });
+            for (const ci of d.set) store.run('INSERT INTO hist_touch(doc, c) VALUES (?, ?)', id, ci);
         }
         store.setMeta('hist_head', again ? `${stamp}?` : stamp);
         store.setMeta('hist_commits', String(commits.length));

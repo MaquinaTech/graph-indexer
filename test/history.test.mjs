@@ -488,3 +488,47 @@ test('the first commit and a commit over many files describe no function', async
         assert.deepEqual(docs, [{ path: 'src/f7.js', qname: 'f7', commits: 1 }]);
     } finally { store.close(); rmrf(root); }
 });
+
+test('change_impact names the functions past commits changed with the one asked about, the likeliest first', async () => {
+    const { CodeIntel } = await import('../src/query/intel.mjs');
+    const { callTool } = await import('../src/mcp/tools.mjs');
+    const price = (v) => `export function price(item) {\n    return item.cost * ${v};\n}\n`;
+    const tax = (v) => `export function tax(item) {\n    return item.cost * ${v};\n}\n\nexport function label(item) {\n    return item.name + "${v}";\n}\n`;
+    const ship = (v) => `export function shipping(order) {\n    return order.weight * ${v};\n}\n`;
+    const many = (v) => Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`src/gen/part${i}.js`, `export function part${i}() {\n    return ${v};\n}\n`]));
+    const root = makeRepo({ 'src/price.js': price(1), 'src/tax.js': tax(1), 'src/ship.js': ship(1), ...many(1) });
+    // tax changes with price three times and label twice, one of those in a commit that also changed five functions more;
+    // shipping changes with price once
+    commit(root, 'round prices and taxes to cents', { 'src/price.js': price(2), 'src/tax.js': tax(2).replace('"2"', '"1"') });
+    commit(root, 'apply the regional rate', { 'src/price.js': price(3), 'src/tax.js': tax(3) });
+    commit(root, 'recompute everything for the new catalogue', { 'src/price.js': price(4), 'src/tax.js': tax(4), ...many(2) });
+    commit(root, 'charge shipping by weight', { 'src/price.js': price(5), 'src/ship.js': ship(2) });
+    const intel = new CodeIntel({ root });
+    try {
+        await intel.open();
+        const id = (q) => intel.store.get('SELECT id FROM symbols WHERE qname = ?', q).id;
+        const co = intel.coChangedSymbols([id('price')]);
+        assert.deepEqual(co.map(c => [c.qname, c.together, c.commits]), [['tax', 3, 3], ['label', 2, 2], ['shipping', 1, 1], ['part0', 1, 1], ['part1', 1, 1]],
+            'three commits before two before one, and a commit of two functions before one of eight; five at most');
+        assert.deepEqual(intel.coChangedSymbols([id('price'), id('tax')]).map(c => c.qname).slice(0, 2), ['label', 'shipping'], 'not the ones asked about');
+        assert.deepEqual(intel.coChangedSymbols([id('shipping')]).map(c => c.qname), ['price']);
+        const text = await callTool(intel, 'change_impact', { symbols: ['price'] });
+        assert.match(text, /past commits also changed, with it \(most often first; a place to look, not a rule\): tax src\/tax\.js:1 \(3 of its 3 commits\), label src\/tax\.js:5 \(2 of its 2 commits\), shipping src\/ship\.js:1 \(1 of its 1 commit\)/);
+        // a function no commit changed since the first one has nothing to say
+        fs.appendFileSync(path.join(root, 'src/ship.js'), 'export function fresh() {\n    return 1;\n}\n');
+        assert.doesNotMatch(await callTool(intel, 'change_impact', { symbols: ['fresh'] }), /past commits also changed/);
+    } finally { intel.close(); rmrf(root); }
+    // a change inside a function is a change of the one around it too: neither changed "with" the other
+    const outer = (a, b) => `export function outer(x) {\n    function inner(y) {\n        return y * ${a};\n    }\n    return inner(x) + ${b};\n}\n`;
+    const side = (v) => `export function side() {\n    return ${v};\n}\n`;
+    const root2 = makeRepo({ 'src/outer.js': outer(1, 1), 'src/side.js': side(1) });
+    commit(root2, 'scale the inner step', { 'src/outer.js': outer(2, 1), 'src/side.js': side(2) });
+    commit(root2, 'scale the inner step again', { 'src/outer.js': outer(3, 1) });
+    const intel2 = new CodeIntel({ root: root2 });
+    try {
+        await intel2.open();
+        const id = (q) => intel2.store.get('SELECT id FROM symbols WHERE qname = ?', q).id;
+        assert.deepEqual(intel2.coChangedSymbols([id('outer')]).map(c => c.qname), ['side']);
+        assert.deepEqual(intel2.coChangedSymbols([id('outer.inner')]).map(c => c.qname), ['side']);
+    } finally { intel2.close(); rmrf(root2); }
+});

@@ -780,6 +780,46 @@ export class CodeIntel {
         return [...agg.values()].sort((a, b) => b.score - a.score || b.together - a.together).slice(0, limit);
     }
 
+    /**
+     * Callables that past commits changed together with the given ones (the history walk, src/index/history.mjs), the
+     * likeliest first: each commit they share counts, and counts less the more callables it changed. A ranking of
+     * where to look, not a rule: most of what it names was not part of any given change (asking for two shared
+     * commits halves what the first five find and makes them no likelier to be right).
+     */
+    coChangedSymbols(ids, { limit = 5 } = {}) {
+        const seeds = new Set(), asked = [];
+        for (const id of ids) {
+            const d = this.store.get(`SELECT d.id, d.path, d.qname FROM symbols s JOIN files f ON f.id = s.file_id JOIN hist_docs d ON d.path = f.path AND d.qname = s.qname WHERE s.id = ?`, id);
+            if (d) { seeds.add(d.id); asked.push(d); }
+        }
+        // a commit inside a function is also a commit of the function around it (the walk counts it for both): one that
+        // holds, or is held by, the one asked about did not change "with" it
+        const nested = (s) => asked.some(a => a.path === s.path && (s.qname.startsWith(`${a.qname}.`) || a.qname.startsWith(`${s.qname}.`)));
+        if (!seeds.size) return [];
+        const score = new Map();
+        const mine = new Set();
+        for (const doc of seeds) for (const r of this.store.all('SELECT c FROM hist_touch WHERE doc = ?', doc)) mine.add(r.c);
+        for (const c of mine) {
+            const docs = this.store.all('SELECT doc FROM hist_touch WHERE c = ?', c);
+            const w = 1 / Math.log2(1 + docs.length);
+            for (const { doc } of docs) {
+                if (seeds.has(doc)) continue;
+                const e = score.get(doc) ?? { doc, score: 0, together: 0 };
+                e.score += w; e.together++;
+                score.set(doc, e);
+            }
+        }
+        const out = [];
+        for (const e of [...score.values()].sort((a, b) => b.score - a.score || a.doc - b.doc)) {
+            const s = this.store.get(`SELECT s.id, s.qname, s.start_line, f.path, d.commits FROM hist_docs d JOIN files f ON f.path = d.path JOIN symbols s ON s.file_id = f.id AND s.qname = d.qname
+                WHERE d.id = ? ORDER BY s.start_line LIMIT 1`, e.doc);
+            if (!s || ids.includes(s.id) || nested(s)) continue;
+            out.push({ ...s, together: e.together });
+            if (out.length >= limit) break;
+        }
+        return out;
+    }
+
     /** Tests related to files by naming convention (foo.ts ↔ foo.test.ts / test_foo.py / foo_test.go). */
     conventionTests(files) {
         const out = new Set();

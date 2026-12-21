@@ -142,6 +142,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(
 -- its lines. A callable is named by path and qualified name, so its history outlives a re-index of its file.
 CREATE TABLE IF NOT EXISTS hist_docs (id INTEGER PRIMARY KEY, path TEXT NOT NULL, qname TEXT NOT NULL, commits INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS hist_docs_name ON hist_docs(path, qname);
+-- which focused commits (numbered as the walk met them) changed which callable: what else a commit changed with it
+CREATE TABLE IF NOT EXISTS hist_touch (doc INTEGER NOT NULL, c INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS hist_touch_doc ON hist_touch(doc);
+CREATE INDEX IF NOT EXISTS hist_touch_c ON hist_touch(c);
 -- rowid = hist_docs.id * 4 + how focused the commits are (0: one or two files, 1: a few, 2: many)
 CREATE VIRTUAL TABLE IF NOT EXISTS hist_fts USING fts5(
   body,
@@ -242,7 +246,7 @@ export class Store {
     /** Drop every indexed fact but keep the database (the index is a cache of the source tree). */
     reset() {
         this.tx(() => {
-            for (const t of ['files', 'symbols', 'refs', 'refs_unbound', 'imports', 'fields', 'vectors', 'vec_files', 'hist_docs']) this.db.exec(`DELETE FROM ${t}`);
+            for (const t of ['files', 'symbols', 'refs', 'refs_unbound', 'imports', 'fields', 'vectors', 'vec_files', 'hist_docs', 'hist_touch']) this.db.exec(`DELETE FROM ${t}`);
             this.db.exec("DELETE FROM meta WHERE key LIKE 'hist_%'");
             this.db.exec("INSERT INTO fts(fts) VALUES ('delete-all')");
             this.db.exec("INSERT INTO file_fts(file_fts) VALUES ('delete-all')");
