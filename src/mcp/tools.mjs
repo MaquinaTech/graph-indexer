@@ -1770,6 +1770,98 @@ function coverageMap(intel, rel, budgetChars) {
     return [head, ...files.map(f => (take.get(f) ? `${f}: ${names.get(f).slice(0, take.get(f)).join(', ')}` : f))].join('\n');
 }
 
+/** The share of a map by directory that the directories' own names may take; the rest goes to what is in them. */
+const DIR_SHARE = 0.4;
+
+/**
+ * A map by directory, for when the paths of the files do not all fit: one line per directory with what it holds, as
+ * far as the budget goes (the least it returns is its header and one line for everything, whatever the budget). A
+ * reader that cannot be shown every file is shown where every file is: no directory is left out, and what a line
+ * could not name is counted. Directories that only lead to another (`src/main/java/org/…`) are written as one.
+ *
+ * The budget goes where the work is. How much of it a file holds is how often commits changed its callables (the
+ * history, when there is one: every callable a commit changed counts) and, for less, how many other files use what
+ * it defines; a directory holds what its files do. When the directories are too many for a line each, the one that
+ * holds most is opened first (a line for each directory in it) and the rest stay a name with a count on the line of
+ * the directory above; and the names on the lines are given out the same way, after a first one for every line: in a
+ * repository of thousands of files whose work is in a few hundred, those are the ones the map spells out.
+ */
+function directoryMap(intel, rel, budgetChars) {
+    const prefix = rel ? `${rel}/` : '';
+    const rows = intel.store.all('SELECT path, is_test FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
+    const files = rows.filter(f => !f.is_test && codeSpecForPath(f.path)).map(f => f.path);
+    if (!files.length) return null;
+    const tests = rows.filter(f => f.is_test).length, docs = rows.length - tests - files.length;
+    // the work a file holds: the commits that changed each of its callables, added up (one that changed three of them
+    // counts three times), and, a little, how many other files use what it defines
+    const uses = new Map(intel.store.all(`SELECT f.path, COUNT(DISTINCT r.file_id) AS n FROM refs r JOIN symbols s ON s.id = r.dst_id JOIN files f ON f.id = s.file_id
+        WHERE r.file_id != s.file_id GROUP BY f.path`).map(r => [r.path, r.n]));
+    const churn = new Map(intel.store.all('SELECT path, SUM(commits) AS n FROM hist_docs GROUP BY path').map(r => [r.path, r.n]));
+    const work = (f) => 0.05 + (churn.get(f) ?? 0) + Math.log2(1 + (uses.get(f) ?? 0));
+    // the tree of directories under `rel`, chains of directories that hold nothing but one directory written as one
+    const node = (name) => ({ name, path: prefix, dirs: new Map(), files: [], n: 0, w: 0 });
+    const root = node('');
+    for (const f of files) {
+        const parts = f.slice(prefix.length).split('/'), w = work(f);
+        let at = root;
+        at.n++; at.w += w;
+        for (const d of parts.slice(0, -1)) { let c = at.dirs.get(d); if (!c) at.dirs.set(d, (c = node(d))); at = c; at.n++; at.w += w; }
+        at.files.push({ text: parts[parts.length - 1], w });
+    }
+    const squash = (d) => {
+        for (const [k, c] of d.dirs) {
+            let x = c;
+            while (!x.files.length && x.dirs.size === 1) { const only = [...x.dirs.values()][0]; only.name = `${x.name}/${only.name}`; x = only; }
+            x.path = `${d.path}${x.name}/`;
+            d.dirs.set(k, x);
+            squash(x);
+        }
+    };
+    squash(root);
+    const byWork = (a, b) => b.w - a.w || (a.text < b.text ? -1 : 1);
+    // a directory not opened is one line for all that is under it; an opened one, a line for the files it holds itself
+    const line = (d, open) => {
+        const items = [...(open ? [] : [...d.dirs.values()].map(c => ({ text: `${c.name}/ ${c.n}`, w: c.w }))), ...d.files].sort(byWork);
+        const n = open ? d.files.length : d.n;
+        return { path: d.path, w: open ? d.files.reduce((s, f) => s + f.w, 0) : d.w, items, label: `${d.path || './'}${n > 1 ? ` (${n})` : ''}: `, take: 0 };
+    };
+    const left = [tests && plural(tests, 'test file'), docs && plural(docs, 'documentation file')].filter(Boolean);
+    const head = `${rel ? `Map of ${rel}/` : 'Repository map'}: ${plural(files.length, 'file')} that hold code, by directory; what changes most often and is used most is named first${left.length ? `. ${left.join(' and ')} ${tests + docs === 1 ? 'is' : 'are'} left out` : ''}. \`outline\` with a directory as path lists it.`;
+    const lines = new Map([[root, line(root, false)]]);
+    const room = Math.max(0, budgetChars - head.length) * DIR_SHARE;
+    let used = lines.get(root).label.length + 1;
+    const closed = [root];
+    for (;;) {
+        closed.sort((a, b) => b.w - a.w || (a.path < b.path ? -1 : 1));
+        const d = closed.shift();
+        if (!d) break;
+        if (!d.dirs.size) continue;
+        const into = [...(d.files.length ? [line(d, true)] : []), ...[...d.dirs.values()].map(c => line(c, false))];
+        const cost = into.reduce((n, l) => n + l.label.length + 1, 0) - lines.get(d).label.length - 1;
+        if (used + cost > room) continue; // it stays one line; a lighter one may still fit
+        used += cost;
+        if (d.files.length) lines.set(d, into[0]); else lines.delete(d);
+        [...d.dirs.values()].forEach((c, i) => { lines.set(c, into[i + (d.files.length ? 1 : 0)]); closed.push(c); });
+    }
+    const out = [...lines.values()].filter(l => l.items.length).sort((a, b) => (a.path < b.path ? -1 : 1));
+    // every line ends in "…" until all it holds is named: the room for that is counted from the start
+    let size = head.length + out.reduce((n, l) => n + l.label.length + 2, 0);
+    const give = (l) => {
+        const item = l.items[l.take];
+        const cost = item.text.length + (l.take ? 2 : 0) + (l.take + 1 < l.items.length ? 3 : 0) - (l.take ? 3 : 1);
+        if (size + cost > budgetChars) return false;
+        size += cost; l.take++;
+        return true;
+    };
+    // a first name for every line, then the names that hold most, whichever line they are on
+    for (const l of [...out].sort((a, b) => b.w - a.w || (a.path < b.path ? -1 : 1))) give(l);
+    const rest = out.filter(l => l.take).flatMap(l => l.items.slice(1).map((item, i) => ({ l, i: i + 1, w: item.w })))
+        .sort((a, b) => b.w - a.w || (a.l.path < b.l.path ? -1 : a.l.path > b.l.path ? 1 : a.i - b.i));
+    for (const r of rest) if (r.l.take === r.i) give(r.l); // in the order of its line: one that did not fit ends it
+    return [head, ...out.map(l => `${l.label}${l.items.slice(0, l.take).map(i => i.text).join(', ')}${l.take < l.items.length ? (l.take ? ', …' : '…') : ''}`)].join('\n');
+}
+
+
 async function toolOutline(intel, { path: p = '', focus = null, max_tokens = 1500 }) {
     const rel = String(p || '').replace(/^\.\//, '').replace(/\/$/, '');
     const isFile = rel && intel.store.get('SELECT id FROM files WHERE path = ?', rel);
@@ -1778,7 +1870,7 @@ async function toolOutline(intel, { path: p = '', focus = null, max_tokens = 150
         return fileOutline(intel, rel, max_tokens);
     }
     // directory / repository map: every file when they all fit, and otherwise (or around a focus) the most central symbols
-    if (!focus) { const all = coverageMap(intel, rel, max_tokens * 4); if (all) return all; }
+    if (!focus) { const all = coverageMap(intel, rel, max_tokens * 4) ?? directoryMap(intel, rel, max_tokens * 4); if (all) return all; }
     let focusIds = null;
     if (focus) {
         const { results } = intel.search.search(focus, { limit: 10 });

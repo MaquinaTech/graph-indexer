@@ -291,10 +291,18 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   of every file that holds code fit, the map leaves none out: each file with its main
   definitions, dealt in rounds (every file has its first name before any has its second), what a
   file gives to others before what it keeps to itself, each by PageRank over the reference graph;
-  tests and documentation are counted, not listed. When they do not fit, or around a focus query
-  (PageRank personalized to it; Aider's repo-map idea applied to symbols), the map is the most
-  central symbols with their signatures. Symbols of the same rank are equally central, whatever
-  order they were indexed in.
+  tests and documentation are counted, not listed. When they do not fit, the map is by
+  directory: one line per directory with what it holds, as far as the budget goes, so that no
+  directory is left out and what a line could not name is counted. Directories that only lead to
+  another (`src/main/java/org/…`) are written as one. The budget goes where the work is: a file
+  holds as much of it as commits changed its callables (the history, §6; each callable a commit
+  changed counts) and, for less, as other files use what it defines. When the directories are
+  too many for a line each, the one that holds most is opened first and the rest stay a name
+  with a count on the line above; the names on the lines are given out the same way after a
+  first one for each. In a repository of 7,000 files whose changes land in 400 of them, those
+  are the ones spelled out. Around a focus query (PageRank personalized to it; Aider's repo-map
+  idea applied to symbols) the map is the most central symbols with their signatures. Symbols of
+  the same rank are equally central, whatever order they were indexed in.
 
 ## 6. Search
 
