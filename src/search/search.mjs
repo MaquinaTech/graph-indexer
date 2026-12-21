@@ -6,12 +6,16 @@
  *   3. concept channel  the same index queried with thesaurus expansions (natural-language queries)
  *   4. semantic channel (optional) cosine similarity of a static code-embedding model (vectors.mjs),
  *                       on when its model is installed
- *   5. rerank           a small linear model over interpretable features (name evidence, field
- *                       coverage, kind/test/export priors, graph centrality), then per-file
+ *   5. history channel  what the commits that changed a callable said (src/index/history.mjs), for
+ *                       natural-language queries; in full, with how often it changed, when the query
+ *                       describes a change to make (`task`)
+ *   6. rerank           a small linear model over interpretable features (name evidence, field
+ *                       coverage, kind/test/export priors, graph centrality, history), then per-file
  *                       diversification so one file cannot flood the top results.
  */
 import { analyzeQuery, codeTokens, splitIdentifier } from './tokenize.mjs';
 import { VectorIndex } from './vectors.mjs';
+import { CALLABLE } from '../index/history.mjs';
 
 const FTS_WEIGHTS = [10.0, 6.0, 3.0, 2.0, 2.5, 1.0]; // name, qname, sig, doc, path, body
 const KIND_PRIOR = {
@@ -47,6 +51,16 @@ export const DEFAULT_WEIGHTS = {
     // (bench/eval-localize.mjs, five fixtures) against the tuning split of the symbol suites: 1.0 is the highest
     // that costs the suites one query; 2.0 localizes better and costs them nine
     coverNL: 1.0,
+    // what the history says about a callable (src/index/history.mjs), for natural-language queries: the share of the
+    // query's words, by rarity, found in the descriptions of the commits that wrote its lines. Where a change lands
+    // and what a definition is are two questions, and this evidence answers the first at the expense of the second:
+    // on the localization of real commits 4.0 finds the changed function in the first five 8 points more often and
+    // costs the tuning split of the symbol suites seven queries; 2.0 keeps 6 of the points for two queries
+    hist: 2.0,
+    // the same for a query that describes a change to make (`task`): its words in full, and how often a callable
+    // has been changed (log of its commits against the most-changed one's), which says nothing about what it is
+    histTask: 4.0,
+    churnTask: 1.25,
     // semantic channel (opt-in): cosine, min-max normalised over its top candidates. Higher weights
     // (0.5 / 2.0) score better on symbol search and worse on localizing real commits; these are
     // the highest that leave localization within noise (docs/BENCHMARKS.md)
@@ -64,6 +78,10 @@ export const MAX_QUERIES = 6;
 const COVER_ROWS = 20000; // definitions holding one word beyond which only the candidates are looked up
 const COVER_TERMS = 16; // query words counted by the coverage feature
 const FILE_PENALTY = 0.3; // score a result gives up per result of its file over the per-file cap
+const HIST_FOCUS = [1, 0.55, 0.3]; // what a commit's words count for, by how many files it changed (history.mjs FOCUS)
+const HIST_MIN = 0.3; // share of the query at which a callable's history alone makes it a candidate
+const HIST_ADD = 60; // candidates the history may add
+const HIST_FROM = 100, HIST_FULL = 300; // commits of history below which it says nothing, and from which it counts in full
 const FILE_GATE = 0.25; // own normalized BM25 at which the file boost applies in full (tuning split)
 
 function stem(w) {
@@ -89,7 +107,9 @@ export class SearchEngine {
 
     /**
      * @param {string} query
-     * @param {{ limit?: number, path?: string, kinds?: string[], includeTests?: boolean, lang?: string }} opts
+     * @param {{ limit?: number, path?: string, kinds?: string[], includeTests?: boolean, lang?: string, task?: boolean }} opts
+     *   task: the query describes a change to make, not a definition to find: what the history says about where
+     *   changes like it landed counts in full (weights histTask, churnTask)
      * @returns {{ results: Array<{ id:number, score:number, reasons:string[] }>, analysis: object }}
      */
     search(query, opts = {}) {
@@ -166,9 +186,11 @@ export class SearchEngine {
         // the code a described change lands in is often a long function: each query word it contains counts once,
         // weighted by how few files contain it
         const cover = new Map();
-        if (q1 && a.natural && this.w.coverNL && !wantsDocs) { // (a question about the documentation is answered by prose)
-            const seen = new Set();
-            const terms = lexTerms.filter(t => /^[a-z0-9]+$/i.test(t) && !seen.has(stem(t.toLowerCase())) && seen.add(stem(t.toLowerCase()))).slice(0, COVER_TERMS);
+        const seenStems = new Set();
+        const coverTerms = q1 && a.natural && !wantsDocs // (a question about the documentation is answered by prose)
+            ? lexTerms.filter(t => /^[a-z0-9]+$/i.test(t) && !seenStems.has(stem(t.toLowerCase())) && seenStems.add(stem(t.toLowerCase()))).slice(0, COVER_TERMS) : [];
+        if (coverTerms.length && this.w.coverNL) {
+            const terms = coverTerms;
             const nFiles = this.store.get('SELECT count(*) AS n FROM files')?.n ?? 0;
             let candIds = null, total = 0;
             for (const t of terms) {
@@ -184,6 +206,34 @@ export class SearchEngine {
                 for (const r of rows) if (cands.has(r.id)) cover.set(r.id, (cover.get(r.id) ?? 0) + idf);
             }
             if (total > 0) for (const [k, v] of cover) cover.set(k, v / total);
+        }
+        // history: a task is described in the words of changes, and the repository holds what every past change to a
+        // callable was called. Each query word found in those descriptions counts once, by its rarity among them and
+        // by how focused the commit that used it was
+        const hist = new Map(); // history document -> share of the query
+        const histOn = process.env.GI_HISTORY !== '0'; // (the switch that also stops the history from being read: src/index/history.mjs)
+        const wHist = histOn ? (opts.task ? this.w.histTask : this.w.hist) ?? 0 : 0, wChurn = histOn && opts.task ? this.w.churnTask ?? 0 : 0;
+        const histStrength = coverTerms.length && (wHist || wChurn) ? Math.min(1, Math.max(0, (Number(this.store.getMeta('hist_commits') ?? 0) - HIST_FROM) / (HIST_FULL - HIST_FROM))) : 0;
+        const churnMax = histStrength > 0 && wChurn ? Math.log(1 + (this.store.get('SELECT max(commits) AS n FROM hist_docs')?.n ?? 0)) : 0;
+        if (histStrength > 0 && wHist) {
+            const nDocs = this.store.get('SELECT count(*) AS n FROM hist_docs')?.n ?? 0;
+            let total = 0;
+            for (const t of coverTerms) {
+                const best = new Map();
+                for (const r of this.store.all('SELECT rowid AS id FROM hist_fts WHERE hist_fts MATCH ?', `"${t}"`)) {
+                    const doc = Math.floor(r.id / 4), w = HIST_FOCUS[r.id % 4] ?? 0;
+                    if ((best.get(doc) ?? 0) < w) best.set(doc, w);
+                }
+                const idf = Math.log(1 + nDocs / (1 + best.size));
+                total += idf;
+                for (const [doc, w] of best) hist.set(doc, (hist.get(doc) ?? 0) + idf * w);
+            }
+            if (total > 0) for (const [k, v] of hist) hist.set(k, histStrength * v / total);
+            const add = [...hist.entries()].filter(([, v]) => v >= HIST_MIN).sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, HIST_ADD).map(([doc]) => doc);
+            if (add.length) {
+                for (const r of this.store.all(`SELECT s.id FROM hist_docs d JOIN files f ON f.path = d.path JOIN symbols s ON s.file_id = f.id AND s.qname = d.qname
+                    WHERE d.id IN (${add.map(() => '?').join(',')}) AND s.kind IN ${CALLABLE}`, ...add)) bag(r.id);
+            }
         }
         // documentation channel: Markdown sections, only when the query is about docs, design or rationale
         let maxDoc = 0;
@@ -210,8 +260,9 @@ export class SearchEngine {
         for (let i = 0; i < ids.length; i += 500) {
             const chunk = ids.slice(i, i + 500);
             for (const r of this.store.all(`SELECT s.id, s.name, s.qname, s.kind, s.exported, s.doc IS NOT NULL AS has_doc, s.parent_id, s.file_id, f.path, f.lang, f.is_test,
-                (SELECT kind FROM symbols p WHERE p.id = s.parent_id) AS parent_kind
-                FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) rows.set(r.id, r);
+                (SELECT kind FROM symbols p WHERE p.id = s.parent_id) AS parent_kind${histStrength > 0 ? ', d.id AS hdoc, d.commits AS hcommits' : ''}
+                FROM symbols s JOIN files f ON f.id = s.file_id${histStrength > 0 ? ' LEFT JOIN hist_docs d ON d.path = f.path AND d.qname = s.qname' : ''}
+                WHERE s.id IN (${chunk.map(() => '?').join(',')})`, ...chunk)) rows.set(r.id, r);
         }
         const qStems = new Set(lexTerms.map(stem));
         const central = this.centrality?.() ?? null;
@@ -252,7 +303,12 @@ export class SearchEngine {
             const fs = fileScore.get(r.file_id);
             if (fs && f.bm25 && r.kind !== 'selector' && r.kind !== 'keyframes') s += (w.file + (a.natural ? w.fileNL : 0)) * fs * Math.min(1, (f.bm25 / Math.max(maxBm, BM25_FLOOR)) / FILE_GATE);
             // (callables only: a class or a module holds the words of everything declared in it)
-            if (r.kind === 'function' || r.kind === 'method' || r.kind === 'constructor') s += (w.coverNL ?? 0) * (cover.get(r.id) ?? 0);
+            if (r.kind === 'function' || r.kind === 'method' || r.kind === 'constructor') {
+                s += (w.coverNL ?? 0) * (cover.get(r.id) ?? 0);
+                const h = r.hdoc != null ? hist.get(r.hdoc) ?? 0 : 0;
+                if (h) { s += wHist * h; if (h >= HIST_MIN) reasons.push('history'); }
+                if (churnMax > 0 && r.hcommits) s += wChurn * histStrength * Math.log(1 + r.hcommits) / churnMax;
+            }
             if (r.parent_kind === 'function' || r.parent_kind === 'method') s += w.nested;
             if (DECLARATION_PATH.test(r.path)) s += w.declaration;
             if (r.kind !== 'section' && EXAMPLE_PATH.test(r.path) && !(pathFilter && EXAMPLE_PATH.test(pathFilter))) s += w.example;

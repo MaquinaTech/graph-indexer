@@ -361,7 +361,8 @@ installation, and disagreements are published next to the numbers.
    answer, and files are re-validated right before their lines are rendered.
 6. **Rank.** Search fuses exact/qualified name matches, BM25F over name, signature, doc, path and
    body, file-level relevance and a small concept thesaurus, then applies interpretable priors
-   and PageRank centrality. Weights were tuned on a tuning split only.
+   and PageRank centrality. Weights were tuned on a tuning split only. For a described change it
+   also reads what the commits that changed each function said (one walk of the git history).
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each part in detail.
 

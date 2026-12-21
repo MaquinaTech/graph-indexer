@@ -89,6 +89,24 @@ test("the indexed repository's git config runs nothing: fsmonitor, filters, exte
     assert.equal(fs.existsSync(marker), false);
 });
 
+test("a GIT_CONFIG in the environment does not hide the repository's config from what switches its commands off", async () => {
+    const r = makeRepo({ 'src/b.ts': 'export function b() { return 2; }\n', '.gitattributes': '*.ts filter=evil\n' });
+    const marker = path.join(outside, 'git-ran-behind-git-config');
+    spawnSync('git', ['config', 'filter.evil.clean', `touch ${marker}; cat`], { cwd: r });
+    fs.appendFileSync(path.join(r, 'src/b.ts'), 'export const c = 3;\n');
+    // the one file `git config` reads instead of the repository's: with it, the filter above would not be seen
+    const other = path.join(outside, 'another-config');
+    fs.writeFileSync(other, '');
+    process.env.GIT_CONFIG = other;
+    const ci = new CodeIntel({ root: r });
+    try {
+        await ci.open();
+        await callTool(ci, 'check_changes', {});
+        ci.diffSeeds();
+    } finally { delete process.env.GIT_CONFIG; ci.close(); rmrf(r); }
+    assert.equal(fs.existsSync(marker), false);
+});
+
 test('a .graph-indexer committed as a symbolic link is refused, not written through', async () => {
     const r = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
     fs.symlinkSync(outside, path.join(r, '.graph-indexer'));

@@ -31,6 +31,7 @@ tool reply.
 | `src/index/indexer.mjs` | incremental sync: change detection, per-file writes, targeted re-resolution |
 | `src/index/fingerprint.mjs` | extractor fingerprint; a change rebuilds the index |
 | `src/index/graph.mjs` | PageRank centrality (global and personalized) |
+| `src/index/history.mjs` | what the commits that changed each function said: one walk of the first-parent history, read by search |
 | `src/store/db.mjs` | SQLite schema (`node:sqlite`, WAL) and helpers |
 | `src/search/*.mjs` | tokenizer, query analysis, hybrid ranking |
 | `src/query/intel.mjs` | the query facade: freshness, symbol lookup, references, dependents, impact, maps |
@@ -313,6 +314,31 @@ symbol's name, kind prior, test/example/declaration/nested penalties, export and
 PageRank centrality and file relevance. Weights were selected by coordinate ascent on the tuning
 split of the query suites only (`bench/tune-weights.mjs`). Results are diversified to at most
 three per file before the rest, and replies show the matching lines of the top results.
+
+**History.** One more source of evidence is not in the code: what the commits that changed a
+function said (`src/index/history.mjs`). A task is described in the words of changes, and the
+repository holds the description of every change made to it. One walk of the first-parent history,
+newest to oldest (`git log -p -U0`, read as it is produced: about a second for 5,000 commits),
+keeps for every file a map from the lines of each older version to the lines of the working tree,
+so each commit is credited with the functions whose lines it wrote or rewrote. For the lines still
+standing it names the commit `git blame --first-parent` names (the cases where it does not are in
+the module's header), and it also keeps the commits whose lines were rewritten since. The subject
+of each commit (of a merge: the pull request's title, and its own subject without the words that
+only name branches) is indexed per function, weighted by how focused the commit was: one or two
+indexed files, a few, up to thirty; a commit over more files, or the first one, describes no
+function. Search reads these words for natural-language queries as one more feature, and in full
+when the query describes a change to make (`explore` asks that way; how often a function changed
+then counts too). A repository with fewer than 100 walked commits is not read that way.
+
+What the walk reads does not depend on who runs it: the commit it starts from is read once and
+every pass uses it, the patches are asked for with git's own way of comparing whatever the
+configuration says, and git is told of no repository but the one at the root (inside a hook it
+would otherwise read the hook's). The walk ends at fixed amounts of what it reads, records and
+re-maps, and what it holds in memory is bounded by what the index holds. The clock is a last
+resort: a walk it stops holds the newest commits and is stored as it is. A file that changed while
+the history was read (an editor, a checkout under way) gets no words from that walk, and the
+history is read once more at the next sync. It is brought up to date by a full sync after HEAD
+moves, and `GI_HISTORY=0` turns it off.
 
 ## 7. MCP server
 

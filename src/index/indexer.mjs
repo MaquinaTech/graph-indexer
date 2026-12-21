@@ -29,6 +29,7 @@ import { specForPath, LANGUAGES } from '../parse/languages.mjs';
 import { tokenString, codeTokens } from '../search/tokenize.mjs';
 import { indexFingerprint } from './fingerprint.mjs';
 import { ParsePool, poolSize } from './parsepool.mjs';
+import { syncHistory } from './history.mjs';
 
 const SPECS = Object.fromEntries(LANGUAGES.map(l => [l.id, l]));
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
@@ -180,6 +181,8 @@ export class Indexer {
         }
         this.modules.setFiles(onDisk);
         const res = await this.#apply(toParse, removed, { onProgress, modulesChanged: sha1(this.modules.fingerprint()) !== this.modulesFp });
+        // what the history says about the code, once HEAD has moved: evidence for search, never a reason for a sync to fail
+        if (viaGit) { try { res.history = await syncHistory(this); } catch (e) { this.log(`history: ${e.message}`); } }
         this.store.setMeta('last_sync', String(Date.now()));
         this.store.setMeta('root', this.root);
         return { ...res, total: files.length, ms: Date.now() - t0 };

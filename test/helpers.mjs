@@ -3,6 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// A test makes its repositories where it says. git sets these for what it runs itself (a hook, the command of
+// `rebase --exec`): with them, a suite started from one would create and commit in the repository of whoever runs it
+for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE']) delete process.env[k];
+
 /** Create a temporary repository from a { 'path': 'content' } map (optionally git-initialised). */
 export function makeRepo(files, { git = true } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-test-'));
@@ -12,10 +16,12 @@ export function makeRepo(files, { git = true } = {}) {
         fs.writeFileSync(abs, content);
     }
     if (git) {
-        const run = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
+        // without the configuration of whoever runs the tests (hooks, signing, templates), and failing here if git does
+        const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+        const run = (...a) => { const r = spawnSync('git', a, { cwd: root, encoding: 'utf8', env }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.error?.message ?? r.stderr}`); };
         run('init', '-q');
         run('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A');
-        run('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+        run('-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init');
     }
     return root;
 }

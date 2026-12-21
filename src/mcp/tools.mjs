@@ -1518,7 +1518,8 @@ function exploreSeeds(intel, { query, queries = [query], symbols, path: p }) {
             if (/^[A-Z][A-Z0-9_]*$/.test(id)) m = m.filter(x => !(VALUE_KINDS.has(x.kind) && x.parent_id != null && largeTable(intel, x.parent_id)));
             if (m.length) add(m[0], 'named in the query');
         }
-        const { results } = intel.search.searchMany(queries.length ? queries : [query], { limit: 16, path: p || null });
+        // (a task: where its change lands, for which the history of each function is evidence too)
+        const { results } = intel.search.searchMany(queries.length ? queries : [query], { limit: 16, path: p || null, task: true });
         const wantTests = /\btests?\b|\bspec\b/i.test(query);
         const wantStyles = /\b(css|scss|less|styles?|stylesheet|selector)\b/i.test(query);
         const wantDocs = WANTS_DOCS.test(query);

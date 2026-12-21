@@ -8,7 +8,11 @@
  * a scratch worktree), so nothing from the fix itself is searchable.
  *
  * Systems, all over the same parent snapshot:
- *   graph-indexer  hybrid search (names + BM25F + concepts + priors + centrality), the MCP tool
+ *   graph-indexer  hybrid search (names + BM25F + concepts + priors + centrality), the MCP tool. Since the history
+ *                  layer it includes the history at its default weight: figures from before it are not comparable
+ *   gi as a task   the same search told that the query describes a change to make, as `explore` asks: the
+ *                  history of each function (src/index/history.mjs) counts in full. The history is the one
+ *                  reachable from the parent commit: nothing of the commit being located, nor of later ones
  *   bm25           the same FTS5 index ranked by BM25F alone (no name channel, priors or graph)
  *   grep           what an agent gets from grepping the query words: files ranked by summed
  *                  idf-weighted term hits, functions by the best-matching line inside them
@@ -210,6 +214,7 @@ async function runFixture(fx) {
     }
     const systems = {
         'graph-indexer': (q) => new SearchEngine(ix, { weights: WEIGHTS, centrality: () => cen }).search(q, { limit: 100 }).results.map(r => r.id),
+        'gi as a task': (q) => new SearchEngine(ix, { weights: WEIGHTS, centrality: () => cen }).search(q, { limit: 100, task: true }).results.map(r => r.id),
         'bm25': (q) => new SearchEngine(ix, { weights: Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map(k => [k, k === 'bm25' ? 1 : 0])), perFileCap: 100 }).search(q, { limit: 100 }).results.map(r => r.id),
     };
     let cen = null;
@@ -258,7 +263,7 @@ async function runFixture(fx) {
     return { fx, rows, ms: Date.now() - t0 };
 }
 
-const SYSTEMS = ['graph-indexer', 'bm25', 'grep', ...(v2Root ? ['v2'] : []), ...(ZV ? ['zvec'] : [])];
+const SYSTEMS = ['graph-indexer', 'gi as a task', 'bm25', 'grep', ...(v2Root ? ['v2'] : []), ...(ZV ? ['zvec'] : [])];
 function aggregate(rows) {
     const out = {};
     for (const s of SYSTEMS) {

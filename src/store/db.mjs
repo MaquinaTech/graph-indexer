@@ -138,6 +138,16 @@ CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(
   tokenize = 'porter unicode61 remove_diacritics 2',
   content = '', contentless_delete = 1
 );
+-- what the history says about a callable (src/index/history.mjs): the words of the commits that wrote or rewrote
+-- its lines. A callable is named by path and qualified name, so its history outlives a re-index of its file.
+CREATE TABLE IF NOT EXISTS hist_docs (id INTEGER PRIMARY KEY, path TEXT NOT NULL, qname TEXT NOT NULL, commits INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS hist_docs_name ON hist_docs(path, qname);
+-- rowid = hist_docs.id * 4 + how focused the commits are (0: one or two files, 1: a few, 2: many)
+CREATE VIRTUAL TABLE IF NOT EXISTS hist_fts USING fts5(
+  body,
+  tokenize = 'porter unicode61 remove_diacritics 2',
+  content = '', contentless_delete = 1
+);
 -- one document per file (rowid = files.id): file-level relevance for hierarchical ranking
 CREATE VIRTUAL TABLE IF NOT EXISTS file_fts USING fts5(
   path, body,
@@ -232,10 +242,12 @@ export class Store {
     /** Drop every indexed fact but keep the database (the index is a cache of the source tree). */
     reset() {
         this.tx(() => {
-            for (const t of ['files', 'symbols', 'refs', 'refs_unbound', 'imports', 'fields', 'vectors', 'vec_files']) this.db.exec(`DELETE FROM ${t}`);
+            for (const t of ['files', 'symbols', 'refs', 'refs_unbound', 'imports', 'fields', 'vectors', 'vec_files', 'hist_docs']) this.db.exec(`DELETE FROM ${t}`);
+            this.db.exec("DELETE FROM meta WHERE key LIKE 'hist_%'");
             this.db.exec("INSERT INTO fts(fts) VALUES ('delete-all')");
             this.db.exec("INSERT INTO file_fts(file_fts) VALUES ('delete-all')");
             this.db.exec("INSERT INTO doc_fts(doc_fts) VALUES ('delete-all')");
+            this.db.exec("INSERT INTO hist_fts(hist_fts) VALUES ('delete-all')");
         });
     }
 
