@@ -51,6 +51,23 @@ test('outline renders a file and a repository map within budget', async () => {
     assert.match(map, /Repository map/);
 });
 
+test('symbols nothing tells apart are equally central: which was indexed first says nothing about them', async () => {
+    const root3 = makeRepo({
+        'a/first.js': 'export function alpha() { return 1; }\nexport function beta() { return 2; }\n',
+        'm/user.js': `import { beta } from '../a/first.js';\nexport function uses() { return beta(); }\n`,
+        'z/last.js': 'export function gamma() { return 3; }\nexport function delta() { return 4; }\n',
+    });
+    const it = new CodeIntel({ root: root3 });
+    try {
+        await it.open();
+        const central = it.centrality();
+        const of = (name) => central.get(it.store.get('SELECT id FROM symbols WHERE name = ?', name).id);
+        assert.equal(of('alpha'), of('gamma'));
+        assert.equal(of('gamma'), of('delta'));
+        assert.ok(of('beta') > of('alpha'), 'what something calls is more central than what nothing does');
+    } finally { it.close(); rmrf(root3); }
+});
+
 test('a long function that holds the words of a described change is not buried under short ones, and a file past its cap is not sent last', async () => {
     // one long function mentions every word of the query once, among much else; short functions repeat one word each
     const filler = (p) => Array.from({ length: 23 }, (_, i) => `  const ${p}${i} = compute${i}(input, ${i});`).join('\n');

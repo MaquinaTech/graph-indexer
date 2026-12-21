@@ -288,7 +288,8 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   written all or none.
 - **Maps** (`outline` of a directory or the repository) rank symbols by PageRank over the
   reference graph, personalized to a focus query when given (Aider's repo-map idea applied to
-  symbols), within a token budget.
+  symbols), within a token budget. Symbols of the same rank are equally central, whatever order
+  they were indexed in.
 
 ## 6. Search
 
