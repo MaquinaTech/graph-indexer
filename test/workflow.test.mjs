@@ -128,6 +128,41 @@ test('hook subagent-start: the index line and the lookup rules', () => {
     assert.match(text, /find_references/);
 });
 
+test('hook session-start: the map of every file after the index line, when they all fit', async () => {
+    const small = makeRepo({
+        'src/auth/jwt.ts': 'export function verifyToken(t: string) { return checkSignature(t); }\nfunction checkSignature(t: string) { return t.length > 0; }\n',
+        'src/http/retry.ts': `import { verifyToken } from '../auth/jwt';\nexport function withRetry(t: string) { return verifyToken(t); }\n`,
+        'src/http/retry.test.ts': `import { withRetry } from './retry';\ntest('retries', () => withRetry('a'));\n`,
+    });
+    // more paths than a map holds: no map (a map by directory did not save turns), `outline` has it
+    const large = makeRepo(Object.fromEntries(Array.from({ length: 220 }, (_, i) => [`packages/module-${String(i).padStart(3, '0')}/src/handlers/request-handler-${i}.js`, `export function handle${i}(x) { return x + ${i}; }\n`])));
+    const start = (cwd, event = 'session-start', env = LOCAL) => {
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd }), encoding: 'utf8', env });
+        return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
+    };
+    try {
+        for (const r of [small, large]) { const it = new CodeIntel({ root: r }); await it.open(); it.close(); }
+        const out = start(small);
+        assert.equal(out.hookEventName, 'SessionStart');
+        const [head, map] = out.additionalContext.split('\n\n');
+        assert.match(head, /^graph-indexer has a live index of this repository \(3 files/);
+        assert.equal(map, [
+            'Repository map: every file that holds code, with its main definitions (1 test file is left out)',
+            'src/auth/jwt.ts: verifyToken, checkSignature',
+            'src/http/retry.ts: withRetry',
+        ].join('\n'));
+        // not for a subagent, and not when it is switched off (the session's own environment, whoever answers the hook)
+        assert.doesNotMatch(start(small, 'subagent-start').additionalContext, /Repository map/);
+        const off = start(small, 'session-start', { ...LOCAL, GRAPH_INDEXER_MAP: '0' }).additionalContext;
+        assert.match(off, /live index of this repository/);
+        assert.doesNotMatch(off, /Repository map/);
+        const big = start(large).additionalContext;
+        assert.match(big, /live index of this repository \(220 files/);
+        assert.doesNotMatch(big, /Repository map/);
+        assert.ok(out.additionalContext.length < 10_000 && big.length < 10_000, 'what a host keeps of a hook');
+    } finally { rmrf(small); rmrf(large); }
+});
+
 test('hook: --repo names the repository even when the session runs in another directory', () => {
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-session-'));
     try {

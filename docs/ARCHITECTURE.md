@@ -302,7 +302,12 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   first one for each. In a repository of 7,000 files whose changes land in 400 of them, those
   are the ones spelled out. Around a focus query (PageRank personalized to it; Aider's repo-map
   idea applied to symbols) the map is the most central symbols with their signatures. Symbols of
-  the same rank are equally central, whatever order they were indexed in.
+  the same rank are equally central, whatever order they were indexed in. The session-start hook
+  hands the map of every file (1,500 tokens) to the agent before its first turn when the files
+  all fit; `GRAPH_INDEXER_MAP=0` leaves it out. Agents given it took about a third fewer turns
+  to find where a change goes and named the right file among their first five as often or more.
+  In larger repositories the map by directory, given the same way, took as many turns and more
+  tokens, so there the map is only what `outline` answers.
 
 ## 6. Search
 

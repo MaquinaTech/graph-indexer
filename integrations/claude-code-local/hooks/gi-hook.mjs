@@ -93,6 +93,8 @@ async function main() {
     let input = {};
     try { input = JSON.parse(raw || '{}'); } catch { return; }
     const root = findRepoRoot(input.cwd || process.cwd());
+    // the resident answers with its own environment: what this one says about the map travels in the payload
+    if (process.env.GRAPH_INDEXER_MAP === '0') input.graph_indexer_map = false;
     const reply = await ask(root, { op: 'hook', event, input }, 2500);
     if (reply) { if (reply.out) process.stdout.write(reply.out + '\n'); return; }
     // no resident yet: the full hook through npx (it starts one for the next calls); --prefix keeps

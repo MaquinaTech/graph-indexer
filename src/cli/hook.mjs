@@ -15,7 +15,10 @@
  *                   edit): after a read, where the names used in the lines it read are defined, and
  *                   after a grep for a name several definitions share, which definition is which
  *   session-start   one line saying the index exists (builds it in the background if missing), plus
- *                   the lookup rules when the repository's instruction files do not carry them
+ *                   the lookup rules when the repository's instruction files do not carry them, and
+ *                   the map of the repository when every file that holds code fits in it (with its
+ *                   main definitions): what an agent otherwise spends its first searches finding
+ *                   out. A larger repository gets no map here (one by directory saved no turns)
  *   subagent-start  the line and the lookup rules, for subagents that do not read CLAUDE.md/AGENTS.md
  *
  * Staying quiet until the agent is crawling matters: context added to every search made "where is
@@ -37,6 +40,8 @@ import { gitSync } from '../util/git.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
+// a session's first context: the line and the rules, and the map (hosts cut what a hook adds at about 10,000 characters)
+const MAX_SESSION = 2500, MAP_TOKENS = 1500;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write', 'apply_patch', 'replace', 'write_file']);
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);
@@ -368,7 +373,7 @@ const RULES = `How to look code up in this repository (graph-indexer):
 - The function or the 50–100 lines you need, not whole files; to find a definition, search for its definition line (\`def name\`, \`class Name\`) across the package in one search.
 - Exact uses of a function or class, even when other code shares its name: find_references (\`npx -y --prefix / graph-indexer@3 refs NAME\` in a shell). Before changing what other code relies on: change_impact; when you are done: check_changes, then run the tests it names, once.`;
 
-async function sessionLine(root, { rules = false, acquire }) {
+async function sessionLine(root, { rules = false, map = false, acquire }) {
     if (!hasIndex(root)) return null; // being built in the background (spawnResident); say nothing yet
     const ix = await acquire();
     if (!ix) return null;
@@ -378,7 +383,12 @@ async function sessionLine(root, { rules = false, acquire }) {
         const line = `graph-indexer has a live index of this repository (${st.files} files, ${st.symbols} symbols). Its MCP tools answer with exact locations: explore (the code relevant to a task, its callers, the definitions it uses and its tests, in one call), find_references (exact uses, even when other code shares the name), change_impact (what a change affects and which tests to run), check_changes (what an edit broke, and the closest tests), call_graph, read_code (symbols or ranges by name, with where each name they use is defined), search_text, search_code and outline.`;
         // the managed block of `init` already carries the rules; otherwise add them
         const carried = ['CLAUDE.md', 'AGENTS.md'].some(f => (readRepoFile(root, f) ?? '').includes('<!-- graph-indexer:start -->'));
-        return rules || !carried ? `${line}\n${RULES}` : line;
+        const text = rules || !carried ? `${line}\n${RULES}` : line;
+        if (!map) return { text };
+        let made = null;
+        // a map that could not be made leaves the line above as it is
+        try { made = (await import('../mcp/tools.mjs')).repositoryMap(intel, MAP_TOKENS); } catch { /* no map */ }
+        return { text, map: made };
     } finally { ix.release(); }
 }
 
@@ -415,9 +425,13 @@ export async function handleHook(event, input, { root, acquire }) {
         }
     } else if (event === 'session-start' || event === 'subagent-start') {
         name ??= event === 'session-start' ? 'SessionStart' : 'SubagentStart';
-        text = await sessionLine(root, { rules: event === 'subagent-start', acquire });
+        // the map goes to the session itself; what a subagent gains from one has not been measured
+        const s = await sessionLine(root, { rules: event === 'subagent-start', map: event === 'session-start' && input.graph_indexer_map !== false, acquire });
+        if (!s) return null;
+        const head = safeText(s.text).slice(0, MAX_SESSION);
+        return format(name, s.map ? `${head}\n\n${s.map}` : head, input, MAX_SESSION + 2 + MAP_TOKENS * 4);
     }
-    return format(name, text, input, event === 'post-tool' ? MAX_CONTEXT : 2500);
+    return format(name, text, input, MAX_CONTEXT);
 }
 
 /**
@@ -448,6 +462,7 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
         const root = findRepoRoot(repo || input.cwd || process.cwd());
+        if (process.env.GRAPH_INDEXER_MAP === '0') input.graph_indexer_map = false; // read here: a resident process has its own environment
         const { askResident, residentRequired } = await import('./resident.mjs');
         const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
         let out = null;

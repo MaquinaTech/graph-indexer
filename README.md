@@ -108,7 +108,10 @@ read-only sub-agent on a small model that answers call-site, caller, subclass an
 questions from the index, so the main agent can hand them off and get back only the list (the
 Claude Code plugin ships it too (`integrations/claude-code`; the full plugin with hooks is `integrations/claude-code-local`)). `--hooks` adds the Claude Code hooks to `.claude/settings.json`,
 which Devin, Copilot CLI and Cursor also run, and the OpenCode / Kilo Code plugin that appends the
-same context to their tool output. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`,
+same context to their tool output. With the hooks a session in a repository of up to a few hundred
+files starts with a map of every file that holds code and its main definitions (about 1,500
+tokens), so the agent does not spend its first searches finding out what is where;
+`GRAPH_INDEXER_MAP=0` leaves the map out. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`,
 `--all`, `--hooks`, `--local` (use this checkout instead of `npx`), `--dry-run`,
 `--no-instructions`, `--no-helper`.
 
