@@ -211,8 +211,7 @@ function writeOpenCodePlugin(repo, local, dryRun) {
 
 /**
  * Claude Code hooks (project .claude/settings.json), merged with existing ones: where a session starts from is noted, and
- * an agent about to finish one that changed code is asked to go over the change, with what this repository expects with
- * it and it lacks. Nothing is said in between.
+ * an agent about to finish one that changed code is asked, once, to go over the change. Nothing is said in between.
  */
 function upsertClaudeHooks(repo, local, dryRun) {
     const rel = '.claude/settings.json', file = path.join(repo, rel);
@@ -220,7 +219,7 @@ function upsertClaudeHooks(repo, local, dryRun) {
     const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@\d+)? hook /.test(h?.command ?? '');
     const want = {
         SessionStart: { hooks: [{ type: 'command', command: `${cmd} hook session-start`, timeout: 10 }] },
-        Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 30 }] },
+        Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 10 }] },
     };
     // a file that is not what this expects is the user's to edit: never written over
     const byHand = (why) => `Claude Code hooks: ${rel} ${why}, so it was left as is; add under "hooks": ${JSON.stringify(Object.fromEntries(Object.entries(want).map(([k, v]) => [k, [v]])))}`;
@@ -244,7 +243,7 @@ function upsertClaudeHooks(repo, local, dryRun) {
     }
     const changed = before !== JSON.stringify(cfg.hooks);
     if (changed && !dryRun) writeInRepo(repo, file, JSON.stringify(cfg, null, 2) + '\n');
-    return `Claude Code hooks: ${changed ? 'written to' : 'already in'} ${rel} (a review at the end of each change: what this repository expects with it and it lacks)`;
+    return `Claude Code hooks: ${changed ? 'written to' : 'already in'} ${rel} (a reminder to go over the change before finishing)`;
 }
 
 /**

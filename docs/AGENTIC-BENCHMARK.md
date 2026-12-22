@@ -237,6 +237,56 @@ same tasks, run at the same time.
 
 ## Results
 
+### The review on a larger model, against a fixed reminder (2026-12-22): 102 tasks, 400 sessions
+
+Does the review below help Sonnet 5.6 too, and does what the index and the history know add anything to a reminder that knows nothing of the
+repository? **It helps, and what helps is the reminder. The index adds nothing to it, and the review as it was did worse than five fixed
+lines.** Since then graph-indexer says those five lines and nothing else. The protocol was fixed before the first session, and what changed later is at its end with the reason
+([bench/changes/PREREG-sonnet.md](../bench/changes/PREREG-sonnet.md)); the rows, the readings and the report are in
+[bench/changes/results/2026-12-22-sonnet](../bench/changes/results/2026-12-22-sonnet).
+
+**Setup.** Claude Code 2.1.354 with Sonnet 5.6 at medium effort, asked in the same way as in the test below, with the dependencies of 11 of the 17 repositories
+installed. 17 other public repositories (5 TypeScript, 4 Python, 2 Go, 2 Rust, JavaScript, Java, Kotlin, Swift) and 102 of their commits, later than what the model knows and drawn
+at random. Claude Code makes the change once (`cc`), and from where that session ends, on the same files, it goes on with each of three notices: what differs between them comes from the words.
+
+- `generic`: a [fixed reminder](../bench/changes/generic_stop.mjs) to go over the request, sentence by sentence, and over "tests for the new behaviour; the documents, translations,
+  changelogs and configuration that speak of what changed".
+- `review`: what graph-indexer said (commit fe59c03). The same, with that list cut to "any document you have opened that it leaves out of date" where there are a hundred commits to count, and then
+  what the history and the index name.
+- `wide`: the whole list, and then what the history and the index name.
+
+Opus 5.6 is given what each one did on top of the same change, unnamed, twice. It lists what a maintainer would still ask for in the change of `cc` (weight 2 if the merge would wait for it, 1 if
+not), which of those things each one settles, and what each one did that would have to be corrected.
+
+| 102 tasks | `generic` | `review` | `wide` |
+|---|---|---|---|
+| settled, of what was missing | **54 %** | 35 % | 47 % |
+| faults added, weight a task | 0.18 | 0.08 | 0.16 |
+| **net, over `cc`** | **+1.09** [+0.83, +1.36] | +0.75 [+0.53, +0.98] | +0.94 [+0.71, +1.19] |
+| **net, over `generic`** | | **−0.34** [−0.57, −0.11], p .011 | −0.15 [−0.29, −0.005], p .054 |
+| tasks better than `generic`, worse, the same | | 20, 44, 38 | 9, 19, 74 |
+| net over `generic` where the history or the index names something (44) | | −0.41 [−0.73, −0.09] | −0.23 [−0.52, +0.06] |
+| tasks in which it changed something | 72 | 53 | 68 |
+| cost of the session, over `cc` ($0.56) | ×1.17 | ×1.13 | ×1.18 |
+
+(Intervals: 95 %, resampling tasks; resampling whole repositories gives the same signs. p after Holm over the two.)
+
+- **Both questions have an answer** by the rule fixed beforehand. A review at the end helps Sonnet. The index adds nothing worth its cost: at best, `wide` is level with the reminder. The signs are the same in the first 50 tasks and in
+  the 52 added later (`review` −0.52 and −0.17, `wide` −0.15 and −0.14; the 52 would not decide by themselves), and without the five tasks whose `cc` session the clock stopped (−0.36 and −0.16).
+- **What `review` lacks is the list** that was [cut after the test below](#what-was-cut-after-the-test) to make it cheaper. After `generic` the sessions went on to 20 test files and 41
+  documents they had not touched; after `review`, to 2 and 26. With the list back (`wide`) the net is +0.20 [−0.01, +0.41] better. The cut saved 3 % of the cost of a session and was a mistake.
+- **What was missing is mostly small.** 400 of the 441 things listed would be mentioned and not hold the merge; 22 of the 102 tasks had one that would, in one reading or the other. Alone, Sonnet covers every file of the
+  commit in 85 % of the tasks, and touches tests in all 61 whose commit did.
+- **Installed as `init` left it** (`new`: a session of its own with the server, the instructions and `review`; 69 tasks) it cannot be told from Claude Code alone. Read by Haiku 5.5 in both orders: more complete
+  in 24 and less in 17 (+0.09 [−0.07, +0.25]), more correct in 18 and less in 20 (−0.03 [−0.19, +0.13]). By Opus 5.6 in one order, 43 of them: 18 and 9 (+0.21 [−0.02, +0.44]), 19 and 13 (+0.14
+  [−0.12, +0.40]). Cost ×1.05 [0.97, 1.13]. In 65 of the 69 sessions the agent asked the index nothing.
+- **More is touched than the maintainers touched**, with any of the three: of the files changed, the commit had 70 % of those of `cc`, and 65 to 67 % after a notice.
+- **The reader was checked.** In ten of its readings, drawn at random and set against the code, the 28 things it called missing were missing, the 45 it called settled were settled, and its 9 faults were
+  faults. The two readings of a task never took opposite sides between two notices.
+- **What it does not say.** How the whole install does with the reminder alone: that was not run. One model at one effort, headless, one request a session; no hidden tests; four repositories without their dependencies; 26 of the 69 pairs of `new` not read by Opus, because the money ran out;
+  in 33 tasks `cc` was paid by a plan and `new` by an API key. On Haiku 5.5 the reminder was compared only in development ([n1](#how-it-was-arrived-at-development-7-other-repositories)), where what the
+  repository knows did about half.
+
 ### The review at the end of a change (final, 2026-12-22): 82 tasks, 328 sessions
 
 Does a change come out more complete with graph-indexer, and at least as right? The question is new here: the rounds below asked how an
@@ -244,7 +294,8 @@ agent finds code. The protocol was fixed before the first session ([bench/change
 their reasons and the script that gives these figures are in [bench/changes](../bench/changes).
 
 **Setup.** Claude Code 2.1.354 with Haiku 5.5, headless, in the repository as it was before a real commit, with its history up to there and its
-own instructions. 14 public repositories created after the model's knowledge ends (4 TypeScript, 3 Python, 2 Go, 2 Rust, Java, Kotlin, Swift), chosen by a rule
+own instructions. "This version" is the build of `7a14cdb`, whose review named what the history and the index point to; it no longer does (the test
+above). 14 public repositories created after the model's knowledge ends (4 TypeScript, 3 Python, 2 Go, 2 Rust, Java, Kotlin, Swift), chosen by a rule
 and never read or used while building this. 84 commits drawn at random, whatever they changed besides code (money ran out before the last two); the request is written from the commit by a model that is not
 shown its documents. Arms: Claude Code alone (`cc`, two sessions a task), 3.3.0 as its `init --hooks` installs it, and this version as its
 `init` does.
@@ -286,19 +337,20 @@ shown its documents. Arms: Claude Code alone (`cc`, two sessions a task), 3.3.0 
 
 #### What was cut after the test
 
-The review asks for less since then, and **no agent has been measured with the new words**: the table above is of the text before them. The reasons come from
+After it the review asked for less: the table above is of the text before the cut. **Measured afterwards on Sonnet 5.6, the cut made it worse**
+([102 tasks](#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)), and neither text is in the product any more. The reasons there were came from
 the transcripts of those 82 sessions, and of the 100 of `n1` below that had the review or its reminder.
 
 - After the review spoke a session took 6.3 more turns, and half of what they cost was reading the session again, once a turn. 14 % went to turns that
   printed the diff the agent had just written. The sessions that printed it corrected their code no more often than the others (46 of 127, 19 of 51), so
-  it is no longer asked for.
+  it was no longer asked for.
 - 17 % went to documents nobody had named. Read blind, the changes that touched one the commit had not were the more complete ones in 16 and the less in 7
   (8 even), and about as right (better in 8, worse in 11, even in 12): more documents than the maintainers touched is mostly not a fault, so what is cut is the search. Leaving
-  apart one catalog, 10 of the 11 that were in the commit had been opened before the review spoke: it now asks about the documents the agent has opened, and
-  names the ones the history points to. The general reminder of tests, documents, translations and changelogs stays where there are fewer than 100
-  commits to count, since there it is all there is to say.
-- In one session that reminder found what the history should have named: 40 translations of one text. Commits over more than 25 files are not counted, and
-  those were. The languages of one text now count as one file
+  apart one catalog, 10 of the 11 that were in the commit had been opened before the review spoke: it asked from then on about the documents the agent had opened, and
+  named the ones the history points to. The general reminder of tests, documents, translations and changelogs stayed where there were fewer than 100
+  commits to count, since there it was all there was to say.
+- In one session that reminder found what the history should have named: 40 translations of one text. Commits over more than 25 files were not counted, and
+  those were such. The languages of one text counted as one file from then on
   ([on past commits](BENCHMARKS.md#what-a-change-leaves-out-the-rules-on-past-commits)).
 
 #### How it was arrived at (development, 7 other repositories)
@@ -322,7 +374,7 @@ looked at while the product changed, so they are not a proof; they are why it is
   began from the map and from `explore`, and in m1 read a quarter less text before their first edit. So nothing speaks now until
   the change is written.
 - **Half of the gain is being asked, half is what the repository knows.** The reminder alone does part of it (`G`); the facts add the
-  tests and the documents (`S`).
+  tests and the documents (`S`). That is Haiku 5.5; on Sonnet 5.6 the facts added nothing, and there is one text for every model.
 - **A measure can hide the harm it does not look at.** "Complete change" first left tests apart, and went up in the round where the
   agents stopped writing them. The blind reading showed it.
 - **Tried and left out**: a command that runs the tests a change can reach and compares with the code before it (told of it, the agents wrote

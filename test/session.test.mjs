@@ -1,5 +1,6 @@
 /**
- * What a session itself changed (src/cli/session.mjs): against how it found the repository, whatever else moved in it.
+ * What a session itself changed (src/cli/session.mjs): against how it found the repository, whatever else moved in it. And the
+ * hook that, when it changed code, asks the agent to go over it before it stops.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { noteStart, sessionChanges, onlyLooked } from '../src/cli/session.mjs';
-import { makeRepo, writeFile, rmrf } from './helpers.mjs';
+import { fileURLToPath } from 'node:url';
+import { noteStart, changedInSession, isCode, onlyLooked } from '../src/cli/session.mjs';
+import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
 
 const WHO = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'merge.conflictStyle=merge'];
 /** A repository on branch `work`, one commit past `main`, and git in it. */
@@ -20,7 +22,7 @@ function scene() {
     git('checkout', '-q', '-b', 'work');
     writeFile(root, 'long.js', `one before the session\n${'x\n'.repeat(20)}last\n`);
     commit('b.js', 'b before the session\n');
-    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: async (start) => { const { files, present, base } = await sessionChanges(root, start); return { files: files.map(f => `${f.status} ${f.path}`).sort(), present: [...present].sort(), base }; } };
+    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: (start) => changedInSession(root, start).sort() };
 }
 /** Somebody else commits `files` to main, in a working tree of their own. */
 function mainMoves(s, files = { 'c.js': 'c of somebody else\n' }) {
@@ -33,29 +35,25 @@ function mainMoves(s, files = { 'c.js': 'c of somebody else\n' }) {
     } finally { rmrf(theirs); }
 }
 
-test('a session: what it wrote and committed, not what was edited before it', async () => {
+test('a session: what it wrote and committed, not what was edited before it', () => {
     const s = scene();
     try {
         s.write('notes.md', 'edited before\n'); s.write('draft.js', 'new before\n');
         const start = noteStart(s.root);
-        assert.deepEqual((await s.changes(start)).files, []);
+        assert.deepEqual(s.changes(start), []);
         s.write('a.js', 'a now\n'); s.write('new.js', 'x\n');
         s.git('add', 'a.js'); // staged or not is the same
-        let now = await s.changes(start);
-        assert.deepEqual(now.files, ['A new.js', 'M a.js']);
-        assert.deepEqual(now.present, ['a.js', 'draft.js', 'new.js', 'notes.md'], 'what others changed is changed too');
+        assert.deepEqual(s.changes(start), ['a.js', 'new.js']);
         s.write('notes.md', 'edited by both\n'); fs.rmSync(path.join(s.root, 'c.js')); fs.rmSync(path.join(s.root, 'draft.js'));
-        assert.deepEqual((await s.changes(start)).files, ['A new.js', 'D c.js', 'M a.js', 'M notes.md']);
+        assert.deepEqual(s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
         s.git('add', '-A'); s.git('commit', '-q', '-m', 'mine'); s.git('commit', '-q', '--amend', '-m', 'mine, said better');
-        now = await s.changes(start);
-        assert.deepEqual(now.files, ['A new.js', 'D c.js', 'M a.js', 'M notes.md']);
-        assert.equal(now.base, start.head);
+        assert.deepEqual(s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
         s.write('a.js', 'a\n'); // put back as it was
-        assert.ok(!(await s.changes(start)).files.includes('M a.js'));
+        assert.ok(!s.changes(start).includes('a.js'));
     } finally { rmrf(s.root); }
 });
 
-test('a session: moves of HEAD bring the work of others, and lose none of its own', async () => {
+test('a session: moves of HEAD bring the work of others, and lose none of its own', () => {
     const moves = {
         'a new branch after a commit': (s) => { s.commit('a.js', 'mine\n'); s.git('checkout', '-q', '-b', 'later'); },
         'a stash and back': (s) => { s.commit('a.js', 'mine\n'); s.write('b.js', 'more\n'); s.git('stash', '-q'); s.git('stash', 'pop', '-q'); s.git('checkout', '-q', '--', 'b.js'); },
@@ -75,17 +73,12 @@ test('a session: moves of HEAD bring the work of others, and lose none of its ow
         try {
             const start = noteStart(s.root);
             move(s);
-            const now = await s.changes(start);
-            assert.deepEqual(now.files, ['M a.js'], name);
-            // the commit to set it against: the start, unless HEAD went somewhere else on the way
-            if (/new branch|stash|undone/.test(name)) assert.equal(now.base, start.head, name);
-            else assert.notEqual(now.base, start.head, name);
-            assert.deepEqual(s.git('diff', '--name-only', now.base).split('\n').filter(f => f === 'c.js'), [], `${name}: what others did is not in the diff`);
+            assert.deepEqual(s.changes(start), ['a.js'], name);
         } finally { rmrf(s.root); }
     }
 });
 
-test('a session that changed nothing is not given the work of others', async () => {
+test('a session that changed nothing is not given the work of others', () => {
     const moves = {
         'another branch': (s) => { s.git('checkout', '-q', 'main'); },
         'a branch named like a step of a rebase': (s) => { s.git('branch', 'x(pick)', 'main'); s.git('checkout', '-q', 'x(pick)'); },
@@ -95,6 +88,7 @@ test('a session that changed nothing is not given the work of others', async () 
         'a stash of what the user had edited, and back': (s) => { s.git('stash', '-q'); s.git('stash', 'pop', '-q'); },
         "a user's commit taken apart": (s) => { s.git('stash', '-q'); s.git('reset', '-q', 'HEAD~1'); },
         'a detached commit': (s) => { s.git('checkout', '-q', '--detach', 'main'); },
+        'a worktree inside this one': (s) => { s.git('worktree', 'add', '-q', path.join(s.root, 'inside'), 'main'); },
     };
     for (const [name, move] of Object.entries(moves)) {
         const s = scene();
@@ -102,24 +96,24 @@ test('a session that changed nothing is not given the work of others', async () 
             s.write('notes.md', 'the user was here\n');
             const start = noteStart(s.root);
             move(s);
-            assert.deepEqual((await s.changes(start)).files, [], name);
+            assert.deepEqual(s.changes(start), [], name);
         } finally { rmrf(s.root); }
     }
 });
 
-test('a session whose start cannot be known is not followed', async () => {
+test('a session whose start cannot be known is not followed', () => {
     const s = scene(), other = makeRepo({ 'a.js': 'a\n' }), unborn = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-unborn-'));
     try {
         const start = noteStart(s.root);
         s.commit('a.js', 'mine\n');
-        assert.deepEqual((await sessionChanges(s.root, null)).files, []);
-        assert.deepEqual((await sessionChanges(other, start)).files, [], 'it moved to another repository');
+        assert.deepEqual(changedInSession(s.root, null), []);
+        assert.deepEqual(changedInSession(other, start), [], 'it moved to another repository');
         const clone = path.join(other, 'clone');
         s.git('clone', '-q', s.root, clone); writeFile(clone, 'b.js', 'of the user, in the clone\n');
-        assert.deepEqual((await sessionChanges(clone, start)).files, [], 'and to a clone of this one');
+        assert.deepEqual(changedInSession(clone, start), [], 'and to a clone of this one');
         rmrf(clone);
         fs.rmSync(path.join(s.root, '.git/logs'), { recursive: true });
-        assert.deepEqual((await s.changes(start)).files, [], 'no log of HEAD');
+        assert.deepEqual(s.changes(start), [], 'no log of HEAD');
         spawnSync('git', ['init', '-q', unborn]);
         assert.equal(noteStart(unborn), null);
         for (let i = 0; i < 301; i++) fs.writeFileSync(path.join(other, `f${i}.js`), 'x');
@@ -141,4 +135,66 @@ test('onlyLooked: a transcript whose calls read and searched, and nothing else',
         assert.equal(onlyLooked(path.join(dir, 'none')), false);
         assert.equal(onlyLooked(undefined), false);
     } finally { rmrf(dir); }
+});
+
+test('isCode: neither tests, nor documents, data or pictures, whatever the language', () => {
+    const is = (...paths) => paths.map(isCode);
+    assert.deepEqual(is('src/a.ts', 'src/page.vue', 'styles/a.css', 'Dockerfile', 'src/test_utils/a.py'), [true, true, true, true, true]);
+    assert.deepEqual(is('src/a.test.ts', 'tests/fixtures/x.json', 'pkg/a_test.go', 'docs/a.md', 'README.rst', 'i18n/en.po', 'package.json', 'Cargo.lock', 'go.sum', 'res/values-es/strings.xml', 'assets/logo.png'), Array(11).fill(false));
+});
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
+/** A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing). */
+function hooks(root) {
+    const id = `reminder-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    const hook = (event, name, more) => {
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' } });
+        assert.equal(r.status, 0, r.stderr);
+        return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
+    };
+    return {
+        start: (source = 'startup') => assert.equal(hook('session-start', 'SessionStart', { source }), null),
+        stop: (more = {}) => { const said = hook('stop', 'Stop', { stop_hook_active: false, last_assistant_message: 'Done.', ...more }); if (said) assert.equal(said.hookEventName, 'Stop'); return said?.additionalContext ?? null; },
+    };
+}
+
+test('hook stop: a session that changed code is asked to go over it, and only that one', () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n', 'mail.js': 'export const m = 1;\n', 'notes.md': '# Notes\n' }), a = hooks(root);
+    const transcript = path.join(root, '.git', 't.jsonl');
+    try {
+        writeFile(root, 'mail.js', 'export const m = 2;\n'); // the user's, from before
+        a.start();
+        assert.equal(a.stop(), null, 'it changed nothing');
+        writeFile(root, 'notes.md', '# Notes\n\nMore.\n');
+        assert.equal(a.stop(), null, 'nor any code');
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Read', input: {} }] } }) + '\n');
+        assert.equal(a.stop({ transcript_path: transcript }), null, 'it only read: the user went on working');
+        assert.equal(a.stop({ stop_hook_active: true }), null, 'it is already going on because of a hook');
+        assert.equal(a.stop({ last_assistant_message: 'The total is fixed. Should it include the tax?' }), null, 'a question is not the end');
+        commitAll(root, 'by the agent');
+        const said = a.stop();
+        assert.match(said, /^Before you finish\. Go over the change as a maintainer of this repository would:\n1\. The request, sentence by sentence/);
+        assert.match(said, /\n2\. What goes with the change: tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed\.\n/);
+        assert.match(said, /Then end with the summary of the whole change\.$/, 'whole');
+    } finally { rmrf(root); }
+});
+
+test('hook stop: once a session, which goes on when it is compacted, and starts from what it finds when resumed or cleared', () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 0;\n' }), a = hooks(root), b = hooks(root);
+    let n = 0;
+    const edit = () => writeFile(root, 'cart.js', `export const n = ${++n};\n`);
+    try {
+        a.start(); edit(); a.start('compact');
+        assert.ok(a.stop(), 'what it changed before it was compacted is its change');
+        for (const source of ['compact', 'resume']) { a.start(source); edit(); assert.equal(a.stop(), null, `said already, before: ${source}`); }
+        a.start('clear');
+        assert.equal(a.stop(), null, 'what was there when it was cleared is not its change');
+        edit();
+        assert.ok(a.stop(), 'a cleared session is another');
+        b.start(); edit(); b.start('resume');
+        assert.equal(b.stop(), null, 'nor what the user did before it was resumed');
+        edit();
+        assert.ok(b.stop());
+    } finally { rmrf(root); }
 });

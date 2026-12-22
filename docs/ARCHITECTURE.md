@@ -37,8 +37,6 @@ tool reply.
 | `src/query/intel.mjs` | the query facade: freshness, symbol lookup, references, dependents, impact, maps |
 | `src/query/check.mjs` | the edit checker: what uncommitted changes broke or left behind, without a build |
 | `src/query/rename.mjs` | rename on bound references: the definition, its method family, its uses and imports |
-| `src/query/companions.mjs` | what past commits changed together with the files of a change, and it leaves out |
-| `src/query/documents.mjs` | which documents describe what a change touched |
 | `src/mcp/*.mjs` | MCP server, tool definitions and text rendering |
 | `src/cli/init.mjs` | agent configuration writer |
 
@@ -275,34 +273,18 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   it was.
   [BENCHMARKS](BENCHMARKS.md#check-on-changes-left-half-done) measures it on real commits applied
   in part.
-- **The review of a finished change** (`graph-indexer hook stop`). An agent finds the code it has to change
+- **The reminder at the end of a change** (`graph-indexer hook stop`). An agent finds the code it has to change
   by itself; what it leaves out is what no reference leads to: the tests of the new behaviour, the
-  document that describes it, the other languages of a catalog, the changelog, a registry of fixes.
-  The repository knows them, and which files were changed is what makes that knowledge precise. So
-  the hook speaks once, when an agent is about to stop, and nothing speaks before: it asks for the
-  request to be read again against what was changed, and names what this repository expects with such a
-  change and it lacks. A general reminder of tests, documents and translations is added only where
-  there are fewer than 100 commits to count; elsewhere it asks about the documents the agent has opened.
-  - `testsUsual`: the change has no test, and at least half of the last 30 commits that changed each
-    file (or its directory, or the repository, where those are few) changed one. The test files the index
-    and the history put closest are named.
-  - `usualCompanions` counts, over the last 30 first-parent commits that changed the same file, a file of
-    the same kind in the same directory, or that added one there, which other files changed too. A
-    document or a data file is named when that is the custom, and the count is given with it; code and
-    tests need a stronger one, since past commits say less about them. Commits over more than 25 files are
-    not counted. Four or more languages of one text (`i18n/de.json`, `app_pt_BR.arb`, `values-es/strings.xml`),
-    known by the name of the language in the path, count as one file and are named in one line.
-  - `documentsOf` ranks the documents with a small linear model over four facts: how close their
-    nearest passage is to the words of the agent's closing message (BM25), the names they share with the
-    changed lines, the words their path shares with the changed paths, and the share of recent
-    commits that changed them along. Up to three are named, each at the passage to read.
-  - What `check_changes` still finds broken.
+  document that describes it, the other languages of a catalog, the changelog. So the hook speaks
+  once, when an agent is about to stop, and nothing speaks before: it asks for the request to be read again
+  against what was changed, and for what goes with the change. The text is fixed. A build before this one also named what
+  the repository expects with such a change (files past commits changed along with it, the tests closest to it, the documents that
+  describe it, calls left broken); with Sonnet 5.6 that settled no more than the text alone, so it was taken out
+  ([AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)).
 
-  The change is the session's own: `hook session-start` notes the commit and the files already edited, the
-  log of HEAD tells the commits made in the session from the ones a checkout or a pull brought, and with
-  no note nothing is said. Each file is named once in a session; an agent that ends on a question is let go.
-  [`bench/eval-companions.mjs`](../bench/eval-companions.mjs) replays the rules on the history of any repository, and
-  [AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md) has what the review changes in real sessions.
+  The change has to be the session's own (`src/cli/session.mjs`): `hook session-start` notes the commit and the files already
+  edited, the log of HEAD tells the commits made in the session from the ones a checkout or a pull brought, and with
+  no note nothing is said. A session that changed only tests, documents, data or pictures is let go, and so is an agent that ends on a question.
 - **Renaming** (`rename_symbol` over MCP, `graph-indexer rename` on the command line) edits what
   an IDE's rename edits: the definition and its overloads, for a member the declarations it overrides and that override it
   through every type in between, the references bound to any of them at `exact` confidence, and

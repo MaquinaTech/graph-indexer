@@ -93,10 +93,10 @@ graph-indexer is a local developer tool. Its threat model follows from a few del
   local socket.
 - **stdio transport.** The MCP server talks to the local client over stdin/stdout. It does not
   open a network socket.
-- **The review at the end of a change reads and names, and decides nothing.** `hook session-start` notes, in a folder of
+- **The reminder at the end of a change is a fixed text.** `hook session-start` notes, in a folder of
   the temporary directory only the user can enter, the commit a session starts on and a hash of each file that was
-  already edited; `hook stop` compares with it. What it hands to the agent is counts over the history, file
-  names, and the headings of documents, kept short and in quotes: names with control characters are left out.
+  already edited; `hook stop` compares with it, to know whether the session changed code. Nothing of the repository is in what it
+  hands to the agent.
   The one thing it reads outside the repository is the session's own transcript, whose path the host gives: the names of the
   tools called, to stay silent when the session only looked. Nothing of it is kept.
   It writes nothing in the repository, and any failure or delay ends in silence. `init` merges the two hooks into

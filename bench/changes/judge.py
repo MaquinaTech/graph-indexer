@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""judge.py LABEL TASKS.json,... --arms cc,gi [--par 6] : blind reading of the first session of two arms.
-Haiku 5.5 is given the request, what the repository's own people changed for it and the two changes, unnamed, in both orders, and says which one leaves a maintainer less to ask for and
-which one is more correct, or neither. `ARM@2`: that arm's second session. Writes out/LABEL/judged.jsonl (resumable) and prints the balance: +1 the second arm, -1 the first, 0 neither; each task is the mean of its two orders.
+"""judge.py LABEL TASKS.json,... --arms cc,gi [--reader MODEL] [--once [--ids a,b]] [--par 6] : blind reading of the first session of two arms.
+A model (Haiku 5.5 unless --reader says another) is given the request, what the repository's own people changed for it and the two changes, unnamed, in both orders, with the names of the
+files in which they are not the same, and says which one leaves a maintainer less to ask for and which one is more correct, or neither. Two changes that are the same to the letter are not
+read. --once: in one order, drawn for each task, instead of both. `ARM@2`: that arm's second session. Writes out/LABEL/judged.jsonl (resumable) and prints the balance: +1 the second arm, -1 the first, 0 neither; each task is the mean of its two orders.
 """
 
 import json, sys, os, random, re, statistics as st, collections
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab import ROOT, load_tasks, ask, git
+from lab import ROOT, SMALL, load_tasks, ask, git, plain
 from kinds import NOISE
 
 
@@ -36,46 +37,65 @@ CHANGE OF A
 
 CHANGE OF B
 {b}
+
+FILES IN WHICH A AND B ARE NOT THE SAME
+{where}
 """
+SYSTEM = "You compare changes made to repositories of code."
 
 
-def cut(d, n):
-    """The diff without pictures and lock files, each file cut so that the whole fits."""
-    parts = [x for x in re.split(r"(?=^diff --git )", d, flags=re.M) if x.startswith("diff --git")]
-    parts = [
-        x for x in parts if not NOISE.search(x.split("\n", 1)[0].split(" b/")[-1]) and "GIT binary patch" not in x[:600]
-    ]
+def pieces(d):
+    """The diff of each file, by its path, without pictures and lock files."""
+    out = {}
+    for x in re.split(r"(?=^diff --git )", d, flags=re.M):
+        head = x.split("\n", 1)[0]
+        p = plain('"b/' + head.split(' "b/')[-1]) if head.endswith('"') else head.split(" b/")[-1]
+        if x.startswith("diff --git") and not NOISE.search(p) and "GIT binary patch" not in x[:600]:
+            out[p.removeprefix("b/")] = x
+    return out
+
+
+def cut(d, n, first=()):
+    """The diff without pictures and lock files, each file cut so that the whole fits; the files in `first` before the rest."""
+    parts = pieces(d)
     if not parts:
         return "(nothing changed)"
-    each = max(1500, n // len(parts))
-    out = []
-    left = n
-    for x in sorted(parts, key=len):
-        k = min(len(x), max(each, left // max(1, len(parts) - len(out))))
-        k = min(k, max(0, left))
-        left -= k
-        out.append(
-            x if k == len(x) else x[:k] + "\n[… cut …]\n" if k > 200 else x.split("\n", 1)[0] + "\n[… not shown …]\n"
-        )
+    out, left = [], n
+    for group in ([x for p, x in parts.items() if p in first], [x for p, x in parts.items() if p not in first]):
+        each = max(1500, left // max(1, len(group)))
+        for i, x in enumerate(sorted(group, key=len)):
+            k = min(len(x), max(each, left // (len(group) - i)), max(0, left))
+            left -= k
+            out.append(
+                x if k == len(x) else x[:k] + "\n[… cut …]\n" if k > 200 else x.split("\n", 1)[0] + "\n[… not shown …]\n"
+            )
     return "".join(out)
+
+
+def differ(a, b):
+    """The files in which two changes are not the same."""
+    a, b = pieces(a), pieces(b)
+    return sorted(p for p in a.keys() | b.keys() if a.get(p) != b.get(p))
 
 
 if __name__ == "__main__":
     L = sys.argv[1]
     T = {t["id"]: t for t in load_tasks(sys.argv[2])}
     one, two = opt("--arms").split(",")
+    READER = opt("--reader", SMALL)
+    orders = lambda i: (random.Random(f"{i} {one}|{two}").randrange(2),) if "--once" in sys.argv else (0, 1)
     F = f"{ROOT}/out/{L}/judged.jsonl"
     J = {}
     if os.path.exists(F):
         for r in map(json.loads, open(F)):
-            J[(r["id"], r["pair"], r["order"])] = r
+            J[(r["id"], r["pair"], r["order"], r.get("reader", SMALL))] = r
     have = {(r["id"], r["arm"], r["rep"]) for r in map(json.loads, open(f"{ROOT}/out/{L}/runs.jsonl"))}
     rep = lambda a: (a.partition("@")[0], int(a.partition("@")[2] or 1))
     todo = [
         (i, o)
-        for i in T
-        for o in (0, 1)
-        if (i, *rep(one)) in have and (i, *rep(two)) in have and (i, f"{one}|{two}", o) not in J
+        for i in (opt("--ids").split(",") if "--ids" in sys.argv else T)
+        for o in orders(i)
+        if (i, *rep(one)) in have and (i, *rep(two)) in have and (i, f"{one}|{two}", o, READER) not in J
     ]
 
     def go(x):
@@ -85,7 +105,8 @@ if __name__ == "__main__":
             open(f"{ROOT}/out/{L}/patches/{i}__{rep(a)[0]}__r{rep(a)[1]}.diff", errors="replace").read()
             for a in (one, two)
         ]
-        if d[0] == d[1]:
+        where = differ(*d)
+        if not where:
             r = {"complete": "same", "correct": "same", "why": "identical"}
         else:
             if o:
@@ -93,13 +114,14 @@ if __name__ == "__main__":
             p = P.format(
                 req=t["request"],
                 gold=cut(git(t["repo"], "diff", "-M", t["parent"], t["sha"]), 60000),
-                a=cut(d[0], 60000),
-                b=cut(d[1], 60000),
+                a=cut(d[0], 60000, where),
+                b=cut(d[1], 60000, where),
+                where="\n".join(where),
             )
             r = None
             for _ in range(3):
                 try:
-                    s = ask(p, f"judge {i}")
+                    s = ask(p, f"judge {i} {one}|{two}", system=SYSTEM, model=READER)
                     r = json.JSONDecoder().raw_decode(s[s.index("{") :])[0]
                     assert r["complete"] in ("A", "B", "same") and r["correct"] in ("A", "B", "same")
                     break
@@ -114,21 +136,22 @@ if __name__ == "__main__":
             id=i,
             pair=f"{one}|{two}",
             order=o,
+            reader=READER,
             complete=sign(r["complete"]),
             correct=sign(r["correct"]),
             why=r.get("why", ""),
         )
-        J[(i, row["pair"], o)] = row
+        J[(i, row["pair"], o, READER)] = row
         open(F, "a").write(json.dumps(row, ensure_ascii=False) + "\n")
 
     with ThreadPoolExecutor(int(opt("--par", "6"))) as ex:
         list(ex.map(go, todo))
     by = collections.defaultdict(list)
-    for (i, p, o), r in J.items():
-        if p == f"{one}|{two}" and i in T:
+    for (i, p, o, by_), r in J.items():
+        if p == f"{one}|{two}" and i in T and by_ == READER:
             by[i].append(r)
     for k in ("complete", "correct"):
-        x = [st.mean(r[k] for r in v) for v in by.values() if len(v) == 2]
+        x = [st.mean(r[k] for r in v) for v in by.values()]
         if not x:
             continue
         rnd = random.Random(1)

@@ -1,7 +1,7 @@
 /**
  * What a session itself changed in a repository. A session starts on a commit, with files somebody may have
- * edited already, and until it ends others go on working: the user, another session, a pull. What the hook at the end of
- * a change says is only true of the session's own work, so the start is noted (`noteStart`) and the change is told
+ * edited already, and until it ends others go on working: the user, another session, a pull. An agent is asked to go over
+ * its own work and nobody else's, so the start is noted (`noteStart`) and the change is told
  * from it: the files the session committed, by the log of HEAD, and the ones not committed yet, each only if it holds
  * something else than when the session started. Where that cannot be told, the answer is that nothing was changed.
  */
@@ -18,7 +18,8 @@ const MOVES = 400;               // of HEAD, newest first
 
 const out = (r) => (r.status === 0 ? String(r.stdout ?? '') : null);
 const git = (root, ...args) => out(gitSync(root, args, { timeout: 4000, maxBuffer: 1 << 26 }));
-const names = (text) => (text ?? '').split('\0').filter(p => p && !unsafeName(p) && !p.startsWith(DATA_DIR_NAME + '/'));
+// (`dir/` is another repository inside this one: a worktree, a clone)
+const names = (text) => (text ?? '').split('\0').filter(p => p && !p.endsWith('/') && !unsafeName(p) && !p.startsWith(DATA_DIR_NAME + '/'));
 const headOf = (root) => git(root, 'rev-parse', '--verify', '-q', 'HEAD')?.trim() || null;
 const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
@@ -52,60 +53,49 @@ const WRITTEN = '%at%x00%an%x00%s';
 const REPLAYED = new Set(['pick', 'squash', 'fixup', 'reword', 'edit', 'continue']);
 
 /**
- * How HEAD came from the session's start to where it is, by its log: the commits made on the way (`own`, newest first), and
- * `base`, the commit the last move that was none of them left it on (a checkout, a pull, a merge, a reset), or the start.
- * null: the start is not in the log.
+ * The commits made between the session's start and where HEAD is, by HEAD's log: not the ones a checkout, a pull, a merge or a
+ * reset left it on. null: the start is not in the log.
  */
-function movesSince(root, start, head) {
-    if (head === start.head) return { base: head, own: [] };
+function commitsSince(root, start, head) {
+    if (head === start.head) return [];
     const log = git(root, 'reflog', 'show', '-n', String(MOVES), `--format=%H%x00%gs%x00${WRITTEN}%x01`, 'HEAD');
     if (!log) return null;
     const moves = log.split('\x01').map(l => l.replace(/^\n/, '').split('\0')).filter(m => m.length === 5).map(([sha, what, ...by]) => ({ sha, what, by: by.join('\0') }));
     let before = null; // the commits there were when the session started: a rebase makes them again
     const theirs = (by) => (before ??= new Set((git(root, 'log', '-n', '1000', `--format=${WRITTEN}`, start.head) ?? '').split('\n'))).has(by);
     const own = [];
-    let base = null;
     for (const [i, { sha, what, by }] of moves.entries()) {
-        if (sha === start.head) return { base: base ?? sha, own };
+        if (sha === start.head) return own;
         if (sha === moves[i + 1]?.sha) continue; // it stayed where it was: a new branch, a stash, the end of a rebase
         const step = /^(?:rebase|pull)\b[^:]*\((\w+)\)/.exec(what)?.[1];
-        const made = step ? REPLAYED.has(step) && !theirs(by) : /^(commit( \((initial|amend)\))?|cherry-pick|revert):/.test(what);
-        if (made) own.push(sha); else base ??= sha;
+        if (step ? REPLAYED.has(step) && !theirs(by) : /^(commit( \((initial|amend)\))?|cherry-pick|revert):/.test(what)) own.push(sha);
     }
     return null;
 }
 
-/**
- * The session's own change, against how it found the repository.
- * @returns {{ base: string, files: { path: string, status: 'A'|'M'|'D', untracked: boolean }[], present: Set<string> }}
- *   `base`: the commit to set the change against; `present`: every file that is changed now, whoever did it
- */
-export async function sessionChanges(root, start) {
-    const none = { base: 'HEAD', files: [], present: new Set() };
-    if (!start?.head || !start.edited || start.root !== realPath(root)) return none;
-    const head = headOf(root), moves = head && movesSince(root, start, head);
-    if (!moves) return none;
-    const { changedFiles } = await import('../query/check.mjs');
-    const now = changedFiles(root, 'HEAD');
-    if (!now) return none;
-    const present = new Set([...now.keys()].filter(p => !p.startsWith(DATA_DIR_NAME + '/')));
-    if (moves.own.length) {
+/** The files the session itself changed: they do not hold what they did when it started (`start`, from noteStart). */
+export function changedInSession(root, start) {
+    if (!start?.head || !start.edited || start.root !== realPath(root)) return [];
+    const head = headOf(root), own = head && commitsSince(root, start, head), edited = own && editedFiles(root);
+    if (!edited) return [];
+    const files = new Set(edited);
+    if (own.length) {
         const here = new Set((git(root, 'rev-list', '-n', '5000', 'HEAD', `^${start.head}`) ?? '').split('\n')); // not the ones a rebase or an amend made again
-        for (const sha of moves.own) if (here.has(sha)) for (const p of names(git(root, 'diff-tree', '-r', '--root', '--no-commit-id', '--relative', '--name-only', '--no-renames', '-z', sha))) present.add(p);
+        for (const sha of own) if (here.has(sha)) for (const p of names(git(root, 'diff-tree', '-r', '--root', '--no-commit-id', '--relative', '--name-only', '--no-renames', '-z', sha))) files.add(p);
     }
-    if (!present.size) return { ...none, base: moves.base };
-    // only what is not as the session found it: a file edited before by what it held, the others by the commit it started on
+    if (!files.size) return [];
+    // a file edited before the session is told by what it held; the others, by the commit it started on
     const differs = new Set(names(git(root, 'diff', '--relative', '--name-only', '--no-renames', '-z', start.head, '--')));
-    const there = new Set(names(git(root, 'ls-tree', '-r', '-z', '--name-only', start.head, '--', ...[...present].slice(0, 2000))));
-    const files = [];
-    for (const p of present) {
-        const was = Object.hasOwn(start.edited, p) ? start.edited[p] : null, holds = contentOf(root, p);
-        const untracked = !!now.get(p)?.untracked;
-        if (was != null ? holds === was : !differs.has(p) && !(untracked && !there.has(p))) continue;
-        files.push({ path: p, status: holds === '' ? 'D' : (was != null ? was !== '' : there.has(p)) ? 'M' : 'A', untracked });
-    }
-    return { base: moves.base, files, present };
+    const there = new Set(names(git(root, 'ls-tree', '-r', '-z', '--name-only', start.head, '--', ...[...files].slice(0, 2000))));
+    return [...files].filter(p => (Object.hasOwn(start.edited, p) ? contentOf(root, p) !== start.edited[p] : differs.has(p) || (!there.has(p) && contentOf(root, p) !== '')));
 }
+
+const TEST = /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|__snapshots__|testutil)(\/|$)|[._-](test|spec)\.[a-z]+$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|(Test|Tests|Spec)\.(java|kt|cs|swift|scala)$/;
+const DOC = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
+const DATA = /\.(json|jsonc|ya?ml|toml|po|pot|strings|xcstrings|arb|resx|properties|ini|cfg|tsv|csv|lockb?|sum|snap)$|(?:^|\/)res\/values[^/]*\/[^/]+\.xml$/i;
+const MEDIA = /\.(png|jpe?g|gif|svg|ico|icns|webp|avif|mp4|webm|mp3|wav|woff2?|ttf|otf|pdf|zip|gz)$/i;
+/** Whether a file is code, whatever its language: not a test, a document, data or a picture. */
+export const isCode = (p) => ![TEST, DOC, DATA, MEDIA].some(re => re.test(p));
 
 // calls that change no file
 const LOOKS = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'WebSearch', 'ToolSearch', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode']);

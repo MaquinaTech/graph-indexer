@@ -1,0 +1,3679 @@
+[
+ {
+  "id": "KKKKhazix__agent-autoloop-05e49b8",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "05e49b818f8ce38202e7dccf286727e00c7eb685",
+  "parent": "7dae17e76ff67d5e0691249d9e78673b1097289d",
+  "date": "2026-12-04T09:05:41+08:00",
+  "request": "Commands should refuse words they don't read, before doing anything. Right now, extra words are quietly accepted, so `status` with a stray word, or `check` with a second file, still runs. Instead, when a command gets more positional words than it takes, it should print \"不认识的参数：\" followed by the extra words and that command's usage, then exit with code 1 without touching the config. Allowed counts: status, doctor, up, init and try take none; add, backup, check, emit, stop, resume, why, run and pause take one; answer and rules take two; key takes one word for list and three for new or remove. Unknown short flags such as -j should be refused the same way. The exception is resolve: everything after the card number is free-form text, so words starting with dashes, like -x or --not, must still be accepted as the result.",
+  "src": [
+   "cli/main.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "cli/main.ts"
+  ],
+  "tests": [
+   "tests/cli-flags.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 87,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "anmolkapil__plexo-f060843",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "f06084304a0c18e81d7eecd1f1838ab6e29fbac5",
+  "parent": "4397c764ef7f01cff81aacc4c469b1dc1368a4c8",
+  "date": "2026-11-04T15:35:08+05:30",
+  "request": "When no networks are available, the New download dialog should explain why instead of leaving the Networks area blank with a Download button that is disabled and silent. While the list is loading, show \"Looking for networks…\". If no networks are found, show \"No networks connected. Join a Wi-Fi network, plug in Ethernet, or connect your phone using USB tethering.\" If listing networks fails, show \"Plexo couldn't list this computer's networks.\" followed by the error detail when there is one. In both cases, show a \"Scan again\" button next to the message that rescans without closing the dialog. Download should stay disabled until a network is selected. Users currently have no way to tell why they can't start a download or what to do about it.",
+  "src": [
+   "src/renderer/src/components/NewDownloadDialog.tsx"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/renderer/src/components/NewDownloadDialog.tsx"
+  ],
+  "tests": [
+   "e2e/ui.spec.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 37,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-69f537d",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "69f537d3923345ad87f4650a29695da434fa5e2d",
+  "parent": "e5fe8262a98c4d0a61b8cabff95dee5c2eb4d947",
+  "date": "2026-12-05T16:47:20+05:00",
+  "request": "Writes through the cloud API should date their changes the way the app dates its own edits, so an older pending device edit can't silently overwrite them. Each task field a write changes should get the change time and the caller's handle as `time#handle`, placed after the stamp it replaces. If that replaced stamp is later than now, the new one should be one millisecond after it. The task's updated time and updater should also be set. Tasks moved by the schedule cascade should be treated the same way. A note whose content changes should get an updated time. Fields the write doesn't change keep their existing stamps, whatever the request carries. A task or note dropped by a full plan save or a notes-list save should get a deletion record dated after its latest change, so a pending device edit doesn't bring it back. Existing deletion records should be kept.",
+  "src": [
+   "apps/cloud-api/src/plans.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "apps/cloud-api/src/plans.ts"
+  ],
+  "tests": [
+   "apps/cloud-api/tests/cloud-api.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 131,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "INK-Q__agy-fast-93263c2",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "93263c269a05bac75657b3e9077c37c18e12d7e1",
+  "parent": "765b893758a7b5acff123aeef6880c9d9c79d8ec",
+  "date": "2026-11-23T14:32:13+08:00",
+  "request": "We need the plugin updater to be safer and more predictable in four areas. First, the repository URL the updater uses must be validated before any git command runs. Reject empty values, anything starting with a dash, and anything containing control characters or line breaks, and report it as an invalid update repository URL. Second, on the release channel, if checking for release tags fails for any reason, such as a timeout, an unreachable remote, or a git error, the check should fail with the real error instead of quietly switching to main. Falling back to main should only happen when the remote answered cleanly and simply has no version tags yet. Third, when the fallback to main does run, prefer the main branch entry, but if it is missing, use whichever ref the remote reports first and label it HEAD. Fourth, the update lock must belong to the process that took it: release it only if it still carries our token, and never let one process delete a lock another process just acquired. Finally, the smoke check on a staged bundle must not fail or hang if the bundle exits immediately or writes a lot of stderr.",
+  "src": [
+   "src/utils/updater-core.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/utils/updater-core.ts"
+  ],
+  "tests": [
+   "test/updater.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 106,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-e990541",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "e990541e25622865a6adc034e390f692090b7bba",
+  "parent": "9de586d4c4461ec9b756baf98036d6e97c84b5d6",
+  "date": "2026-11-17T23:34:09+08:00",
+  "request": "Items in the 网盘 (pan) and 网课 (course) categories currently show a \"行业资讯\" badge when their kind is info or news. Cloud-drive resources have to be stored as info because the kind list has no resource-sharing option, so the badge contradicts the \"网盘资源\" category label beside it. For pan and course items with kind info or news, hide the kind badge so only the category label appears. Every other category and kind should keep its badge, and freebie and noise items should still show none. The category label, price badge, and obtain badge stay as they are. Apply the change wherever the kind badge appears, including list rows, cards, and the detail view, so a 网盘 item looks the same everywhere.",
+  "src": [
+   "src/web/src/components/ItemView.tsx"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/web/src/components/ItemView.tsx"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 11,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "yi1108__printfilm-9c41796",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "9c41796d8ae4ee0a903c44a0911f29d57f69836b",
+  "parent": "ee74b4ad1c82bd9e1bc5dd65c68fb1df69439156",
+  "date": "2026-11-12T14:09:11+08:00",
+  "request": "I need the text model presets changed so the list offers GPT-6.1 Sol, DeepSeek V4 Pro and GPT-6 Astra. Kimi K2.6 and GPT 5.5 should no longer appear. The labels must read exactly \"GPT-6.1 Sol\", \"DeepSeek V4 Pro\" and \"GPT-6 Astra\", using the TokenFree ids gpt-6.1-sol, deepseek-v4-pro and gpt-6-astra. Image and other capability presets stay as they are.\n\nOn the Printfilm Studio agent panel, when it is docked to the right, it should no longer sit flush against the top and bottom edges of the window. Leave a 20px gap above and below it, capped at half the window height so it never collapses on short windows. The docked panel's height shrinks to match. Its left corners should be rounded at 16px, with the right side flush to the edge, and it should have a 1px border on top, bottom and left but none on the right. Floating panels keep their current behaviour, and the narrow-viewport fallback stays unchanged.",
+  "src": [
+   "admin/src/lib/tokenfreeRecommendedModels.ts",
+   "frontend/src/features/printfilm-studio/agent/panelGeometry.ts",
+   "frontend/src/features/printfilm-studio/sourceParity.css"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "admin/src/lib/tokenfreeRecommendedModels.ts",
+   "frontend/src/features/printfilm-studio/agent/panelGeometry.ts",
+   "frontend/src/features/printfilm-studio/sourceParity.css"
+  ],
+  "tests": [
+   "frontend/tests/printfilmStudioInteractions.test.mjs"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 11,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-526db1e",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "526db1e535e280cc271666746159bec570a10563",
+  "parent": "88199ae5d1becd1d2936bbb6d8b91caa25fcdc40",
+  "date": "2026-11-30T14:37:15-05:00",
+  "request": "I want the wiki's navigation source to stop being one large file and become a folder that holds an index file plus one page list per group. The generator should read that folder, and it should still accept the old single file when the folder is absent, so nothing breaks in the meantime. Regenerated output must come out byte-identical to what the old file produced.\n\nAdd an optional series label to a page entry. In the sidebar, a run of neighboring pages in the same group that share a series label should fold into one line, titled with the series name and linked to the first page of the run. If any page in the run is pinned, the folded line is pinned. Contents, Home, and the Previous and Next links must still list every page individually.\n\nValidation should reject a series whose pages are not contiguous in display order, which means title-sorted for sorted groups, and a series that appears in two different groups. Reject a group file whose name does not match a declared group, so a typo cannot silently drop pages. Reject an index that still carries pages directly.",
+  "src": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "tests": [
+   "tests/lesson_guard_data.py",
+   "tests/test_attack_surface_map.py",
+   "tests/test_backups_deep_dive_lesson.py",
+   "tests/test_bcp_dr_lesson.py",
+   "tests/test_blockchain_fundamentals_lesson.py",
+   "tests/test_browsing_setups_lesson.py",
+   "tests/test_cia_triad_lesson.py",
+   "tests/test_cryptography_fundamentals_lesson.py",
+   "tests/test_darknet_landscape_lesson.py",
+   "tests/test_detecting_tor_i2p_vpn_lesson.py",
+   "tests/test_dmz_lesson.py",
+   "tests/test_environments_lesson.py",
+   "tests/test_grc_governance_risk_compliance_lesson.py",
+   "tests/test_hands_on_whonix_qubes_lesson.py",
+   "tests/test_how_a_vpn_works_lesson.py",
+   "tests/test_how_bitcoin_works_lesson.py",
+   "tests/test_how_i2p_works_lesson.py",
+   "tests/test_how_monero_works_lesson.py",
+   "tests/test_how_tor_works_lesson.py",
+   "tests/test_lesson_guards.py",
+   "tests/test_onion_i2p_lab_lesson.py",
+   "tests/test_opsec_tor_i2p_lesson.py",
+   "tests/test_paper_wallets_offline_keys_lesson.py",
+   "tests/test_patch_management_lesson.py",
+   "tests/test_privacy_law_worldwide_lesson.py",
+   "tests/test_privacy_security_anonymity_lesson.py",
+   "tests/test_privacy_vs_security_lesson.py",
+   "tests/test_radio_lesson.py",
+   "tests/test_raid_lesson.py",
+   "tests/test_running_monero_properly_lesson.py",
+   "tests/test_self_hosting_lesson.py",
+   "tests/test_tor_i2p_lesson.py",
+   "tests/test_us_privacy_law_lesson.py",
+   "tests/test_wallets_key_custody_lesson.py",
+   "tests/test_wiki_nav_manifest.py",
+   "tests/test_wiki_page_nav.py",
+   "tests/wikitext.py"
+  ],
+  "other": [
+   ".github/workflows/ci.yml",
+   ".github/workflows/wiki.yml",
+   "README.md",
+   "docs/wiki/Reading-Order.md",
+   "docs/wiki/_nav.yaml",
+   "docs/wiki/_nav/build.yaml",
+   "docs/wiki/_nav/core.yaml",
+   "docs/wiki/_nav/defend.yaml",
+   "docs/wiki/_nav/foundations.yaml",
+   "docs/wiki/_nav/grc.yaml",
+   "docs/wiki/_nav/index.yaml",
+   "docs/wiki/_nav/privacy.yaml",
+   "docs/wiki/_nav/reference.yaml",
+   "docs/wiki/_nav/start.yaml",
+   "docs/wiki/_nav/tools.yaml",
+   "scripts/gen-wiki.sh"
+  ],
+  "otherM": [
+   ".github/workflows/ci.yml",
+   ".github/workflows/wiki.yml",
+   "README.md",
+   "docs/wiki/Reading-Order.md"
+  ],
+  "lines": 107,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "scenario-labs__skills-af157e1",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "af157e13e2897b665bedfbe39e91a4f0cd9e4483",
+  "parent": "49665ab3da9e7f153866a65098070a4bb565876c",
+  "date": "2026-11-21T18:19:21+01:00",
+  "request": "Fix four gaps in the kinetic music video skill. First, large 3D titles blur under bloom. Keep the front face's brightness below the bloom threshold so only the sides glow, and if a big face still softens, lower bloom in that scene. An amber accent is fine around 1.3, but a near-white face needs 1 or less. Second, encode the teaser at crf 17 so it stops looking soft. Third, the lyric aligner should print to stderr each lyric word it could not match exactly in the transcript. First print a line saying how many there are and to check their onsets in the lyric plotting tool. Then print one indented line per word with its onset in seconds to three decimals, the line number in the lyrics file, and the word in quotes. Fully matched lines print nothing, and the lyrics output stays unchanged. Fourth, the engine page should declare an inline empty icon so Chrome stops requesting favicon.ico and that 404 no longer reads as an engine error.",
+  "src": [
+   "skills/scenario-kinetic-music-video/assets/scene.template.js",
+   "skills/scenario-kinetic-music-video/scripts/lyrics_align.py"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "skills/scenario-kinetic-music-video/assets/scene.template.js",
+   "skills/scenario-kinetic-music-video/scripts/lyrics_align.py"
+  ],
+  "tests": [
+   "tests/scenario-kinetic-music-video/node-scripts.test.ts",
+   "tests/scenario-kinetic-music-video/test_lyrics_align_gaps.py"
+  ],
+  "other": [
+   "skills/scenario-kinetic-music-video/assets/engine/index.html",
+   "skills/scenario-kinetic-music-video/references/engine_api.md",
+   "skills/scenario-kinetic-music-video/references/motion_library.md",
+   "skills/scenario-kinetic-music-video/references/pipeline.md"
+  ],
+  "otherM": [
+   "skills/scenario-kinetic-music-video/references/engine_api.md",
+   "skills/scenario-kinetic-music-video/references/motion_library.md",
+   "skills/scenario-kinetic-music-video/references/pipeline.md"
+  ],
+  "lines": 25,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-4893dc7",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "4893dc708194563313d704b4f45a7ca9380f2e8c",
+  "parent": "984940ee3c80297a0fc80ffc1d0a69947eda1074",
+  "date": "2026-12-10T13:59:13+07:00",
+  "request": "The repair agent should be able to read only the screenshot of the attempt it is currently diagnosing, and nothing else. Today it can read any file on disk, which exposes unrelated results and other data to the model. After the change, a read request for any other path should be refused, while that attempt's own screenshot must still be readable. This should hold whether the screenshot location is given relative to the project or as a full path, including a full path outside the project folder. A path that climbs out of the project with dots must not widen access beyond that one file. The agent's other limits stay the same: read-only, no other tools, and six turns at most.",
+  "src": [
+   "scripts/repair.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/repair.py"
+  ],
+  "tests": [
+   "tests/test_repair.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 27,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "xmwengxing__CFPilot-330fd94",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "330fd9461bb9352696fd0046115f859416eb8e75",
+  "parent": "9cf68fce4eec32239e21c39dd920c3d391c08c4c",
+  "date": "2026-11-19T16:07:24+08:00",
+  "request": "I need the built-in fixed-IP entries for x.com and cloudflare.com taken out of the default config, because those addresses have stopped working. Once they are pinned, the affected domain fails completely, and on a real device cloudflare.com was unreachable. Both domains should instead go through the built-in relay pool, so that if one entry dies, another can take over.\n\nAlso clear out these two stale entries from existing installs. That covers users' saved settings and anything set through the PINNED_HOSTS environment variable. Any other pinned domains the user added on purpose must stay exactly as they are.\n\nKeep the three app-subdomain pins for api.x.com, twitter, and twimg. Phone apps depend on them, because connecting directly to Cloudflare ranges is rejected as a TCP loop.",
+  "src": [
+   "_worker.js",
+   "packages/cli/assets/control.js",
+   "packages/cli/assets/dataplane.js",
+   "packages/cli/assets/worker.js",
+   "packages/worker-core/src/config.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "_worker.js",
+   "packages/cli/assets/control.js",
+   "packages/cli/assets/dataplane.js",
+   "packages/cli/assets/worker.js",
+   "packages/worker-core/src/config.ts"
+  ],
+  "tests": [
+   "packages/worker-core/test/pinned-factory.test.ts"
+  ],
+  "other": [
+   "CFPilot-control.zip",
+   "CFPilot-dataplane.zip",
+   "packages/cli/assets/cfpilot-kernel-VERSION"
+  ],
+  "otherM": [],
+  "lines": 183,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "HelixDB__helix-foundry-5df8ffa",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "5df8ffac25dd6d301daa138dbbd04a5f91e5bb09",
+  "parent": "cb121e03dcd4dd145612c276bbf38d55745943c4",
+  "date": "2026-12-07T11:38:57Z",
+  "request": "I need the Microsoft 365 connector to behave the way a live tenant actually does, because the fakes we test against got three things wrong.\n\nFirst, a group site's files list the group's owners claim alongside the group itself. Today that is read as the whole group's membership. It should share with the group's owners only.\n\nSecond, Graph names a group site's drive owner \"<group> Owners\", so the site's own groups (\"<group> Members\" and \"<group> Owners\") match nothing and share with no one. The owner's name should be read without the trailing \" Owners\".\n\nThird, a channel's allMembers list refuses a page-size limit with a 400, which makes every sync and Audiences read fail for any tenant with a private or shared channel. Only a team's member list should be asked for a limit.\n\nAlso, please describe Graph's real thread order in the connector: threads are listed by their last post, newest first. A reply moves a thread to the top, but an edit or deletion does not. So a change read can miss an edited or deleted thread sitting past the page where it stops, until the daily reconcile catches it. Finally, the warning for a channel the app isn't in should point admins to the channel's ••• › Manage channel › Apps.",
+  "src": [
+   "backend/connector/microsoft365_audiences.go",
+   "backend/connector/microsoft365_teams.go",
+   "backend/connector/microsoft365_teams_changes.go",
+   "mock/routes/data-sources.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "backend/connector/microsoft365_audiences.go",
+   "backend/connector/microsoft365_teams.go",
+   "backend/connector/microsoft365_teams_changes.go",
+   "mock/routes/data-sources.ts"
+  ],
+  "tests": [
+   "backend/connector/microsoft365_teams_test.go",
+   "backend/connector/microsoft365_test.go",
+   "tests/unit/data-mock.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 59,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "Koimsurai__Arke-47a0702",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "47a0702db03fb1aa93e99eebd5d305b10e367a98",
+  "parent": "870ad254f7fb1ee12e2f1bd92df8deb150439ba6",
+  "date": "2026-12-21T08:44:15+08:00",
+  "request": "Icons for programs in the file list are coming back stale. When a program such as an `.exe` or `.scr` is overwritten by a different program at the same path, the file list should show the new program's icon, not the one it showed before. Right now it can keep showing the old one, even though the file has changed. Please make sure that a program's icon is read again from the file itself only once that file has actually been replaced, meaning its modified time or size differs from when its icon was last read. Files that have not changed should keep using the normal system icon path, and programs with no icon of their own should still fall back to the system icon. This matters on Windows, where users swap installers and tools in place and expect the icon to follow. Please keep this tied to issue #2256.",
+  "src": [
+   "crates/app/src/media.rs",
+   "crates/app/src/platform/windows.rs",
+   "crates/app/src/remote_shell.rs",
+   "crates/app/src/shell.rs",
+   "crates/platform/src/windows/icons.rs"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/app/src/media.rs",
+   "crates/app/src/platform/windows.rs",
+   "crates/app/src/remote_shell.rs",
+   "crates/app/src/shell.rs",
+   "crates/platform/src/windows/icons.rs"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 70,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "storytold__gridcraft-7cb28cc",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "7cb28cccd299d3f4fafb43977025680188f64b86",
+  "parent": "e6ee7f2295a8df93b1e10a1f7abfa6027f764d24",
+  "date": "2026-12-09T08:13:14-08:00",
+  "request": "When Go To Special is set to \"Formulas\" (or any other kind that takes value types) and all four value types are ticked, the result should match what you get when no value types are given at all. Right now, ticking all four can silently miss formula cells whose result is blank, such as a PIVOTBY that returns nothing or a formula returning \"\". Those cells should be included whenever every type is selected, so the selection is the same either way.\n\nKeep the existing behaviour for partial selections: ticking only Text should still pick out just the formula cells that return text. If nothing is ticked, the command should fail with the message \"valueTypes must be an array\" when the value is null, and \"No cells were found.\" when the array is empty, and it should leave the current selection untouched in both cases. The same message should appear in the Go To Special dialog when every type box is unticked.",
+  "src": [
+   "crates/engine/src/cmd/edit.rs",
+   "crates/engine/src/cmd/edit/go_to.rs",
+   "crates/engine/src/cmd/edit/tests.rs"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/engine/src/cmd/edit.rs",
+   "crates/engine/src/cmd/edit/go_to.rs",
+   "crates/engine/src/cmd/edit/tests.rs"
+  ],
+  "tests": [
+   "crates/ui-egui/tests/it/dialog_confirm.rs"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 40,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "InukaAsith__TwinDesk-d4e0c30",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "d4e0c302710a8b85d7cab3737261447dba12beb9",
+  "parent": "6f8e8af9d9492de786f1e13ac2903d5dc0dc4bfc",
+  "date": "2026-12-02T07:16:43+05:30",
+  "request": "Mac users are seeing a Dock app's icon in Launchpad and Spotlight only when it's meant to be kept in the Dock, and I want that corrected. Icons that appear just while a phone or PC app has windows, including ReZume, should stay out of Launchpad and Spotlight, and they should be cleaned up once their window icon goes away unless the user has pinned them to the Dock. Only apps the user explicitly adds with Add to Dock should appear in ~/Applications/MacShare Apps, and those should stay there and keep working when the app is running. Make sure that when a running icon belongs to an app the user has added to the Dock, it uses that persistent bundle. Also, about 20 seconds after launch, remove any leftover bundles that nothing keeps, including old ones from earlier versions in ~/Applications. Keep any bundle the user has pinned to the Dock by hand, and mark it as kept so it's treated as an explicit Add to Dock app from then on.",
+  "src": [
+   "mac/dockstub.js",
+   "mac/main.js",
+   "mac/mesh/main.js",
+   "mac/phoneview.js"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "mac/dockstub.js",
+   "mac/main.js",
+   "mac/mesh/main.js",
+   "mac/phoneview.js"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 108,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "Leviidev__Husk-ba87d90",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "ba87d902cb0b4bf5046c556f41d12a44d594c699",
+  "parent": "8e80484e2e21b916e467899787a2409288397727",
+  "date": "2026-12-10T21:13:05-06:00",
+  "request": "Apple's native home icon model should only ever show Husk's own icons. Right now it can pull in the device's system apps, which defeats the purpose of the Husk home. Build the native home on an empty icon store with no application data source attached, so no installed apps appear. If the system's home model doesn't expose the hooks we rely on, or if it comes up already connected to an application data source, don't create the native home at all. Husk should fall back to its normal behaviour instead of showing a partly populated or Apple-filled screen. Otherwise, keep the native home in its current state: not editing, same content visibility, and same root folder access.",
+  "src": [
+   "src/app/Husk/HuskNativeHome.m"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/app/Husk/HuskNativeHome.m"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 10,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-99936fe",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "99936fe2b41cb3a66044cc0ed4a9ae21950b2d28",
+  "parent": "8267b23fec1586a16dbe7956126190b32040e1c4",
+  "date": "2026-12-04T13:24:03+03:00",
+  "request": "I'd like the Hybrid screen-lock policy removed from the firewall. Right now there are three per-app modes, and the third, \"Screen lock\", keeps an app's network access open for as long as the screen is unlocked, not just while that app is in the foreground. Please take that option out entirely: it should no longer appear in the firewall app-mode choices or in the Labs screen, and the app should stop treating it as a valid saved choice.\n\nApps that were saved with Screen lock should not stay exempt. When the setting is read, an unrecognised or old value should fall back to \"Always block\", which is the default for any app with no saved mode.\n\nKeep \"Always block\" and \"Foreground only\" unchanged. Foreground-only exceptions should still open only for the app in front, only while the screen is unlocked, and only for the exact user and package that was verified blocked. Also keep the crash-recovery record readable: exceptions written by older Hybrid sessions must still be restored after an upgrade, even if more than one is stored.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/manage/FirewallMode.kt",
+   "manager/src/main/java/moe/shizuku/manager/manage/SmartForegroundFirewall.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/LabsToggleScreen.kt"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/manage/FirewallMode.kt",
+   "manager/src/main/java/moe/shizuku/manager/manage/SmartForegroundFirewall.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/LabsToggleScreen.kt"
+  ],
+  "tests": [
+   "manager/src/test/java/moe/shizuku/manager/manage/SmartForegroundFirewallTest.kt"
+  ],
+  "other": [
+   "README.md",
+   "manager/src/main/res/values-ru/strings.xml",
+   "manager/src/main/res/values/strings.xml"
+  ],
+  "otherM": [
+   "README.md"
+  ],
+  "lines": 87,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "Saffsanity__sill-83442c1",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "83442c164572ffba4d397c572a75d33897792791",
+  "parent": "535e69aba94f7b787fccfe92c9fe97377550cc1e",
+  "date": "2026-11-12T01:43:33-05:00",
+  "request": "Please make the debug output for Picture in Picture say, for each window, why its picture is or isn't offered, so that when I run the simulator I can see the reason without guessing. This only matters in debug builds, and only while the switch is on. Each window should print one line that states whether its picture is offered or not offered, then lists what iOS reports as supported, the system's AVKit support, whether the window is connected, streaming, has a picture, is covered, is in front, and whether it is the chosen window. The line should only be printed when it changes from the last time, so the log doesn't flood with repeats. Release builds must stay untouched.",
+  "src": [
+   "iOSClient/PictureInPicture.swift"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "iOSClient/PictureInPicture.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 18,
+  "nth": 1,
+  "first": true
+ },
+ {
+  "id": "KKKKhazix__agent-autoloop-05ea262",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "05ea2626a686c78dd6d1b25ec4950bd5ddd03a33",
+  "parent": "1b89219558a493d701cb20e2c3b1876576709889",
+  "date": "2026-11-16T22:00:37+08:00",
+  "request": "When a pull request is marked ready, the check run for that head sometimes never appears, or appears without the required check job. In that case the system should not keep waiting indefinitely. If no check run for the ready head shows up within ten minutes, or the run exists but has no required job after ten minutes, treat it as stalled. Recover once by setting the pull request back to draft and then ready again, and give that recovery its own fresh ten-minute window. If it is still missing after that, refuse with the existing GitHub-outage message for that head. Required means a job named exactly \"check\" or one starting with \"check (\". Finished jobs with other names must not count as the required job. A required job that appears within the window may keep running past ten minutes as normal.",
+  "src": [
+   "plugins/delivery/delivery.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "plugins/delivery/delivery.ts"
+  ],
+  "tests": [
+   "tests/delivery.test.ts"
+  ],
+  "other": [
+   "docs/protocol.md",
+   "skills/agent-autoloop/SKILL.md"
+  ],
+  "otherM": [
+   "docs/protocol.md",
+   "skills/agent-autoloop/SKILL.md"
+  ],
+  "lines": 17,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "anmolkapil__plexo-2d2132f",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "2d2132f350464ec6a3ee074e8a7e7360f554c30f",
+  "parent": "b9eabeabd69c44d206aab907dd919e6ec0904311",
+  "date": "2026-11-06T10:49:26+05:30",
+  "request": "Some file hosts, including Cloudflare-fronted ones, answer a range request with 206 but put the end of the whole file in Content-Range while sending only the bytes we asked for. Downloads from these hosts currently fail on every block with \"Server returned more than the requested range.\" Accept a chunk when its Content-Length equals the number of bytes requested, so these hosts keep downloading in parallel. The error should still appear when the body is actually longer than requested. When probing a link, treat a 206 as range support only if it bounds the response: Content-Range starts at byte 0 and ends at or before byte 1023, or Content-Length is exactly 1024. If a server ignores the range and sends the whole file, report it as not supporting ranges so it downloads as one stream instead of failing.",
+  "src": [
+   "src/main/download/chunkDownloader.ts",
+   "src/main/download/probe.ts"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/main/download/chunkDownloader.ts",
+   "src/main/download/probe.ts"
+  ],
+  "tests": [
+   "e2e/download.spec.ts",
+   "e2e/origin.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 30,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-9dfe1c1",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "9dfe1c1ee1ee00c1d0e8e037e48b7b7bed0b820d",
+  "parent": "13c76eba6513c8900c4d7b8261fdf0a046ab66b0",
+  "date": "2026-11-18T16:39:52+05:00",
+  "request": "When a spreadsheet row holds structured dependencies, the import should accept only well-formed entries and drop anything else. Each entry needs a non-empty text id. Its type, if given, must be one of FS, SS, FF or SF. Its lag, given as either lagDays or lag, must be a finite number. Any other keys in an entry, such as extra fields or anything named like a prototype property, should be silently discarded so they never reach the imported task. If any entry in the list fails these checks, the whole structured value should be rejected, the task should end up with no dependencies, and the user should see the existing \"malformed structured dependencies were ignored\" warning for that row. A clean value should import without any warnings. This matters because imported files come from outside the tool, and bad or hostile data must not leak into task records or cause surprising results.",
+  "src": [
+   "packages/interop/src/spreadsheet.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "packages/interop/src/spreadsheet.ts"
+  ],
+  "tests": [
+   "packages/interop/tests/dependency-roundtrip.test.ts"
+  ],
+  "other": [
+   "schema/jantt.schema.json"
+  ],
+  "otherM": [
+   "schema/jantt.schema.json"
+  ],
+  "lines": 48,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "INK-Q__agy-fast-a204b52",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "a204b525dcdf3201b1584beafe187fbff3916098",
+  "parent": "cbcfc587d73f136a385d777dcc0c0026ad294d01",
+  "date": "2026-11-25T01:09:57+08:00",
+  "request": "When I start a session in a folder that sits inside a larger git repository, such as a package in a monorepo or a plain folder under a home directory that is itself a repo, the startup summary describes the whole outer repository. Changes outside my folder get listed and use up the Modified budget. Paths are shown relative to the repo root while the Layout section is relative to my folder. The outer repo's branch, recent commits and unrelated untracked entries also appear, even when it doesn't track my folder at all.\n\nPlease limit the git summary to the current workspace and show paths relative to it. After the branch, add a note like `(repo root: ../..)`, with one `..` per level between the workspace and the repo root. If the outer repo doesn't track the folder, with nothing in it committed, staged or modified, treat it as a non-git workspace. Keep the output unchanged when the workspace is the repository root.",
+  "src": [
+   "dist/session-start.mjs",
+   "src/utils/snapshot.ts"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "dist/session-start.mjs",
+   "src/utils/snapshot.ts"
+  ],
+  "tests": [
+   "test/session-start.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 166,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-4f4a10f",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "4f4a10fb8da164a0a6d473299cb09f616777881b",
+  "parent": "ee7a540f660a3db6bf33044e7d09589d78ca2004",
+  "date": "2026-12-15T12:39:02+08:00",
+  "request": "Several account and login problems need fixing. Password lockouts must not be bypassable by flooding the limiter with random usernames. When the tracking table is full, drop only expired unlocked entries first, then the oldest unlocked ones, and never evict an active lock. The external quota tracking should prune expired entries instead of being wiped. Invite-code redemption should allow 10 attempts per minute per client, then return a 429. A pending user whose account has been disabled should get a 403 with the message \"该账号已被站点停用\", and their pending registration cookie should be cleared. Disabling an account should immediately close all of that user's live WebSocket connections, and logging out should close only that session's connection, leaving other devices connected. Generated initial passwords should be exactly 12 letters and digits, excluding look-alike characters such as I, O, l, 0 and 1. While the login wall is active, RSS feeds must be served as private, no-store.",
+  "src": [
+   "src/server/access.ts",
+   "src/server/auth.ts",
+   "src/server/password.ts",
+   "src/server/push-ws.ts",
+   "src/server/routes.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/server/access.ts",
+   "src/server/auth.ts",
+   "src/server/password.ts",
+   "src/server/push-ws.ts",
+   "src/server/routes.ts"
+  ],
+  "tests": [
+   "tests/auth-lockout-and-ws.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 101,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "yi1108__printfilm-c0ac4a4",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "c0ac4a414ad373d7bcfef2ff947407a634f43bb6",
+  "parent": "ddfe5f29c6263a00b8958aa388fe763d88ff0257",
+  "date": "2026-11-09T18:43:22+08:00",
+  "request": "When the App marketplace schema step runs in the Compose test environment, it often fails only because the database service name isn't resolvable yet or PostgreSQL is still starting. Retry only those transient problems: DNS failures, refused or reset connections, and timeouts, including when they're wrapped inside the database error chain. Allow at most 5 attempts, waiting 1, 2, 4, then 8 seconds between them, with a 10-second connection timeout. Structural errors, such as a missing prerequisite table, must fail immediately. Before connecting, print \"开始 App 数据库结构迁移，目标 host:port/库名。\" (or \"检查\" in check mode). The target shows only host, port and database name, never the username or password. On failure, exit with code 1 and print \"App数据库结构未就绪（错误类型）：\" followed, for connection problems, by \"数据库目标 host:port/库名；请检查数据库服务名、容器网络与结构。\"",
+  "src": [
+   "backend/scripts/prepare_marketplace_app_schema.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "backend/scripts/prepare_marketplace_app_schema.py"
+  ],
+  "tests": [
+   "backend/tests/test_marketplace_app_schema_cli.py"
+  ],
+  "other": [
+   "deploy/README.md"
+  ],
+  "otherM": [
+   "deploy/README.md"
+  ],
+  "lines": 72,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-7d24523",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "7d24523c2fb612e95cdbe0e5324935111de95ced",
+  "parent": "e312ccedeb650391cacfe0da20a76d60ca93ea80",
+  "date": "2026-11-02T09:18:46-05:00",
+  "request": "I need a set of hardening changes across the repo, and I want the behaviour described as a user would see it. Please make these changes:\n\nThe cost gate should refuse any Terraform provisioner block (local-exec, remote-exec, file) and any `data \"external\"` source, wherever it appears, whatever resource type holds it, and in any file type it reads, including `.tofu` files and `.tf.json` files. The gate cannot cost or read what those run, so the refusal message should say so. Labs stay exempt, as with the other cost rules. Odd spacing or a keyword glued to its label must not hide either one, but the same words inside comments, quoted strings or heredocs must not be flagged.\n\nPortainer must be pinned by both version tag and image digest, in the form `2.45.3@sha256:<64 lowercase hex>`, in the default and in the validation of the version variable. A bare tag, a bare digest, uppercase or short digests, and a value with an extra line are all refused.\n\nThe SearXNG compose file needs a `bind-check` service that runs before `core` starts. It must accept only private addresses (10/8, 172.16/12, 192.168/16, and loopback) and refuse wildcards, public addresses, hostnames, addresses with ports or commas, and 100.64/10. It must not restart and must publish no ports, and `core` must wait for it to complete successfully.\n\nThe Spaces bucket module must stop outputting secret keys entirely; only the key identifiers stay, and they stay marked sensitive.\n\nThe onion lab audit should treat a bare `Server: nginx` as a review note rather than a failure, while a version or operating system in any header stays a failure. It must inspect headers on every probe response, and count any 2xx or 3xx status on a probe path as exposed.",
+  "src": [
+   "labs/onion-lab/check_origin.py",
+   "scripts/cost_check.py"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "labs/onion-lab/check_origin.py",
+   "scripts/cost_check.py"
+  ],
+  "tests": [
+   "modules/docker-host/tests/docker-host.tftest.hcl",
+   "modules/spaces-bucket/tests/spaces-bucket.tftest.hcl",
+   "stacks/30-workloads/tests/workloads.tftest.hcl",
+   "tests/onion_lab_fixtures.py",
+   "tests/test_cost_check_provisioners.py",
+   "tests/test_onion_lab_files.py",
+   "tests/test_searxng_workload.py",
+   "tests/test_workloads_stack.py"
+  ],
+  "other": [
+   "docs/settings.json",
+   "docs/stages/03-workloads.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Settings-Reference.md",
+   "modules/docker-host/cloud-init.yaml.tftpl",
+   "modules/docker-host/variables.tf",
+   "modules/spaces-bucket/README.md",
+   "modules/spaces-bucket/outputs.tf",
+   "stacks/30-workloads/variables.tf",
+   "workloads/searxng/README.md",
+   "workloads/searxng/docker-compose.yml"
+  ],
+  "otherM": [
+   "docs/settings.json",
+   "docs/stages/03-workloads.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Settings-Reference.md",
+   "modules/spaces-bucket/README.md",
+   "workloads/searxng/README.md",
+   "workloads/searxng/docker-compose.yml"
+  ],
+  "lines": 86,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "scenario-labs__skills-cf3f0e5",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "cf3f0e51febfa032fdbebaf2d52a450592241e94",
+  "parent": "13385958c76b956f1d4b3398e98a94479837d6f0",
+  "date": "2026-11-21T17:39:34+01:00",
+  "request": "I need the rigging skill to put a new body onto a skeleton that clips, the engine, or other characters already share, instead of rigging it on its own. Map its bones onto the shared names and hierarchy: rename matches, merge bones that correspond, split a tent-style bone across its counterparts, and leave extra bones unweighted, keeping the body's own joints. Before accepting it, check that posed vertices match the reference before the influence cap is applied, with B-bones off, merged bones turned together, and deltas measured in world space. For clips that must play unchanged, let me bake the current pose into the rest pose, keeping shape keys and modifiers. Refuse if two meshes share mesh data, with the message \"meshes share mesh data, make them single-user first\". Export with the skeletal preset, deform-only off, then reread the file. Also, the mirror check should accept lowercase _l and _r suffixes, since clavicle_l currently reports a false error of 1.0.",
+  "src": [
+   "skills/dcc/blender/scenario-blender-rigging/scripts/bx_rig.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "skills/dcc/blender/scenario-blender-rigging/scripts/bx_rig.py"
+  ],
+  "tests": [
+   "tests/scenario-blender-expert/pose_rest_cases.py",
+   "tests/scenario-blender-expert/test_live_pose_rest.py",
+   "tests/scenario-blender-expert/test_live_weights.py",
+   "tests/scenario-blender-expert/weight_cases.py"
+  ],
+  "other": [
+   "skills/dcc/blender/README.md",
+   "skills/dcc/blender/scenario-blender-rigging/SKILL.md",
+   "skills/dcc/blender/scenario-blender-rigging/references/procedures.md"
+  ],
+  "otherM": [
+   "skills/dcc/blender/README.md",
+   "skills/dcc/blender/scenario-blender-rigging/SKILL.md",
+   "skills/dcc/blender/scenario-blender-rigging/references/procedures.md"
+  ],
+  "lines": 67,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-f9a2790",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "f9a279075a206b283df65ab589dff513880ce756",
+  "parent": "fc50cb3a607cd8a8a0059ac20a198c9923e16993",
+  "date": "2026-11-25T13:05:56Z",
+  "request": "Make the trace output explain each step for anyone viewing the path in a tool. For every step, include what the screen looked like just before the action: the screenshot taken then, the spot where the finger landed, and the screen's width and height. For a tap on a named element, also include that element's bounds on screen. For a swipe, include where it started and ended. Steps that have no screen to describe, such as launching the app, get nothing extra. Tap steps that land on no element still carry the screen details but no bounds. This information is only for display; replays must keep working from the names and ids that already exist, and must not depend on any of it.",
+  "src": [
+   "scripts/ecr_trace.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/ecr_trace.py"
+  ],
+  "tests": [
+   "tests/test_ecr_trace.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 40,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "xmwengxing__CFPilot-b9914ad",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "b9914added3d56500b4eaa3eec28ac1862698444",
+  "parent": "5df73c5204fc596df40190aa1e218a44e635fdf0",
+  "date": "2026-11-08T19:04:27+08:00",
+  "request": "The remote third-party optimized subscription source card is in the wrong place. Move it from the outbound and advanced settings to the subscription center page, and update the node pool page text that points to its old location so it refers to the subscription center instead.\n\nAlso rewrite the two tips in the proxy settings, which currently make people think they must enter the same addresses twice. The ProxyIP pool tip should say these entries are chained proxy landing points that take part in proxy scheduling. The custom reverse-proxy entry pool tip should say these are fallback entry points used only when a direct connection fails. Make clear the two lists do different jobs, so filling one does not mean filling the other.",
+  "src": [
+   "_worker.js",
+   "packages/cli/assets/control.js",
+   "packages/cli/assets/dataplane.js",
+   "packages/cli/assets/worker.js"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "_worker.js",
+   "packages/cli/assets/control.js",
+   "packages/cli/assets/dataplane.js",
+   "packages/cli/assets/worker.js"
+  ],
+  "tests": [],
+  "other": [
+   "CFPilot-control.zip",
+   "CFPilot-dataplane.zip",
+   "packages/worker-core/src/ui/panel.html"
+  ],
+  "otherM": [],
+  "lines": 80,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "HelixDB__helix-foundry-fa6dd95",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "fa6dd9546b376fe56362fe8e21ee8722c9d759d7",
+  "parent": "ad59b2fcb128462def0076ca0a09811d2f3e3532",
+  "date": "2026-11-11T10:33:42Z",
+  "request": "When someone takes back an approval, it should come off the current load's list unless that load actually wrote the release to the document. Right now only copies still waiting on a job are removed. A copy the engine refused, a copy whose job failed, a copy the load found no claim for, and a copy the load copied at creation that no job ever reported on all stay behind. The next time another claim of the same document is approved, the resend sends every release on that list, so it writes a claim whose approval was already withdrawn, and nothing is left to show why it was written.\n\nPlease change this so that taking back an approval removes the release from the current load's list in every case except where the load has already written it. A written release stays, because the fact is in the load and resending it finds no review. Everything else goes. After that, approving another claim of the same document should send only the approvals that still stand. The current-load removal applies only to release decisions, not to other kinds of decision on that list.",
+  "src": [
+   "backend/store/foundry_review_decisions.go",
+   "mock/routes/loads.ts",
+   "mock/routes/reviews.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "backend/store/foundry_review_decisions.go",
+   "mock/routes/loads.ts",
+   "mock/routes/reviews.ts"
+  ],
+  "tests": [
+   "backend/store/foundry_resends_test.go"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 40,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "Koimsurai__Arke-4639894",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "46398944320a4b5e6e1a7f6964c3be1353b004ec",
+  "parent": "1e5709e1f3db57e3e52d2e32b56b60d18e8075a4",
+  "date": "2026-12-12T00:39:33+08:00",
+  "request": "When an item has no preview, the side preview should show the same icon the file list shows for it, not Arke's generic kind icon. An .exe should display the program's own icon, the way File Explorer does. A shortcut should show its own icon too. With Windows' icon style, a file should show Windows' icon for its type. With Arke's icon style, the type icon should carry the default app's badge in its corner, as it does in the list.\n\nThe icon should be drawn at 128 px, larger than the 64 px Arke icon used today, so it matches File Explorer's preview. Only ask for this icon while such an item is actually shown in the preview: not in Quick Look, not for folders, and not when the preview is closed. The icon should come from the shared media cache, loaded after the list's own pictures so the list stays responsive.",
+  "src": [
+   "crates/app/src/explorer/preview.rs",
+   "crates/app/src/explorer/preview/pane.rs"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/app/src/explorer/preview.rs",
+   "crates/app/src/explorer/preview/pane.rs"
+  ],
+  "tests": [],
+  "other": [
+   ".changeset/1797000062-preview-own-icon.md"
+  ],
+  "otherM": [],
+  "lines": 158,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "storytold__gridcraft-99b5063",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "99b5063489f1550e051a48b21a7092f6d0991199",
+  "parent": "02df071b4c719d46c939968428d48a25ea30b287",
+  "date": "2026-11-02T15:19:13-05:00",
+  "request": "When an XLSX file keeps its VML drawing, a control the reader already models must not be written a second time from the raw drawing. Right now a control can slip through: when a shape's `o:spid` comes before its `id`, or a shape's `id` is a plain number, or a check box's `o:spid` matches a button's number, the wrong number is used and the control appears twice in the output. Notes should still be dropped whatever their numbers. Each shape's number should come from its `id` first and fall back to `o:spid` only when there is no usable `id`, and a shape with a name-style `id` and no `o:spid` number should not be dropped. A button with no number at all is not modelled, so it has to be kept in the output. Please make sure every modelled control appears exactly once after a round trip, and that a check box is kept even when its `o:spid` happens to match a modelled button's number.",
+  "src": [
+   "crates/xlsx/src/controls.rs",
+   "crates/xlsx/src/passthrough/read.rs"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/xlsx/src/controls.rs",
+   "crates/xlsx/src/passthrough/read.rs"
+  ],
+  "tests": [
+   "crates/xlsx/src/tests/controls_tests.rs"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 18,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "InukaAsith__TwinDesk-c1a0008",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "c1a000844073bb480f292913ee735bf70ff837bc",
+  "parent": "178adf4190e2e6fcb4da6e4e6e8835c9efb0b17f",
+  "date": "2026-12-13T23:14:52-06:00",
+  "request": "Our Linux clipboard breaks for pictures when the desktop is KDE on Wayland and wl-clipboard's data-control isn't available, so the app falls back to Electron's clipboard. Electron 44 doesn't provide readImage or writeImage there, yet we still expose them, so every time the pointer returns to this computer it throws \"readImage is not a function\" (about ten times an hour in nitro's log), and copying a picture here silently does nothing. Please make picture reads and writes work on that fallback path by going through the shared read/write clipboard-item handling instead. When there is no picture on the clipboard, reading should return an empty image rather than raising an error. Keep the other clipboard operations (text, available formats, buffers) unchanged.",
+  "src": [
+   "linux/wlclip.js"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "linux/wlclip.js"
+  ],
+  "tests": [
+   "shared/test/wlclip.js"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 8,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "Leviidev__Husk-4a8622f",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "4a8622f20d0389fbcad23530cf20763dd4c07718",
+  "parent": "e9546501291e8bba5d4485c9a2aaeeade6d53214",
+  "date": "2026-11-04T22:24:26-05:00",
+  "request": "Husk 3.4 should show new What's New notes after updating, replacing the 3.3 ones. Use four entries, in this order: \"More Android apps\" (Microsoft Word, Slack, Gmail, Teams, Deezer, Flipboard and Picsart stop crashing, React Native's new architecture and Qt 6 start, and libGDX and other OpenGL apps draw again); \"Looks better\" (rounded buttons become proper pills, and toolbars and window backgrounds match a phone); \"Less \"out of memory\"\" (fewer crashes on sideloaded installs, and Unity games hold their frame rate; Settings > Performance shows whether Increased Memory Limit and Extended Address Space are on); and \"Japanese\" (Husk is now in Japanese too, thanks to Yuki-1018). Then add a \"Fixes\" entry: importing a .p12, or launching with one saved, no longer crashes on iOS 27; Remove and Uninstall open beside their buttons on iPad; Winlator's Settings no longer crashes. The AltSource feed should list 3.4 as build 149.",
+  "src": [
+   "src/app/Husk/WhatsNew.swift",
+   "tools/update-altsource.py"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/app/Husk/WhatsNew.swift",
+   "tools/update-altsource.py"
+  ],
+  "tests": [],
+  "other": [
+   "src/app/Husk/Info.plist",
+   "src/app/HuskDownloadsWidget/Info.plist",
+   "src/app/HuskJITHelper/Info.plist"
+  ],
+  "otherM": [],
+  "lines": 20,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-f743554",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "f7435544b6235060346f08d269bdc3263c3e53d4",
+  "parent": "5a242792f29a1d3ed76390caaed67b4736bbc33d",
+  "date": "2026-11-11T13:59:35-05:00",
+  "request": "On the home screen, the three debugging buttons under the server button should keep a consistent two-line layout at large system font sizes. Each label breaks after its first word, with the icon to the left and the label centred in the button. If a word still does not fit its line, shrink the text in steps of one point, never below 8sp, rather than adding a third line or cutting letters. Cap the growth from a large system font at 120%, so the labels do not break the card at very large settings and every label keeps the same number of lines. Text that is already below the cap should look the same as before. Translations must keep their own words, with no extra line breaks added.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/ui/component/AutoSizeText.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/HomeScreen.kt"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/ui/component/AutoSizeText.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/HomeScreen.kt"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 112,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "Saffsanity__sill-8f2a14d",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "8f2a14d0fdf5067b72867b94a9b831d24e9df18d",
+  "parent": "8e862e8336942e2660abe2eb86171bba1b10e878",
+  "date": "2026-11-18T04:37:33-05:00",
+  "request": "In the Settings pane, Disconnect should stay pinned directly under the header with Done, above the Mac's rows, so it is always reachable whatever the scroll position. Settings should open as a whole-screen pane, not a sheet, because a sheet's size on the Duo is unknown. With the launch flag `-SillSettingsEnd 1`, each part should start scrolled to its end, in two columns or on pages as well as in one column. The console should print a line starting \"settings: \" that reports the layout, for example \"two columns 423.5 pt wide, the Mac's at 16, this device's at 511.5, the fold 455.5–495.5 between (951×669)\", so a photo of the screen can be checked against it. Nothing should sit on the fold between the two columns.",
+  "src": [
+   "iOSClient/ContentView.swift",
+   "iOSClient/HostSettingsPanel.swift"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "iOSClient/ContentView.swift",
+   "iOSClient/HostSettingsPanel.swift"
+  ],
+  "tests": [],
+  "other": [
+   "docs/settings-pane-plan.md",
+   "docs/steps/2026-11-18-settings-pane.md"
+  ],
+  "otherM": [
+   "docs/settings-pane-plan.md",
+   "docs/steps/2026-11-18-settings-pane.md"
+  ],
+  "lines": 9,
+  "nth": 2,
+  "first": true
+ },
+ {
+  "id": "KKKKhazix__agent-autoloop-0200895",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "02008950882b1b6d6c535733496a30b84bc1a048",
+  "parent": "3ca21451eff761f1c1adacb84b68bc5d63a29f79",
+  "date": "2026-11-29T09:07:10+08:00",
+  "request": "On Windows, the deep mutation check and the nightly job that runs it abort during setup with an \"operation not permitted\" error when they link the dependencies folder into the temporary copy. This happens on any Windows account without Developer Mode or elevated rights, before a single mutation is applied, so the check never reaches the code it is meant to examine. The link should work without special privileges on Windows, using a directory junction there, while other platforms keep a plain directory link. State the link type explicitly on every platform instead of relying on the default. Nothing else about the check's behaviour or results should change.",
+  "src": [
+   "sim/mutate.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "sim/mutate.ts"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 8,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "anmolkapil__plexo-b3b2be6",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "b3b2be6f1637fc4a61b24e000b92f92725e228ac",
+  "parent": "a101497ca0dbf17abd07421dba9de7378d220eb2",
+  "date": "2026-11-04T15:30:29+05:30",
+  "request": "I want the download manager to show progress on the Windows taskbar, and I want the completion notification to let people jump straight to the finished file.\n\nWhile transfers are running, the taskbar button should show a green bar reflecting the combined progress of all active downloads, so someone can glance at it and see how far along everything is. When every download is paused, the bar should turn yellow and show the combined progress of the paused ones. Only downloads paused during the current session should count: downloads that were already paused when the app started must not turn the bar yellow. If a download has no known size, show an indeterminate animation instead of a number. For torrents, progress should be measured against only the files the user has chosen to download, so a torrent with unticked files still reaches 100%. The bar should clear when nothing is active, including after a download completes, is cancelled, or is removed.\n\nOn completion, the notification body should read \"<file name> has finished downloading. Click to show in folder.\" Clicking it should reveal the file in Finder or Explorer rather than just bringing up the window.",
+  "src": [
+   "src/main/download/downloadManager.ts",
+   "src/shared/taskbarProgress.ts"
+  ],
+  "status": [
+   "M",
+   "A"
+  ],
+  "mod": [
+   "src/main/download/downloadManager.ts"
+  ],
+  "tests": [
+   "e2e/taskbarProgress.spec.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 143,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-3ba818e",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "3ba818eacecd3915e8bb88a8c2067ae2e47d2789",
+  "parent": "1daf22bce48fbf7bf8c1478d4f171cdabac244ee",
+  "date": "2026-11-20T19:28:59+05:00",
+  "request": "Progress dragging on a task bar should feel smooth and stay put while you drag. Right now the bar flickers or stutters as you move the handle, so I want the drag to update the bar's fill, the handle's tooltip, and the progress percentage in the grid directly, without rebuilding the whole chart on every pointer move. The full update should happen once, when you release the mouse. A click on the handle without moving it should change nothing.\n\nWhile dragging, the handle should grow slightly, glow, and stay fully opaque, and the cursor should show a left-right resize arrow across the whole page. The bar should also drop its shadow a little, and it should not scale up as it does for moving a task. Once the drag ends, all of this should return to normal.\n\nCompleted tasks should show their progress fill as a 45-degree striped pattern, with a lighter stripe in dark theme and a darker one in light theme. The in-progress fill should also get the same stripes, with a thin solid edge on its right end, except where the task is complete, where that edge disappears.",
+  "src": [
+   "packages/core/src/controller.ts",
+   "packages/core/src/controller/strategies/progress-gesture.ts",
+   "packages/core/src/renderers/task-bars.ts",
+   "packages/core/src/theme.css"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "packages/core/src/controller.ts",
+   "packages/core/src/controller/strategies/progress-gesture.ts",
+   "packages/core/src/renderers/task-bars.ts",
+   "packages/core/src/theme.css"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 158,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "INK-Q__agy-fast-dfd2def",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "dfd2defcee544efa6ab9cfb29400c529412819f0",
+  "parent": "93263c269a05bac75657b3e9077c37c18e12d7e1",
+  "date": "2026-11-23T14:32:13+08:00",
+  "request": "Please make path resolution on Windows keep drive-less paths, such as `\\reports\\q3`, on the drive of the base directory they are resolved against, instead of treating them as already absolute. Fully qualified paths like `D:\\x` must still work as before.\n\nFor glob patterns, `***` should behave like `**`, and `**/` repeated back to back should collapse to a single `**/`. Inside brackets, a leading `]` is a literal member, and `!` or `^` negates the class without letting it match a slash. Brackets containing commas or braces must not break brace alternatives like `{a[,}],b}`. Invalid patterns keep the existing error text.\n\nThe directory walk should never have more than 16 directory reads in flight at once, across all depths, so large nested workspaces don't exhaust file descriptors. Results must stay in the same deterministic order. A negative or fractional `maxFiles` should be treated as a whole number clamped at zero, and the walk should only report truncation when a file beyond the limit is actually found.",
+  "src": [
+   "src/utils/fs-utils.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/utils/fs-utils.ts"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 142,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-b37dd84",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "b37dd84d85ae45f8617517616f662105c49454f5",
+  "parent": "c0166b85230b2c4c01debee1eb200b2bc8235793",
+  "date": "2026-12-08T12:30:24+08:00",
+  "request": "I want password login to work for any account that has a password set, not only for accounts created locally. Right now, an account that signed in through LINUX DO or GitHub can set a password in the UI, but then the password login never finds it, so the user is locked out of the very password they just created. Password login should match on the username regardless of how the account was originally created, case-insensitively as it is today.\n\nUsername conflicts need a clear rule. Only accounts that can sign in with a password should hold a username exclusively, and whoever sets a password first keeps the name. If someone else tries to take that name later, whether by setting their own password or through an admin password reset, the request should fail with a 409 and this message: 该用户名已被其他账号用于密码登录，请换一个用户名或联系管理员. The existing account must be left untouched, and the rejected account must not receive a password hash. Two local accounts with the same name should still be rejected, as before. The login wall should count an account as a login method when it has a password, including OAuth accounts that set one later.",
+  "src": [
+   "src/server/access.ts",
+   "src/server/auth.ts",
+   "src/server/db.ts",
+   "src/server/login-wall.ts",
+   "src/server/routes.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/server/access.ts",
+   "src/server/auth.ts",
+   "src/server/db.ts",
+   "src/server/login-wall.ts",
+   "src/server/routes.ts"
+  ],
+  "tests": [
+   "tests/password-login.test.ts"
+  ],
+  "other": [
+   "docs/accounts.md"
+  ],
+  "otherM": [
+   "docs/accounts.md"
+  ],
+  "lines": 58,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "yi1108__printfilm-a504dc6",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "a504dc6de27cc573a0429590dcaa9e5e2254ee1b",
+  "parent": "5f624138291df811a37e3c5a6bcbadff65ab60fa",
+  "date": "2026-11-04T19:20:49+08:00",
+  "request": "When Apple In-App Purchase setup fails, the payment endpoint should keep returning the same 503 \"payment unavailable\" response to clients, but the server log needs enough to diagnose the problem without leaking secrets. Right now a misconfigured or unreadable App Store private key can surface SDK error text in our logs, which may contain the key itself or file paths. Please change the logging so that when initialization fails, the server logs one error line that names the stage that failed (credential material, environment, verifier, or API client), the configured environment if it is \"Production\" or \"Sandbox\" (otherwise just \"invalid\"), the exception class name, and a short fixed reason such as \"file_access_denied\", \"dependency_missing\", or \"invalid_argument_value\". Nothing from the exception message or traceback should be logged or returned. The client response text stays as it is. Also, the admin-uploaded private key must be accepted by the real Apple SDK in both Sandbox and Production, and an invalid environment value should be reported as stage \"environment\" without echoing the bad value.",
+  "src": [
+   "backend/app/marketplace/apple_client.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "backend/app/marketplace/apple_client.py"
+  ],
+  "tests": [
+   "backend/tests/test_apple_initialization.py"
+  ],
+  "other": [
+   "docs/IOS_RECHARGE.md"
+  ],
+  "otherM": [
+   "docs/IOS_RECHARGE.md"
+  ],
+  "lines": 57,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-ce040cc",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "ce040cc7a34a20718d0ecbcea18855b7a5622a2d",
+  "parent": "a3fedb072c04e7323387327ca0d73029bf5ae429",
+  "date": "2026-11-07T20:19:57-05:00",
+  "request": "I want the wiki's previous/next and \"in this track\" lines, along with the related-pages list, to be added when the wiki is published, not stored in each page's source file. Right now every new or moved page forces edits to 28 to 42 other pages, and any two lesson changes conflict with each other, so the generated navigation should live only in the published output.\n\nKeep the contents block of long pages in the source file. It depends only on that page's own headings, so it can stay where it is.\n\nThe published pages should still show the same things as before: a breadcrumb, \"Previous:\" and \"Next:\" lines, and \"In this track: [group title](Contents#...), N pages\" at both the top and the bottom, with the rest-of-group and related pages at the bottom. Home, Contents, and the pages written by other generators get no navigation. Remove the navigation blocks from every source page.\n\nThe check should fail if a source page still contains a navigation block, and the publish step should fail rather than silently omit navigation when a page can't take it, such as a page without a first-level heading or a manifest entry pointing to a missing page.",
+  "src": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "tests": [
+   "tests/test_gen_wiki.py",
+   "tests/test_open_firmware_lesson.py",
+   "tests/test_paper_wallets_offline_keys_lesson.py",
+   "tests/test_wiki_nav_manifest.py",
+   "tests/test_wiki_navigation.py",
+   "tests/test_wiki_page_contents.py",
+   "tests/test_wiki_page_nav.py",
+   "tests/wikitext.py"
+  ],
+  "other": [
+   ".github/workflows/wiki.yml",
+   "README.md",
+   "docs/wiki/APIs-and-Tokens-From-Zero.md",
+   "docs/wiki/Ansible-Configuration-Management-Versus-Provisioning.md",
+   "docs/wiki/Architecture-Overview.md",
+   "docs/wiki/Attack-Surface-List-Shrink-Measure.md",
+   "docs/wiki/Attack-Surface-Map-Layer-by-Layer.md",
+   "docs/wiki/Autoscaling-and-Elasticity-Scale-Out-Targets-Cooldowns-and-Cost-Caps.md",
+   "docs/wiki/Backups-Deep-Dive-3-2-1-1-0-Immutability-and-Restore-Testing.md",
+   "docs/wiki/Backups-Recovery-and-Patching.md",
+   "docs/wiki/Behind-a-CDN-Real-Client-IPs-and-OSI-Basics.md",
+   "docs/wiki/Blockchain-Fundamentals-Hashes-Blocks-Nodes-Consensus-and-Forks.md",
+   "docs/wiki/Build-It-From-Zero-Accounts-to-Stage-1.md",
+   "docs/wiki/Build-Your-Own-Mini-SOC.md",
+   "docs/wiki/Build-and-Destroy-Stack-Per-Service.md",
+   "docs/wiki/Business-Continuity-and-Disaster-Recovery-BCP-and-DR.md",
+   "docs/wiki/CI-Tests-and-Cost-Gate.md",
+   "docs/wiki/Careers-Roles-and-What-to-Learn-Next.md",
+   "docs/wiki/Cloud-Telemetry-What-and-Why.md",
+   "docs/wiki/Containers-and-Docker-Basics.md",
+   "docs/wiki/Cron-Systemd-Timers-and-Init-Scripts-vs-Systemd.md",
+   "docs/wiki/Cross-Tenant-Data-Governance-Retention-and-DLP.md",
+   "docs/wiki/Cryptography-Fundamentals-Symmetric-Asymmetric-Hashing-Certificates-and-Keys.md",
+   "docs/wiki/DFIR-Toolkits-and-Live-Triage-SIFT-Velociraptor-KAPE-and-the-Incident-Response-Workflow.md",
+   "docs/wiki/DMZ-Hardening-Checklist.md",
+   "docs/wiki/DNS-Cloudflare-and-Hosting-Your-Own-Website.md",
+   "docs/wiki/Data-Formats-JSON-YAML-HCL.md",
+   "docs/wiki/Deception-and-Honeypots-Alerts-in-the-SIEM.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Cowrie-Weekend.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Sensor-Anatomy.md",
+   "docs/wiki/Deception-and-Honeypots-Design-a-Honeynet.md",
+   "docs/wiki/Deception-and-Honeypots-Honeyfiles-on-Your-Host.md",
+   "docs/wiki/Deception-and-Honeypots-Plant-a-Canary.md",
+   "docs/wiki/Deception-and-Honeypots-Read-the-Sensor-Logs.md",
+   "docs/wiki/Deception-and-Honeypots-Safety-and-Law.md",
+   "docs/wiki/Deception-and-Honeypots-Start-Here.md",
+   "docs/wiki/Deception-and-Honeypots-T-Pot-at-Home.md",
+   "docs/wiki/Deception-and-Honeypots-What-Deception-Is.md",
+   "docs/wiki/Detecting-and-Managing-Tor-I2P-and-VPN-on-a-Network-the-Defenders-View.md",
+   "docs/wiki/Detection-and-Monitoring-Wazuh-and-the-Landscape.md",
+   "docs/wiki/Device-Firmware-Security-Intel-ME-AMD-PSP-MINIX-and-Kernel-Design.md",
+   "docs/wiki/Digital-Forensics-Foundations-Evidence-Handling-Chain-of-Custody-and-Order-of-Volatility.md",
+   "docs/wiki/DigitalOcean-Network-and-Firewalls.md",
+   "docs/wiki/Disk-Forensics-with-Autopsy-and-The-Sleuth-Kit.md",
+   "docs/wiki/Disk-and-File-Encryption-VeraCrypt-TrueCrypt-History-BitLocker-FileVault-and-LUKS.md",
+   "docs/wiki/Doppler-and-Secrets.md",
+   "docs/wiki/Droplet-Hardening.md",
+   "docs/wiki/Email-Security-DNS-Gateways-and-API-Driven-Protection.md",
+   "docs/wiki/Enterprise-Change-Management-for-Beginners.md",
+   "docs/wiki/Enterprise-Engineering-Habits.md",
+   "docs/wiki/Enterprise-Identity-SSO-SAML-OIDC.md",
+   "docs/wiki/Enterprise-Identity-and-Secrets-at-Scale.md",
+   "docs/wiki/Enterprise-Infrastructure-Differences.md",
+   "docs/wiki/Enterprise-Networks-Campus-Branch-Datacenter-Cloud.md",
+   "docs/wiki/Environments-and-Promotion-Dev-Staging-Production.md",
+   "docs/wiki/File-Integrity-and-Alerting-Tripwire-AIDE-Wazuh.md",
+   "docs/wiki/First-Hour-on-a-New-System-Updates-and-Baseline.md",
+   "docs/wiki/Fork-Private-Stacks-and-the-Pipeline.md",
+   "docs/wiki/From-Commit-to-Pipeline.md",
+   "docs/wiki/GRC-Governance-Risk-and-Compliance-in-Plain-Terms-Laws-Frameworks-and-Attestations.md",
+   "docs/wiki/Git-From-Zero.md",
+   "docs/wiki/Git-GitHub-and-Pull-Requests.md",
+   "docs/wiki/Give-Feedback-and-Open-an-Issue.md",
+   "docs/wiki/Glossary.md",
+   "docs/wiki/Grafana-Basics-From-a-Blank-Page.md",
+   "docs/wiki/Grafana-Dashboards.md",
+   "docs/wiki/Hands-On-Whonix-and-Qubes-OS-Gateway-Split-Compartments-Disposables-and-Policy-Prompts.md",
+   "docs/wiki/Hardware-Security-Keys-YubiKey-Nitrokey-Smart-Cards-and-PIV.md",
+   "docs/wiki/Hardware-Security-Modules-What-They-Are-and-Building-Your-Own-with-pico2hsm.md",
+   "docs/wiki/Hashing-Encryption-and-Keys.md",
+   "docs/wiki/How-Bitcoin-Works-Keys-UTXOs-Mining-and-Why-It-Is-Pseudonymous-and-Traceable.md",
+   "docs/wiki/How-I2P-Works-Tunnels-Garlic-Routing-and-the-Network-Database.md",
+   "docs/wiki/How-Monero-Works-Compared-with-Bitcoin-and-Ethereum-DeFi-Mixers-Swaps-and-Ransomware.md",
+   "docs/wiki/How-Money-Works-in-the-Cloud.md",
+   "docs/wiki/How-This-Project-Is-Planned.md",
+   "docs/wiki/How-Tor-Works-in-Depth-Circuits-Relays-Directory-Authorities-and-Onion-Services.md",
+   "docs/wiki/How-a-VPN-Works-Tunnels-What-It-Hides-What-It-Does-Not-and-What-an-Audit-Proves.md",
+   "docs/wiki/How-a-Web-Request-Works.md",
+   "docs/wiki/IDS-and-IPS-Snort-and-Suricata.md",
+   "docs/wiki/IPv6-Adoption-and-Handling-It-Safely.md",
+   "docs/wiki/Identity-Secrets-and-Zero-Trust-Basics.md",
+   "docs/wiki/Kubernetes-for-Beginners-What-It-Adds-Over-Docker-and-Compose.md",
+   "docs/wiki/LAMP-and-LEMP-From-Zero.md",
+   "docs/wiki/Lab-Demo-Monitoring-Stack.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Labs-Break-It-on-Purpose.md",
+   "docs/wiki/Lessons-Learned.md",
+   "docs/wiki/Linux-for-Enterprise-Beginners.md",
+   "docs/wiki/Logs-SIEM-and-Detection-Basics.md",
+   "docs/wiki/Memory-Forensics-Acquiring-RAM-and-Analyzing-It-with-Volatility-3.md",
+   "docs/wiki/Multiple-Sites-and-Identity.md",
+   "docs/wiki/Native-IaC-vs-Open-Standards-CloudFormation-ARM-Bicep-and-OpenTofu.md",
+   "docs/wiki/Network-Log-and-Timeline-Forensics-Packet-Captures-Logs-and-Plaso.md",
+   "docs/wiki/Networking-Basics-for-This-Project.md",
+   "docs/wiki/OPSEC-for-Tor-and-I2P-That-Holds-Up-Identities-Layers-Metadata-and-Habits.md",
+   "docs/wiki/Open-Firmware-and-Trustworthy-Hardware-coreboot-Heads-Nitrokey-and-Vendors-That-Ship-the-Intel-ME-Disabled.md",
+   "docs/wiki/OpenTofu-From-Zero.md",
+   "docs/wiki/OpenTofu-Stacks-and-Modules.md",
+   "docs/wiki/Packet-Filters-Compared-iptables-nftables-ufw-pf.md",
+   "docs/wiki/Paper-Wallets-Generators-and-Offline-Key-Generation-Tails-Electrum-and-Monero.md",
+   "docs/wiki/Password-Managers-and-Passkeys-What-Each-Protects-and-Where-They-Fail.md",
+   "docs/wiki/Patch-Management-and-Automatic-Security-Updates.md",
+   "docs/wiki/Plan-for-Failure-Blast-Radius-and-Assuming-Breach.md",
+   "docs/wiki/Plans-State-Drift-and-Recovery.md",
+   "docs/wiki/Privacy-Law-Around-the-World-GDPR-PIPEDA-POPIA-and-PIPL-Compared-With-the-United-States.md",
+   "docs/wiki/Privacy-Security-and-Anonymity-Three-Different-Things-and-Why-There-Is-No-Silver-Bullet.md",
+   "docs/wiki/Privacy-vs-Security-Blinds-and-Locks-Physical-Security-and-Monero.md",
+   "docs/wiki/Provider-AWS-Account-Preparation.md",
+   "docs/wiki/Provider-AWS-Cost-Lesson.md",
+   "docs/wiki/Provider-AWS-The-Same-Four-Pieces.md",
+   "docs/wiki/Provider-Azure-Account-Preparation.md",
+   "docs/wiki/Provider-Azure-Cost-Lesson.md",
+   "docs/wiki/Provider-Azure-The-Same-Four-Pieces.md",
+   "docs/wiki/Provider-GCP-Account-Preparation.md",
+   "docs/wiki/Provider-GCP-Cost-Lesson.md",
+   "docs/wiki/Provider-GCP-The-Same-Four-Pieces.md",
+   "docs/wiki/RAID-Levels-Parity-Rebuilds-and-Why-RAID-Is-Continuity-Not-a-Backup.md",
+   "docs/wiki/Radio-Off-Grid-Communication-LoRa-Meshtastic-Reticulum-Ham-and-SIGINT.md",
+   "docs/wiki/Rate-Limiting-at-Every-Layer.md",
+   "docs/wiki/Reading-Order.md",
+   "docs/wiki/Reading-a-Dashboard-as-an-Operator.md",
+   "docs/wiki/Red-and-Blue-Yin-and-Yang-and-Your-Lab-OS.md",
+   "docs/wiki/Roadmap.md",
+   "docs/wiki/Running-Monero-Properly-Hardware-Wallet-Qubes-and-Whonix-Offline-Wallet-and-PiNodeXMR.md",
+   "docs/wiki/Screenshots-Policy.md",
+   "docs/wiki/Secrets-From-Day-One.md",
+   "docs/wiki/Security-Tools-Basics-Nmap-OpenVAS-Burp-Metasploit.md",
+   "docs/wiki/Self-Hosting-When-and-Why-with-SearXNG-as-the-Worked-Example.md",
+   "docs/wiki/Small-Example-Enterprise-Landscape.md",
+   "docs/wiki/Spacelift-From-Zero.md",
+   "docs/wiki/Spacelift.md",
+   "docs/wiki/Stage-2-Home-Side-Runbook.md",
+   "docs/wiki/Start-Here-If-You-Are-New.md",
+   "docs/wiki/Static-vs-Dynamic-Sites-Hugo-and-WordPress-and-Recon.md",
+   "docs/wiki/Subnets-NAT-and-Firewalls-By-Hand.md",
+   "docs/wiki/Teardown-Checklist.md",
+   "docs/wiki/Telemetry-Crosses-the-Trust-Boundary.md",
+   "docs/wiki/Terminal-and-Your-First-Script.md",
+   "docs/wiki/Terraform-Reference.md",
+   "docs/wiki/The-Browsing-Setups-Compared-Tor-Browser-Brave-Whonix-Tails-and-Qubes-with-Whonix.md",
+   "docs/wiki/The-CIA-Triad-Confidentiality-Integrity-Availability.md",
+   "docs/wiki/The-DMZ-and-Hardening-a-Host-That-Faces-the-Internet.md",
+   "docs/wiki/The-Darknet-Landscape-Markets-OPSEC-Clearnet-and-Layering-Tor-I2P-and-VPN.md",
+   "docs/wiki/Threat-Dragon-Exercise.md",
+   "docs/wiki/Threat-Frameworks-STRIDE-ATTACK-ATLAS.md",
+   "docs/wiki/Threat-Model-Exercise.md",
+   "docs/wiki/Threat-Model.md",
+   "docs/wiki/Threats-in-Plain-Words.md",
+   "docs/wiki/Tor-I2P-and-the-Darknet-Without-the-Myths.md",
+   "docs/wiki/Trace-One-Change-End-to-End.md",
+   "docs/wiki/Troubleshooting-Index.md",
+   "docs/wiki/Twingate-Service-Accounts-in-CAH.md",
+   "docs/wiki/Twingate.md",
+   "docs/wiki/US-Privacy-Law-No-General-Right-the-Patchwork-Data-Brokers-Social-Security-Numbers-and-License-Plate-Readers.md",
+   "docs/wiki/Variables-Tfvars-and-Secrets.md",
+   "docs/wiki/Virtual-Machines-Containers-and-Cloud-Service-Models.md",
+   "docs/wiki/Virtual-Machines-Hypervisors-Desktop-and-Datacenter-Options.md",
+   "docs/wiki/Wallets-and-Key-Custody-Hot-and-Cold-Hardware-Wallets-Recovery-Shamir-and-Multisig.md",
+   "docs/wiki/Wazuh-SIEM-and-Data-Pipelines.md",
+   "docs/wiki/What-Is-Infrastructure-as-Code.md",
+   "docs/wiki/What-Is-the-Cloud.md",
+   "docs/wiki/Why-I-Picked-These-Tools.md",
+   "docs/wiki/Why-Not-Private-Droplets-Yet.md",
+   "docs/wiki/Why-This-Exists.md",
+   "docs/wiki/Why-ZTNA-Not-a-VPN.md",
+   "docs/wiki/Why-the-Clouds-Differ.md",
+   "docs/wiki/Windows-Active-Directory-and-macOS-in-the-Enterprise.md",
+   "docs/wiki/WordPress-and-PHP-Security-WAF-and-Static-Sites.md",
+   "docs/wiki/WordPress-at-Scale-CDN-WAF-and-CI.md",
+   "docs/wiki/Working-in-a-Company-Tickets-Change-On-Call-and-Documentation.md",
+   "docs/wiki/Zero-Trust-at-Home-Two-Connectors-and-Failover.md",
+   "docs/wiki/_nav.yaml",
+   "scripts/gen-wiki.sh"
+  ],
+  "otherM": [
+   ".github/workflows/wiki.yml",
+   "README.md",
+   "docs/wiki/APIs-and-Tokens-From-Zero.md",
+   "docs/wiki/Ansible-Configuration-Management-Versus-Provisioning.md",
+   "docs/wiki/Architecture-Overview.md",
+   "docs/wiki/Attack-Surface-List-Shrink-Measure.md",
+   "docs/wiki/Attack-Surface-Map-Layer-by-Layer.md",
+   "docs/wiki/Autoscaling-and-Elasticity-Scale-Out-Targets-Cooldowns-and-Cost-Caps.md",
+   "docs/wiki/Backups-Deep-Dive-3-2-1-1-0-Immutability-and-Restore-Testing.md",
+   "docs/wiki/Backups-Recovery-and-Patching.md",
+   "docs/wiki/Behind-a-CDN-Real-Client-IPs-and-OSI-Basics.md",
+   "docs/wiki/Build-It-From-Zero-Accounts-to-Stage-1.md",
+   "docs/wiki/Build-Your-Own-Mini-SOC.md",
+   "docs/wiki/Build-and-Destroy-Stack-Per-Service.md",
+   "docs/wiki/Business-Continuity-and-Disaster-Recovery-BCP-and-DR.md",
+   "docs/wiki/CI-Tests-and-Cost-Gate.md",
+   "docs/wiki/Careers-Roles-and-What-to-Learn-Next.md",
+   "docs/wiki/Cloud-Telemetry-What-and-Why.md",
+   "docs/wiki/Containers-and-Docker-Basics.md",
+   "docs/wiki/Cron-Systemd-Timers-and-Init-Scripts-vs-Systemd.md",
+   "docs/wiki/Cross-Tenant-Data-Governance-Retention-and-DLP.md",
+   "docs/wiki/Cryptography-Fundamentals-Symmetric-Asymmetric-Hashing-Certificates-and-Keys.md",
+   "docs/wiki/DFIR-Toolkits-and-Live-Triage-SIFT-Velociraptor-KAPE-and-the-Incident-Response-Workflow.md",
+   "docs/wiki/DMZ-Hardening-Checklist.md",
+   "docs/wiki/DNS-Cloudflare-and-Hosting-Your-Own-Website.md",
+   "docs/wiki/Data-Formats-JSON-YAML-HCL.md",
+   "docs/wiki/Deception-and-Honeypots-Alerts-in-the-SIEM.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Cowrie-Weekend.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Sensor-Anatomy.md",
+   "docs/wiki/Deception-and-Honeypots-Design-a-Honeynet.md",
+   "docs/wiki/Deception-and-Honeypots-Honeyfiles-on-Your-Host.md",
+   "docs/wiki/Deception-and-Honeypots-Plant-a-Canary.md",
+   "docs/wiki/Deception-and-Honeypots-Read-the-Sensor-Logs.md",
+   "docs/wiki/Deception-and-Honeypots-Safety-and-Law.md",
+   "docs/wiki/Deception-and-Honeypots-Start-Here.md",
+   "docs/wiki/Deception-and-Honeypots-T-Pot-at-Home.md",
+   "docs/wiki/Deception-and-Honeypots-What-Deception-Is.md",
+   "docs/wiki/Detecting-and-Managing-Tor-I2P-and-VPN-on-a-Network-the-Defenders-View.md",
+   "docs/wiki/Detection-and-Monitoring-Wazuh-and-the-Landscape.md",
+   "docs/wiki/Device-Firmware-Security-Intel-ME-AMD-PSP-MINIX-and-Kernel-Design.md",
+   "docs/wiki/Digital-Forensics-Foundations-Evidence-Handling-Chain-of-Custody-and-Order-of-Volatility.md",
+   "docs/wiki/DigitalOcean-Network-and-Firewalls.md",
+   "docs/wiki/Disk-Forensics-with-Autopsy-and-The-Sleuth-Kit.md",
+   "docs/wiki/Disk-and-File-Encryption-VeraCrypt-TrueCrypt-History-BitLocker-FileVault-and-LUKS.md",
+   "docs/wiki/Doppler-and-Secrets.md",
+   "docs/wiki/Droplet-Hardening.md",
+   "docs/wiki/Email-Security-DNS-Gateways-and-API-Driven-Protection.md",
+   "docs/wiki/Enterprise-Change-Management-for-Beginners.md",
+   "docs/wiki/Enterprise-Engineering-Habits.md",
+   "docs/wiki/Enterprise-Identity-SSO-SAML-OIDC.md",
+   "docs/wiki/Enterprise-Identity-and-Secrets-at-Scale.md",
+   "docs/wiki/Enterprise-Infrastructure-Differences.md",
+   "docs/wiki/Enterprise-Networks-Campus-Branch-Datacenter-Cloud.md",
+   "docs/wiki/Environments-and-Promotion-Dev-Staging-Production.md",
+   "docs/wiki/File-Integrity-and-Alerting-Tripwire-AIDE-Wazuh.md",
+   "docs/wiki/First-Hour-on-a-New-System-Updates-and-Baseline.md",
+   "docs/wiki/Fork-Private-Stacks-and-the-Pipeline.md",
+   "docs/wiki/From-Commit-to-Pipeline.md",
+   "docs/wiki/GRC-Governance-Risk-and-Compliance-in-Plain-Terms-Laws-Frameworks-and-Attestations.md",
+   "docs/wiki/Git-From-Zero.md",
+   "docs/wiki/Git-GitHub-and-Pull-Requests.md",
+   "docs/wiki/Give-Feedback-and-Open-an-Issue.md",
+   "docs/wiki/Glossary.md",
+   "docs/wiki/Grafana-Basics-From-a-Blank-Page.md",
+   "docs/wiki/Grafana-Dashboards.md",
+   "docs/wiki/Hands-On-Whonix-and-Qubes-OS-Gateway-Split-Compartments-Disposables-and-Policy-Prompts.md",
+   "docs/wiki/Hardware-Security-Keys-YubiKey-Nitrokey-Smart-Cards-and-PIV.md",
+   "docs/wiki/Hardware-Security-Modules-What-They-Are-and-Building-Your-Own-with-pico2hsm.md",
+   "docs/wiki/Hashing-Encryption-and-Keys.md",
+   "docs/wiki/How-Bitcoin-Works-Keys-UTXOs-Mining-and-Why-It-Is-Pseudonymous-and-Traceable.md",
+   "docs/wiki/How-I2P-Works-Tunnels-Garlic-Routing-and-the-Network-Database.md",
+   "docs/wiki/How-Monero-Works-Compared-with-Bitcoin-and-Ethereum-DeFi-Mixers-Swaps-and-Ransomware.md",
+   "docs/wiki/How-Money-Works-in-the-Cloud.md",
+   "docs/wiki/How-This-Project-Is-Planned.md",
+   "docs/wiki/How-Tor-Works-in-Depth-Circuits-Relays-Directory-Authorities-and-Onion-Services.md",
+   "docs/wiki/How-a-VPN-Works-Tunnels-What-It-Hides-What-It-Does-Not-and-What-an-Audit-Proves.md",
+   "docs/wiki/How-a-Web-Request-Works.md",
+   "docs/wiki/IDS-and-IPS-Snort-and-Suricata.md",
+   "docs/wiki/IPv6-Adoption-and-Handling-It-Safely.md",
+   "docs/wiki/Identity-Secrets-and-Zero-Trust-Basics.md",
+   "docs/wiki/Kubernetes-for-Beginners-What-It-Adds-Over-Docker-and-Compose.md",
+   "docs/wiki/LAMP-and-LEMP-From-Zero.md",
+   "docs/wiki/Lab-Demo-Monitoring-Stack.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Labs-Break-It-on-Purpose.md",
+   "docs/wiki/Lessons-Learned.md",
+   "docs/wiki/Linux-for-Enterprise-Beginners.md",
+   "docs/wiki/Logs-SIEM-and-Detection-Basics.md",
+   "docs/wiki/Memory-Forensics-Acquiring-RAM-and-Analyzing-It-with-Volatility-3.md",
+   "docs/wiki/Multiple-Sites-and-Identity.md",
+   "docs/wiki/Native-IaC-vs-Open-Standards-CloudFormation-ARM-Bicep-and-OpenTofu.md",
+   "docs/wiki/Network-Log-and-Timeline-Forensics-Packet-Captures-Logs-and-Plaso.md",
+   "docs/wiki/Networking-Basics-for-This-Project.md",
+   "docs/wiki/OPSEC-for-Tor-and-I2P-That-Holds-Up-Identities-Layers-Metadata-and-Habits.md",
+   "docs/wiki/Open-Firmware-and-Trustworthy-Hardware-coreboot-Heads-Nitrokey-and-Vendors-That-Ship-the-Intel-ME-Disabled.md",
+   "docs/wiki/OpenTofu-From-Zero.md",
+   "docs/wiki/OpenTofu-Stacks-and-Modules.md",
+   "docs/wiki/Packet-Filters-Compared-iptables-nftables-ufw-pf.md",
+   "docs/wiki/Paper-Wallets-Generators-and-Offline-Key-Generation-Tails-Electrum-and-Monero.md",
+   "docs/wiki/Password-Managers-and-Passkeys-What-Each-Protects-and-Where-They-Fail.md",
+   "docs/wiki/Patch-Management-and-Automatic-Security-Updates.md",
+   "docs/wiki/Plan-for-Failure-Blast-Radius-and-Assuming-Breach.md",
+   "docs/wiki/Plans-State-Drift-and-Recovery.md",
+   "docs/wiki/Privacy-Law-Around-the-World-GDPR-PIPEDA-POPIA-and-PIPL-Compared-With-the-United-States.md",
+   "docs/wiki/Privacy-Security-and-Anonymity-Three-Different-Things-and-Why-There-Is-No-Silver-Bullet.md",
+   "docs/wiki/Privacy-vs-Security-Blinds-and-Locks-Physical-Security-and-Monero.md",
+   "docs/wiki/Provider-AWS-Account-Preparation.md",
+   "docs/wiki/Provider-AWS-Cost-Lesson.md",
+   "docs/wiki/Provider-AWS-The-Same-Four-Pieces.md",
+   "docs/wiki/Provider-Azure-Account-Preparation.md",
+   "docs/wiki/Provider-Azure-Cost-Lesson.md",
+   "docs/wiki/Provider-Azure-The-Same-Four-Pieces.md",
+   "docs/wiki/Provider-GCP-Account-Preparation.md",
+   "docs/wiki/Provider-GCP-Cost-Lesson.md",
+   "docs/wiki/Provider-GCP-The-Same-Four-Pieces.md",
+   "docs/wiki/RAID-Levels-Parity-Rebuilds-and-Why-RAID-Is-Continuity-Not-a-Backup.md",
+   "docs/wiki/Radio-Off-Grid-Communication-LoRa-Meshtastic-Reticulum-Ham-and-SIGINT.md",
+   "docs/wiki/Rate-Limiting-at-Every-Layer.md",
+   "docs/wiki/Reading-Order.md",
+   "docs/wiki/Reading-a-Dashboard-as-an-Operator.md",
+   "docs/wiki/Red-and-Blue-Yin-and-Yang-and-Your-Lab-OS.md",
+   "docs/wiki/Roadmap.md",
+   "docs/wiki/Running-Monero-Properly-Hardware-Wallet-Qubes-and-Whonix-Offline-Wallet-and-PiNodeXMR.md",
+   "docs/wiki/Screenshots-Policy.md",
+   "docs/wiki/Secrets-From-Day-One.md",
+   "docs/wiki/Security-Tools-Basics-Nmap-OpenVAS-Burp-Metasploit.md",
+   "docs/wiki/Self-Hosting-When-and-Why-with-SearXNG-as-the-Worked-Example.md",
+   "docs/wiki/Small-Example-Enterprise-Landscape.md",
+   "docs/wiki/Spacelift-From-Zero.md",
+   "docs/wiki/Spacelift.md",
+   "docs/wiki/Stage-2-Home-Side-Runbook.md",
+   "docs/wiki/Start-Here-If-You-Are-New.md",
+   "docs/wiki/Static-vs-Dynamic-Sites-Hugo-and-WordPress-and-Recon.md",
+   "docs/wiki/Subnets-NAT-and-Firewalls-By-Hand.md",
+   "docs/wiki/Teardown-Checklist.md",
+   "docs/wiki/Telemetry-Crosses-the-Trust-Boundary.md",
+   "docs/wiki/Terminal-and-Your-First-Script.md",
+   "docs/wiki/Terraform-Reference.md",
+   "docs/wiki/The-Browsing-Setups-Compared-Tor-Browser-Brave-Whonix-Tails-and-Qubes-with-Whonix.md",
+   "docs/wiki/The-CIA-Triad-Confidentiality-Integrity-Availability.md",
+   "docs/wiki/The-DMZ-and-Hardening-a-Host-That-Faces-the-Internet.md",
+   "docs/wiki/The-Darknet-Landscape-Markets-OPSEC-Clearnet-and-Layering-Tor-I2P-and-VPN.md",
+   "docs/wiki/Threat-Dragon-Exercise.md",
+   "docs/wiki/Threat-Frameworks-STRIDE-ATTACK-ATLAS.md",
+   "docs/wiki/Threat-Model-Exercise.md",
+   "docs/wiki/Threat-Model.md",
+   "docs/wiki/Threats-in-Plain-Words.md",
+   "docs/wiki/Tor-I2P-and-the-Darknet-Without-the-Myths.md",
+   "docs/wiki/Trace-One-Change-End-to-End.md",
+   "docs/wiki/Troubleshooting-Index.md",
+   "docs/wiki/Twingate-Service-Accounts-in-CAH.md",
+   "docs/wiki/Twingate.md",
+   "docs/wiki/US-Privacy-Law-No-General-Right-the-Patchwork-Data-Brokers-Social-Security-Numbers-and-License-Plate-Readers.md",
+   "docs/wiki/Variables-Tfvars-and-Secrets.md",
+   "docs/wiki/Virtual-Machines-Containers-and-Cloud-Service-Models.md",
+   "docs/wiki/Virtual-Machines-Hypervisors-Desktop-and-Datacenter-Options.md",
+   "docs/wiki/Wallets-and-Key-Custody-Hot-and-Cold-Hardware-Wallets-Recovery-Shamir-and-Multisig.md",
+   "docs/wiki/Wazuh-SIEM-and-Data-Pipelines.md",
+   "docs/wiki/What-Is-Infrastructure-as-Code.md",
+   "docs/wiki/What-Is-the-Cloud.md",
+   "docs/wiki/Why-I-Picked-These-Tools.md",
+   "docs/wiki/Why-Not-Private-Droplets-Yet.md",
+   "docs/wiki/Why-This-Exists.md",
+   "docs/wiki/Why-ZTNA-Not-a-VPN.md",
+   "docs/wiki/Why-the-Clouds-Differ.md",
+   "docs/wiki/Windows-Active-Directory-and-macOS-in-the-Enterprise.md",
+   "docs/wiki/WordPress-and-PHP-Security-WAF-and-Static-Sites.md",
+   "docs/wiki/WordPress-at-Scale-CDN-WAF-and-CI.md",
+   "docs/wiki/Working-in-a-Company-Tickets-Change-On-Call-and-Documentation.md",
+   "docs/wiki/Zero-Trust-at-Home-Two-Connectors-and-Failover.md",
+   "docs/wiki/_nav.yaml"
+  ],
+  "lines": 118,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "scenario-labs__skills-8907d39",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "8907d390268a02d7d850bd9f9729814be96a26df",
+  "parent": "c87be46d4f3995dfe83dae41d4c879d246085029",
+  "date": "2026-11-21T18:48:48+01:00",
+  "request": "Parts floating beside a thin closed panel are being accepted as enclosed. A small plate sitting out past the sharp tip of a wheel-arch opening in a 2.5 mm body panel is not inside that panel, but the audit lets it through and joins it to the panel with a warning. It should instead be reported as floating, with the error text exactly \"Plate: floating, 0.0985 from the nearest part\" and no warnings for that part. Parts that really are sealed inside a closed container must still be recognised as enclosed and join it without a warning. The check should hold up near the rim of a thin shell, not only for thick walls.",
+  "src": [
+   "skills/dcc/blender/scenario-blender-expert/scripts/bx_audit.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "skills/dcc/blender/scenario-blender-expert/scripts/bx_audit.py"
+  ],
+  "tests": [
+   "tests/scenario-blender-expert/gate_cases.py",
+   "tests/scenario-blender-expert/test_live_gate.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 27,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-143ec5b",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "143ec5b56a81df51ced2c66f5db2cacad09d9d60",
+  "parent": "cb101cd2f2708cd118f8857202165f8540e2d6da",
+  "date": "2026-12-17T01:50:13+07:00",
+  "request": "Field-value guessing is matching keywords inside ordinary words, so some fields get the wrong test value. A \"Message\" or \"Language\" field gets 42 because it contains \"age\", \"Encode\" gets 42 because of \"code\", \"Compass\" gets the password value because of \"pass\", and \"Hotel name\" gets the phone number because of \"tel\". A keyword should only count when it starts a word or stands as a whole word. Labels and ids in camelCase should be split into words first, so \"postCode\", \"userAge\", \"userPin\" and \"userPassword\" are recognised. \"Postcode\" and \"Barcode\" should get 42, and \"pincode\" should get Map-test-123. Labels like Message, Language, Encode and Compass should fall back to the generic value \"Test\". Real matches such as Phone, Téléphone, Tel, Password, PIN, Postal code, Age, Numéro must keep their current values.",
+  "src": [
+   "scripts/android/crawl.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/android/crawl.py"
+  ],
+  "tests": [
+   "tests/test_crawl.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 8,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "xmwengxing__CFPilot-d08dab7",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "d08dab7ac4bc6030ba683e2be64ec231612ebdf7",
+  "parent": "180fd5fe4e4799a646a42eaba7f0ee0d37edf9e9",
+  "date": "2026-11-09T14:50:48+08:00",
+  "request": "I need the Pages deployment setup to send environment variables and KV bindings together in a single update to the project, not as two separate updates. Right now each project gets two updates, and Cloudflare treats every update to a Pages project as an implicit deployment. Two updates means two hidden releases on top of the explicit deploy, so the account's release count climbs faster than it needs to. That matters more when the 8000119 name-clash retry kicks in, because the retry multiplies the releases and makes the account's risk profile build up faster.\n\nEach project should get exactly one update that carries both the environment variables and the KV bindings. The bindings must include both names, `KV` and `K`, pointing at the same namespace, because some parts of CFPilot read one and some read the other. Keep the ordering as it is: the project is created first, then configured, then deployed. The standalone environment-variable and KV-binding calls should still work for single-field use, but the deploy flow must not use them. The desktop deploy warning should mention both possible outcomes: variables not taking effect after deploy, or config not being readable.",
+  "src": [
+   "packages/desktop/internal/cfapi/cfapi.go",
+   "packages/desktop/internal/deploy/deploy.go"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "packages/desktop/internal/cfapi/cfapi.go",
+   "packages/desktop/internal/deploy/deploy.go"
+  ],
+  "tests": [
+   "packages/desktop/internal/deploy/deploy_test.go"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 76,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "HelixDB__helix-foundry-a8b1e53",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "a8b1e53b3a12d7abd6b792c0852c98cca5aaefe4",
+  "parent": "6e738004905ca6f4ebaec44558a180ed9a1fbfbc",
+  "date": "2026-11-21T15:57:35-08:00",
+  "request": "Our Slack intake shouldn't let two messages from the same conversation run at once, even when the older one shows up late. Right now, if a message that was created earlier only finishes committing after a newer message from that conversation has already started, both can run side by side. That's a problem because replies could interleave and the second message could act on state the first hasn't finished changing.\n\nThe fix should make a late-committing older message wait while a newer message from its conversation holds an active lease, and only proceed once that lease has ended or expired. Messages should still run strictly in the order they arrived for everything else, and a message in a different conversation should never be blocked by this. Add a regression test covering this out-of-order commit case.",
+  "src": [
+   "backend/store/foundry_slack.go"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "backend/store/foundry_slack.go"
+  ],
+  "tests": [
+   "backend/store/foundry_slack_test.go"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 13,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "Koimsurai__Arke-9a340d6",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "9a340d6e39e1a6ee9d8d0f1c0818e0d2198c744d",
+  "parent": "33bce03734dcd8572b8717423d021ec09ca7c20c",
+  "date": "2026-12-10T13:22:46+08:00",
+  "request": "When I drag a file from one folder to another on Linux, it should move, not copy, if both folders are on the same disk. Right now every Linux drag copies, even between folders next door. Where Windows uses drive letters to tell volumes apart, Linux should treat the mount point a path sits on as its volume, using the longest matching entry in the mount table. A file dragged from one folder onto another on the same file system should move. A file dragged from a RAM disk like /dev/shm onto the home folder should still copy. The mount table can be re-read at most every two seconds, and checking it must never wait on a disk or network share, so it's fine to do this during a drag on the UI thread. Please check it on X11 with GNOME before calling it done.",
+  "src": [
+   "crates/app/src/explorer/dnd.rs",
+   "crates/app/src/platform/linux/sys.rs",
+   "crates/app/src/platform/sys.rs",
+   "crates/app/src/platform/unported/sys.rs"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/app/src/explorer/dnd.rs",
+   "crates/app/src/platform/linux/sys.rs",
+   "crates/app/src/platform/sys.rs",
+   "crates/app/src/platform/unported/sys.rs"
+  ],
+  "tests": [
+   "crates/app/src/tests/source_checks.rs"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 58,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "storytold__gridcraft-bf6bee5",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "bf6bee500af7d133c6a8c8b3304358c43e305fa2",
+  "parent": "d628abb7b019cbb9e2230b93d4f2c8be4774b98f",
+  "date": "2026-11-01T17:30:54+08:00",
+  "request": "Please update the web host so that a file the host hands over to open is refused before it is loaded into the app if it is larger than 512 MiB. The app should not try to copy it at all in that case, and it should log a warning saying the file was over the host open limit and was not opened. Files at or under that size should open as they do now.\n\nAlso cap the file name the host sends at 255 characters. Longer names should be shortened to that length rather than rejected, and the file should still open under the truncated name. Keep the existing handling of empty or unusable names as it is.\n\nThe reason is that a file from the host is untrusted input, and a very large one could exhaust the app's memory before any of the app's own readers get a chance to enforce their limits.",
+  "src": [
+   "apps/gridcraft-web/src/host.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "apps/gridcraft-web/src/host.rs"
+  ],
+  "tests": [],
+  "other": [
+   "packaging/web/README.md"
+  ],
+  "otherM": [
+   "packaging/web/README.md"
+  ],
+  "lines": 22,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "InukaAsith__TwinDesk-c02de0d",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "c02de0d43a2de00cdebe84af074fa9598b2b79ee",
+  "parent": "70dc4eceb28030a05b2d638825922b8e64ecafb2",
+  "date": "2026-12-07T09:27:31+05:30",
+  "request": "Our Android app loses its session with a computer when the phone dozes, and right now it only reconnects when someone taps Connect. Please make it reconnect on its own: once discovery sees that same computer on the network again, the phone should dial it back, but no more than once every 30 seconds. It must never do this after the user has disconnected or forgotten the computer, after another device has taken over the session, or after the computer has let go of the phone.\n\nAlso, when Settings › General › Connections has \"Prioritize performance over battery life\" turned on, the phone should keep the CPU and Wi-Fi radio awake while it is connected over the network, and let them sleep again once it disconnects or the option is turned off. Without this, the screen-off pings stop under Doze and the computer closes the session after about 8 seconds of silence. Bluetooth-only connections don't need this.",
+  "src": [
+   "android/app/src/main/java/com/twindesk/android/Core.kt"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "android/app/src/main/java/com/twindesk/android/Core.kt"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 50,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "Leviidev__Husk-98938e9",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "98938e999427e1b6546f6a758bd5430e893c60d9",
+  "parent": "8f0653208bcc61242cf52b1bd6d4df1ee3cec52e",
+  "date": "2026-11-03T09:43:14-05:00",
+  "request": "Please update the Android environment the emulator reports so that the security patch level reads 2026-10-05 instead of 2024-05-05, keeping everything else about the reported build the same (release 14, SDK 34, build ID and fingerprint unchanged). Apply it everywhere the build info is exposed, both to native properties and to Java's Build class, so apps see a consistent value.\n\nSeparately, the emulator's data folder is being mapped to a Mac path that can contain spaces, such as a volume named with one. Qt splits its library list on spaces, so the emulator breaks in that case. When the resolved data path contains a space, fall back to the path as originally configured rather than the resolved one, so the emulator still starts and the games' zip-slip guard keeps accepting their data.",
+  "src": [
+   "src/java-framework/src/android/os/Build.java",
+   "src/translation-layer-next/husk-tl-bionic.c",
+   "src/translation-layer-next/husk-tl-dvm-android.c",
+   "src/translation-layer-next/husk-tl-jni-hle.c"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/java-framework/src/android/os/Build.java",
+   "src/translation-layer-next/husk-tl-bionic.c",
+   "src/translation-layer-next/husk-tl-dvm-android.c",
+   "src/translation-layer-next/husk-tl-jni-hle.c"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 10,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-139f696",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "139f696f17a5099e7e0822c175bd95ad46f3a026",
+  "parent": "bb38ef6579d12916cf730ac5a39bf123c243f221",
+  "date": "2026-12-10T08:18:45-05:00",
+  "request": "Restarting the manager should keep working after Wi-Fi has been turned off. On a wireless start, keep the classic USB-style ADB port open so a restart can still reach it. If a wireless port is already live when a start begins, leave wireless debugging alone. Don't toggle it off and on first, because that drops the port we're about to use. If nothing is listening and no Wi-Fi network is connected, stop straight away and tell the user that Wi-Fi is required, instead of waiting for a search that can't succeed. Don't apply this check to USB starts, to Android TV, or to a start that uses a hotspot. On Android 17, where the debugging setting reads as off even when it isn't, treat USB debugging as on.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/start/AdbStartRun.kt"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/start/AdbStartRun.kt"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 81,
+  "nth": 3,
+  "first": true
+ },
+ {
+  "id": "Saffsanity__sill-39b76f5",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "39b76f54fae0c1cfb9725e4c5c50de21a834979d",
+  "parent": "31ac3fea3ab74246ac7b96266779745a50c08ec1",
+  "date": "2026-11-25T05:41:02+05:30",
+  "request": "Please move the known-devices memory so it sits directly after the Log window's stats switch, and keep it separate from the darkening's settings. Nothing about its behaviour should change. The Mac should remember each device that connected and reported its screen, matched by name, keeping only the newest screen and rate for each. It should hold at most 24 devices and drop the oldest when a new one would exceed that. It should save only when something actually changed, as JSON in the app's preferences, and start empty on a Mac that has seen no devices. Settings › Displays' Custom… uses this list to decide which sizes may be typed, with the largest known budget as the ceiling. When the list is empty, the ceiling is the largest current iPad's budget. Resetting Sill's settings should forget these devices too.",
+  "src": [
+   "Sources/SillMenuBar/HostSettings.swift"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "Sources/SillMenuBar/HostSettings.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 45,
+  "nth": 3,
+  "first": false
+ },
+ {
+  "id": "KKKKhazix__agent-autoloop-c53448c",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "c53448c3c6a2ff7c0943d982496516f588967cff",
+  "parent": "4241a11f630efc279c18457e60bfd251394fc564",
+  "date": "2026-11-26T01:12:27Z",
+  "request": "I need a way to see how often the agent was woken for each rule, what that cost, and what triggered each wakeup. Add an `agent-autoloop wakeups` command with an optional rule name, `--limit` (a positive whole number, default 100 recent runs), and `--json` for raw output. Group results by cause, labelled 到期复查, 人工回答, 多种触发, 其他触发, or 来源未明, and show rounds, rounds with failures, input, cached input, uncached input, output, and cost. A figure nobody reported must show as 未上报, not zero. Leave out runs that never finished or never ran, and say how many were excluded. If older history exists beyond the limit, say so. A run that failed and then had its claim released still counts. Only a real timer or a real answer counts as a recheck or answer; an external event that merely carries the name timer.due belongs in 其他触发. Show up to three example run numbers per group, and when a group has several rechecks, suggest using `why` to see whether anything outside actually changed.",
+  "src": [
+   "cli/main.ts",
+   "cli/wakeups.ts"
+  ],
+  "status": [
+   "M",
+   "A"
+  ],
+  "mod": [
+   "cli/main.ts"
+  ],
+  "tests": [
+   "tests/wakeups.test.ts"
+  ],
+  "other": [
+   "README.en.md",
+   "README.md",
+   "docs/protocol.md",
+   "skills/agent-autoloop/SKILL.md"
+  ],
+  "otherM": [
+   "README.en.md",
+   "README.md",
+   "docs/protocol.md",
+   "skills/agent-autoloop/SKILL.md"
+  ],
+  "lines": 132,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "anmolkapil__plexo-b485bb3",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "b485bb35c6fef264194ca8aa834117fb93a9015c",
+  "parent": "6d274f67b07040636ad6fbe2b021685c89864cd9",
+  "date": "2026-11-18T00:32:46+05:30",
+  "request": "When a download starts from a link that redirects to a short-lived signed address, such as a Hugging Face resolve link or an S3 presigned one, it should keep working after that signature expires. Right now it fails with \"This link no longer works. Paste a new link to continue.\" even though the original link still works. Keep the link as it was given, in a new `requestedUrl` field on the start request, and save it with the download so it survives a relaunch and appears in history. When the server answers 401, 403 or 410 for a download using a different address than that original link, ask the original link once for a fresh address. Check it the same way a pasted replacement link is checked: same size, range support, and matching bytes already on disk. Then carry on with it on every connection. If the original link is refused too, fail with the same message as today. A resume, including after a relaunch, should try again.",
+  "src": [
+   "src/main/download/downloadManager.ts",
+   "src/main/download/httpTransfer.ts",
+   "src/main/download/transfer.ts",
+   "src/renderer/src/components/NewDownloadDialog.tsx",
+   "src/shared/types.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/main/download/downloadManager.ts",
+   "src/main/download/httpTransfer.ts",
+   "src/main/download/transfer.ts",
+   "src/renderer/src/components/NewDownloadDialog.tsx",
+   "src/shared/types.ts"
+  ],
+  "tests": [
+   "e2e/fixtures.ts",
+   "e2e/signedUrl.spec.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 139,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-8bcd9b2",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "8bcd9b24517ee23f6de0817f2d3711807bdf4c70",
+  "parent": "74968e034fa636542fa687337baece3f0a32cc33",
+  "date": "2026-12-04T12:41:13+05:00",
+  "request": "Adding or updating a task through the cloud API should respect each plan's auto-cascade setting. Today, if the caller doesn't send resolveCascade, downstream tasks move even on plans in Strict mode, where the web app never moves anything. On the Abroad Apply board, a plain add shifted chk-p-ellison and app-imperial-toni by ten days. Without an explicit resolveCascade, the plan's autoCascade setting should decide: cascade unless it is false. An explicit true or false from the caller must still win. Treat any non-boolean value as not provided. On Strict plans, adds should also skip the reschedule work, since it is wasted CPU on large boards.",
+  "src": [
+   "apps/cloud-api/src/guides.ts",
+   "apps/cloud-api/src/index.ts",
+   "apps/cloud-api/src/mcp.ts",
+   "apps/cloud-api/src/plans.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "apps/cloud-api/src/guides.ts",
+   "apps/cloud-api/src/index.ts",
+   "apps/cloud-api/src/mcp.ts",
+   "apps/cloud-api/src/plans.ts"
+  ],
+  "tests": [
+   "apps/cloud-api/tests/cloud-api.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 38,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "INK-Q__agy-fast-47cf6fc",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "47cf6fc163761aa293bbab302933de0c71822872",
+  "parent": "c5a204f41252bf312e9fdb2a1104cab57f657891",
+  "date": "2026-11-24T17:51:33+08:00",
+  "request": "When the server is started from inside the home directory, or from the filesystem root, it should keep refusing to guess a workspace. A tool call that explicitly names the home directory as its working directory, either as a full path or as \"~\", should instead run normally, not be rejected as a non-workspace location. On Windows, the home directory should be recognised even when only the drive and path variables are set, not the user profile variable, and home paths with a drive letter or a network share prefix should count as absolute. Separately, the raw file text returned to clients should have any UTF-8 byte-order mark removed while keeping the original line endings, so that edits line up with the content shown.",
+  "src": [
+   "dist/mcp-server.mjs",
+   "src/mcp-server.ts",
+   "src/utils/fs-utils.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "dist/mcp-server.mjs",
+   "src/mcp-server.ts",
+   "src/utils/fs-utils.ts"
+  ],
+  "tests": [
+   "test/mcp-protocol.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 25,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-0d0d900",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "0d0d90034cd39ed7236c11dfbe0bb41568c17666",
+  "parent": "8625d6da3ac38f6be3a18899dc2909dd32a2b22f",
+  "date": "2026-12-15T19:21:29+08:00",
+  "request": "When I clear one of the personal push number boxes (the two score thresholds or the hourly limit) and click away, the app currently saves 0, which effectively silences my notifications. Leaving a box empty, or typing something that isn't a number such as \"abc\", \"NaN\" or \"Infinity\", should save nothing, and the box should keep the last saved value. A 0 I type deliberately should still be saved as 0. Surrounding spaces should be ignored, so \" 12 \" saves as 12. Separately, when loading the push settings fails and the server replies with something that isn't JSON, the page should still show the generic message \"配置加载失败\" rather than breaking while it reads the response.",
+  "src": [
+   "src/web/src/components/UserPushPanel.tsx"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/web/src/components/UserPushPanel.tsx"
+  ],
+  "tests": [
+   "tests/frontend-hygiene.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 20,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "yi1108__printfilm-05aa184",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "05aa184ff9d3277145d0f388a31dd891f5f05822",
+  "parent": "df809dc6eef0833f3637388720fe84dc66aa620e",
+  "date": "2026-11-19T14:34:29+08:00",
+  "request": "The generation composer in the studio keeps growing as the prompt gets longer, which pushes its footer and controls off screen. Please give the composer a bounded height that is never taller than 420px or the viewport height minus 120px, whichever is smaller. When the content overflows, the prompt text should scroll inside the card instead of stretching it. The row of chips above the prompt should stay within about 112px and scroll on its own when it holds many references. The preset menu should cap at about 80px with its own scrolling. The action footer, the validation message and the crop row must stay fully visible and never shrink. Mouse-wheel scrolling over any of these areas should scroll that area, not zoom the canvas behind it. Keep the attached card width and the existing look unchanged.",
+  "src": [
+   "frontend/src/features/printfilm-studio/canvas/PromptComposer.tsx",
+   "frontend/src/features/printfilm-studio/canvas/canvasRefinements.css"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "frontend/src/features/printfilm-studio/canvas/PromptComposer.tsx",
+   "frontend/src/features/printfilm-studio/canvas/canvasRefinements.css"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 11,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-1751b81",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "1751b8104dbaca694a57e618e6e0b692ace0e4f7",
+  "parent": "9c309abc5661ab7194e0e18d733b37c1ad3d2d19",
+  "date": "2026-11-30T18:32:45-05:00",
+  "request": "Shrink the wiki's Home page into a pick-a-path page. It should stop listing every page. Keep the start-here lines for each kind of reader and for each topic track or goal, then add one line pointing to Contents for the full list, saying that draft, est. steps and unbuilt pages are marked in their own banners. The check that every page is reachable should now apply to Contents instead of Home. Contents should show a count line under each group heading, and each track line on Home should carry the same count in brackets. The count should read like \"30 pages: 24 verified, 4 draft, 1 est. steps, 1 unbuilt\", computed from the page list and never typed by hand. Leave out any status with zero pages, use \"page\" when there is exactly one, and count a page with no status as verified. Outside links are not counted. Keep Home under 18,000 bytes so it cannot grow back unnoticed.",
+  "src": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "tests": [
+   "tests/test_blockchain_fundamentals_lesson.py",
+   "tests/test_gen_wiki.py",
+   "tests/test_grc_governance_risk_compliance_lesson.py",
+   "tests/test_hands_on_whonix_qubes_lesson.py",
+   "tests/test_how_bitcoin_works_lesson.py",
+   "tests/test_how_monero_works_lesson.py",
+   "tests/test_paper_wallets_offline_keys_lesson.py",
+   "tests/test_privacy_law_worldwide_lesson.py",
+   "tests/test_raid_lesson.py",
+   "tests/test_running_monero_properly_lesson.py",
+   "tests/test_us_privacy_law_lesson.py",
+   "tests/test_wallets_key_custody_lesson.py",
+   "tests/test_wiki_nav_manifest.py",
+   "tests/test_wiki_page_nav.py"
+  ],
+  "other": [
+   "docs/wiki/Contents.md",
+   "docs/wiki/Home.md"
+  ],
+  "otherM": [
+   "docs/wiki/Contents.md",
+   "docs/wiki/Home.md"
+  ],
+  "lines": 61,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "scenario-labs__skills-932df75",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "932df7551696a7c5c5381ad8be50f5214cedafc8",
+  "parent": "8907d390268a02d7d850bd9f9729814be96a26df",
+  "date": "2026-11-21T19:21:11+01:00",
+  "request": "The asset gate is flagging parts that are fine. When separate pieces each rest on the floor, like a bike rack's hoops or a pile of stones, every piece except the largest gets reported as floating. Add a floor-height setting called `ground`, also available as `--ground` on the command line. With it set, any part whose lowest point is within the tolerance of the floor, and whose highest point is at or above it, counts as standing on the floor. All standing parts together form the asset, and a part not connected to them still floats, however large it is. If no part reaches the floor, show the warning \"no part reaches the ground at z = 5.0\", using the value given. Floating and gap messages should name the nearest part, for example \"StoneB: floating, 1.65 from StoneA\" and \"Handle: not touching, 0.005 from Body\", instead of \"from the nearest part\". Without the setting, behaviour stays as it is.",
+  "src": [
+   "skills/dcc/blender/scenario-blender-expert/scripts/bx_audit.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "skills/dcc/blender/scenario-blender-expert/scripts/bx_audit.py"
+  ],
+  "tests": [
+   "tests/scenario-blender-expert/gate_cases.py",
+   "tests/scenario-blender-expert/review_cases.py",
+   "tests/scenario-blender-expert/test_live_gate.py",
+   "tests/scenario-blender-expert/test_live_review.py"
+  ],
+  "other": [
+   "skills/dcc/blender/scenario-blender-expert/SKILL.md"
+  ],
+  "otherM": [
+   "skills/dcc/blender/scenario-blender-expert/SKILL.md"
+  ],
+  "lines": 41,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-c9db9a4",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "c9db9a44910495c3c938001ab42f2c372eefb045",
+  "parent": "b79b7c5b0835de13b3da9ece7f2c5d10525894a1",
+  "date": "2026-12-18T17:33:22+01:00",
+  "request": "The Codex agent's grant parsing is too permissive. A Write or Edit grant covering the repository root, such as Write(.) or Edit(././**), must be refused, because it would let the agent overwrite anything in the repo. Any Bash grant containing a '..' segment, such as Bash(python3 scripts/../../evil.py:*), must also fail, as must one starting with '~'. Relative paths in Bash grants should be resolved, and refused if they land outside the repo, including through symlinks. Refusals for command grants should stop the run with \"refusing the command grant Bash(...): path outside repo\", and refusals for path grants with \"refusing the path grant Read(...): only plain repo paths\". Absolute command paths such as /usr/bin/adb stay allowed when they have no '..'. Ordinary grants like Bash(adb:*), Write(./results/**) and Read(./AGENT_BRIEF.md) must keep working as before.",
+  "src": [
+   "scripts/codex_agent.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/codex_agent.py"
+  ],
+  "tests": [
+   "tests/test_codex_agent.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 22,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "xmwengxing__CFPilot-79ef38d",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "79ef38dd6ef81d5a6c8e141998a7a4ada271e911",
+  "parent": "948ea836a3e8b3a127e0973cc14ea7552798f8b8",
+  "date": "2026-11-27T09:32:18+08:00",
+  "request": "Mac builds of the desktop app should declare that they run on macOS 12 (Monterey) and later, not on whatever macOS version the build machine has. Right now, a build made on a newer Mac is stamped with that newer version, so users on older systems see a \"requires macOS 13 or later\" refusal and the tray never starts, even though the build log looks fine. The minimum should default to 12.0 and be overridable through a single setting named CFPILOT_MACOS_MIN, which must set the value in both the binary and the app bundle's minimum system version. Changing only the bundle's value must not be enough. The build should fail if the compiled binary claims a newer minimum than declared, and packaging should refuse a stale binary left in the output folder. The documentation and the download table should state the minimum version. Don't set it below 12 without a toolchain reason.",
+  "src": [
+   "scripts/build-desktop.mjs",
+   "scripts/package-macos.mjs"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "scripts/build-desktop.mjs",
+   "scripts/package-macos.mjs"
+  ],
+  "tests": [],
+  "other": [
+   "README.md"
+  ],
+  "otherM": [
+   "README.md"
+  ],
+  "lines": 94,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "HelixDB__helix-foundry-a7e818b",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "a7e818bfa79aac934b22b3658fc59c31cacc5079",
+  "parent": "a265024ed0b8a07a9a0ca16e015e5b3ef3ed1343",
+  "date": "2026-12-07T12:44:44Z",
+  "request": "Back is picking up pages that were only swapped out. When a page replaces itself with another, such as a settings link that redirects into Connectors or a sign-in callback that lands on a page, the page that was replaced should never be a place Back returns to. If someone opens /settings/slack, is redirected to the data section, and presses Back, they should return to the page they were on before settings. If the callback was the first page of the visit, Back should go to home. Moving within the same section after a replace should keep the step that first entered that section.\n\nA change caused by a replace, including the redirect on arrival, should not animate the sidebar. It should appear in its final state.\n\nWhen the section's sidebar is hidden with the [ key, the jobs being followed and the cards waiting for a decision should still show. They should float over the page beside the rail's foot, 260px wide and 12px from the bottom.\n\nOn touch screens without hover, the sidebar's width handle should be 20px wide so a finger can grab it.",
+  "src": [
+   "src/web/shell/Shell.tsx",
+   "src/web/shell/section-trail.ts",
+   "src/web/shell/shell.css"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/web/shell/Shell.tsx",
+   "src/web/shell/section-trail.ts",
+   "src/web/shell/shell.css"
+  ],
+  "tests": [
+   "tests/e2e/shell.spec.ts",
+   "tests/unit/section-trail.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 138,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "Koimsurai__Arke-0a7731e",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "0a7731e77bb984594c41824b76056749271d13e4",
+  "parent": "8c382e8ef10a1ba9586c99362769e17d7aee0bad",
+  "date": "2026-12-10T23:29:05+08:00",
+  "request": "On Linux, every Ctrl+N leaves a zombie process behind, and the zombies only disappear when Arke quits. Each new window starts a second copy of Arke with the new-window option, which hands the window to the running instance and exits right away. Nothing collects that copy's exit status. Make the thread that starts this copy wait for it to finish, so no zombie is left. If the copy cannot hand the window over, it opens the window itself, so users should still get exactly one window. If the copy fails to start, keep the warning \"failed to open a new window\" with the error. If waiting itself fails, log \"new window process:\" followed by the error, and carry on without crashing or retrying. Users should see no change: the window should appear as quickly as before.",
+  "src": [
+   "crates/app/src/instance.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "crates/app/src/instance.rs"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 12,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "storytold__gridcraft-6189da5",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "6189da5c0c87539f34fd0a75af0a3b581e17b9fb",
+  "parent": "efc11acede7d876215a774b6c55853f9700b1728",
+  "date": "2026-11-12T18:53:19Z",
+  "request": "When a table is renamed, any PivotTable built from that table should follow the rename and keep working. Currently the PivotTable keeps the old name and breaks. After a rename, a PivotTable whose source is that table should show the new name as its source. Match the old name ignoring letter case, and also when the stored source has a leading equals sign or surrounding spaces. Undo should restore the old source name along with the old table name, and redo should reapply the new one. After the rename, refreshing the PivotTable should still give correct totals, including after later edits to the data. The link must also survive saving to XLSX and reopening, so the PivotTable still resolves to its source table.",
+  "src": [
+   "crates/engine/src/cmd/insert.rs",
+   "crates/engine/src/cmd/pivot/tests.rs"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "crates/engine/src/cmd/insert.rs",
+   "crates/engine/src/cmd/pivot/tests.rs"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 43,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "InukaAsith__TwinDesk-996f21b",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "996f21bdb3913b320e532446db80401c90704524",
+  "parent": "637a727438100a88ea984ef3ae0972586af6adbd",
+  "date": "2026-11-11T06:52:20+05:30",
+  "request": "On Android, add a Modules section to the General page with a switch for each module except Overview, Connection, General and About. The list should match the modules the computer app offers. A switch turned off means that page is gone entirely: it doesn't appear in the sidebar or the bottom bar, and its features receive nothing from the computer. That covers Clipboard, Notifications, ReZume, Remote, Media and Sound, and the Hub only when Calls, Messages, Photos and File access are all off. Changes take effect after a restart, so when a switch differs from the state at launch, show a \"Restart to apply\" row with a Restart button that relaunches the app. Put this explanation under the section title: \"A module that's off isn't loaded at all: no page, no menu items, nothing running. General, About, Connection and Overview are always on.\"",
+  "src": [
+   "android/app/src/main/java/com/twindesk/android/Core.kt",
+   "android/app/src/main/java/com/twindesk/android/MainActivity.kt",
+   "android/app/src/main/java/com/twindesk/android/Modules.kt"
+  ],
+  "status": [
+   "M",
+   "M",
+   "A"
+  ],
+  "mod": [
+   "android/app/src/main/java/com/twindesk/android/Core.kt",
+   "android/app/src/main/java/com/twindesk/android/MainActivity.kt"
+  ],
+  "tests": [],
+  "other": [
+   "android/app/src/main/assets/i18n/pt-BR.json",
+   "android/app/src/main/assets/i18n/ru.json",
+   "android/app/src/main/assets/i18n/tr.json",
+   "android/app/src/main/assets/i18n/zh-CN.json"
+  ],
+  "otherM": [
+   "android/app/src/main/assets/i18n/pt-BR.json",
+   "android/app/src/main/assets/i18n/ru.json",
+   "android/app/src/main/assets/i18n/tr.json",
+   "android/app/src/main/assets/i18n/zh-CN.json"
+  ],
+  "lines": 65,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "Leviidev__Husk-56fe8bc",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "56fe8bcb42b20676c8b8bbb0a2832c2253d05585",
+  "parent": "4bc17e7f1717290423857f6a4e70b3c423bb4e3b",
+  "date": "2026-12-10T22:43:47-06:00",
+  "request": "Make the native home screen the default on any iOS 24 or newer device, rather than only on the simulator or on specific 27.x releases. The existing Home Screen switch in Settings > Appearance should be the only thing that turns it off, so a user who has not touched that switch should get the native layout without any extra setup. Keep the existing fallbacks in place: if the native home cannot start, or VoiceOver or Switch Control is running, the app should quietly show its own replica home instead. Lower the minimum OS for the native home code paths to match, so nothing else in the app gates them at a higher version. The reason for this is that the native layout should reach real users on current devices, not just testers in the simulator, and the user should not have to hunt for a separate toggle to get it.",
+  "src": [
+   "src/app/Husk/ContentView.swift",
+   "src/app/Husk/HuskNativeHome.m",
+   "src/app/Husk/NativeSpringboard.swift"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/app/Husk/ContentView.swift",
+   "src/app/Husk/HuskNativeHome.m",
+   "src/app/Husk/NativeSpringboard.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 21,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-e9408ae",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "e9408aec6daa4ec78dfe75e8b3cc9d502cdb54da",
+  "parent": "6b706e8b60ce8090c4a6f52f9ac3899aca413337",
+  "date": "2026-11-09T22:34:37-05:00",
+  "request": "In the Labs list and the app ops list, apps I've pinned should always sit at the top, above everything else, whatever sort or filter is active. Inside the pinned group and inside the rest, keep the order each list already uses. In Labs, apps that are already blocked come before the others, and each group is alphabetical. In app ops, the chosen sort (recently installed, recently updated, or alphabetical) still applies within each group. Pinned apps should stay at the top even when a search narrows the list, so I can always find them first. I keep returning to a small set of apps, and right now they get lost among hundreds of others.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/LabsToggleScreen.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/ManageScreen.kt"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/LabsToggleScreen.kt",
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/ManageScreen.kt"
+  ],
+  "tests": [],
+  "other": [
+   "manager/src/main/res/values/strings.xml"
+  ],
+  "otherM": [],
+  "lines": 21,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "Saffsanity__sill-8f6758d",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "8f6758dfc7a8f887b50a69381abd2268c0010d80",
+  "parent": "00db90f506eca0ffa86bed5dd10af01449403fb6",
+  "date": "2026-11-11T23:16:27-05:00",
+  "request": "Fix the version line at the bottom of the connect screen so it stays clear of the links. When it sits on its own line under them, it must sit behind them, because their tap areas reach 14 points below their words and would otherwise take taps meant for the version. When the links take two lines, the version may sit at the end of the shorter of the two lines, beside \"Get it at getsill.app\" if that is shorter. This saves a line on a 320 pt screen at the xLarge text size. Whenever the links fit on one line, keep them on one line.\n\nFor debugging, the accessibility dump launch argument should do nothing once a session has taken the connect screen, because the stream screen dumps itself. Each dumped element should also list its custom actions. A new launch argument, -SillAXAction with the value '<label>|<action>', should perform the named action half a second after the dump, on the first element whose label begins with that label. It should then print whether it succeeded and what the clipboard holds. It is for a private simulator only.",
+  "src": [
+   "iOSClient/ContentView.swift",
+   "iOSClient/StreamScreen.swift"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "iOSClient/ContentView.swift",
+   "iOSClient/StreamScreen.swift"
+  ],
+  "tests": [],
+  "other": [
+   "docs/version-label-plan.md"
+  ],
+  "otherM": [
+   "docs/version-label-plan.md"
+  ],
+  "lines": 146,
+  "nth": 4,
+  "first": false
+ },
+ {
+  "id": "KKKKhazix__agent-autoloop-0599cf4",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "0599cf4c920c014c58e001a94b59e6ee0fc8e2fe",
+  "parent": "081797ee6c9c3ed0d1d42b06c4fa12046bf3d78b",
+  "date": "2026-11-07T01:19:03+08:00",
+  "request": "Once installing or updating the service, or running init, has started the hub, wait for this machine's hub to actually answer, for up to 20 seconds, so a following emit or status doesn't hit a hub still starting. Only wait when the service manager really has the service installed and starting. A machine with no service, one that only takes work, or a service stopped by hand should return at once. If there's still no answer after 20 seconds, print \"系统服务起了，但中台 20 秒内没有应答。看看日志：\" followed by where the logs are (the journal on Linux, the log file in the home folder otherwise). When a command can't reach the hub, don't print a bare \"fetch failed\". Print \"连不上中台 \" and the hub address, the reason in brackets when known, then say the hub isn't running or hasn't finished starting, and tell the user to run agent-autoloop service install on the hub's machine, waiting a few seconds after a fresh install or update.",
+  "src": [
+   "cli/main.ts",
+   "host/service.ts"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "cli/main.ts",
+   "host/service.ts"
+  ],
+  "tests": [
+   "tests/cli-run-id.test.ts",
+   "tests/service-running.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 77,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "anmolkapil__plexo-933d46f",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "933d46f340711a9d5abb3340f94a48ebee43442e",
+  "parent": "d35a796f08efabd524590fa2ce3aab7c91eff56a",
+  "date": "2026-11-14T08:58:23-05:00",
+  "request": "When a download link already contains a username and password, such as https://user:password@host/file, the download should send those credentials to the server as basic authorization. Right now the request goes out with no authorization at all, so a server that requires those credentials answers 401 and the file never arrives. Percent-encoded characters in the username or password should be decoded before sending, so a password written as p%40ss is received as p@ss. A link with a username but no password should still send basic authorization, with an empty password. Links without credentials should send nothing extra. If the server redirects to a different host, that host must not receive the password, but a redirect to the same host should keep it.",
+  "src": [
+   "src/main/download/browserContext.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/main/download/browserContext.ts"
+  ],
+  "tests": [
+   "e2e/browserContext.spec.ts",
+   "e2e/network.spec.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 21,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-640a635",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "640a635c8d33aa3bdf1855d541c54b89ca478f0c",
+  "parent": "666041091600931ba3d91d4f118ea82ddda546af",
+  "date": "2026-12-09T08:46:46+05:00",
+  "request": "Several views still decide whether a task is finished or in progress from the built-in statuses only, so a board with custom statuses gets wrong numbers. Earned value, the schedule health checks, over-allocation detection and resource leveling should all read the board's statuses. A custom status that counts as done should count as complete everywhere, and a custom status that means in progress should pin its row in leveling, just as the built-in one does. The Monte Carlo simulation should treat the board's custom statuses as their base statuses, and it should rerun when those statuses change, not only when tasks change. The completed-tasks filter in the budget view should hide rows whose custom status is done. Leveling runs in a background worker, so the statuses must reach it too. Boards without custom statuses should behave exactly as before.",
+  "src": [
+   "apps/playground/src/components/modals/MonteCarloModal.tsx",
+   "apps/playground/src/components/views/BudgetKpiView.tsx",
+   "apps/playground/src/components/views/ResourceLevelingPanel.tsx",
+   "apps/playground/src/workers/resource-leveling.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "apps/playground/src/components/modals/MonteCarloModal.tsx",
+   "apps/playground/src/components/views/BudgetKpiView.tsx",
+   "apps/playground/src/components/views/ResourceLevelingPanel.tsx",
+   "apps/playground/src/workers/resource-leveling.ts"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 76,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "INK-Q__agy-fast-d2a58f2",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "d2a58f2a13e4b564bfe39d308b7ffb004a4afb0c",
+  "parent": "e742fb44bda7bcac501f31b71348c5378431a21f",
+  "date": "2026-11-20T23:00:40+08:00",
+  "request": "Batch search has three problems to fix. First, multiline regex queries that use escapes ripgrep accepts, like `key\\:val` or `\\#tag`, fail with an \"Invalid regex\" error when the Node fallback engine runs. They should match normally, and only genuinely invalid patterns should still produce that error. Second, fuzzy path queries written with Windows backslashes, such as `src\\tools\\batch`, should find the same files as their forward-slash versions. Third, fuzzy ranking should favour paths where the query appears as one contiguous run of characters. A contiguous match at the very start of a path should rank first, and a contiguous match elsewhere should rank next, with a small penalty per leading character up to 25. Scattered subsequence matches should rank below those, and a subsequence match starting at the first character should now get only a small bonus rather than a large one.",
+  "src": [
+   "dist/mcp-server.mjs",
+   "src/tools/batch-search.ts",
+   "src/utils/fuzzy-match.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "dist/mcp-server.mjs",
+   "src/tools/batch-search.ts",
+   "src/utils/fuzzy-match.ts"
+  ],
+  "tests": [
+   "test/batch-search.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 79,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-445923e",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "445923ea2da2c2af961222a919468fa3eda86206",
+  "parent": "4e03c36d127df4cd3f9505e633871d879da96b96",
+  "date": "2026-12-08T01:22:38+08:00",
+  "request": "When generating release notes in GitHub Actions, the process stops with an error saying it can't recognise the repository address, even though Actions already provides the repository as a plain `owner/repo` name. It should accept that bare form, such as `acme/widget`, with an optional trailing `.git`, and use it directly. Leading and trailing whitespace should be ignored. When that value is missing, fall back to reading the origin remote URL as before, accepting both HTTPS and SSH GitHub URLs. If neither source gives a recognisable GitHub repository, keep the existing failure message, `认不出 GitHub 仓库地址：` followed by the raw value, so local runs still report the bad address clearly. Release notes generation should no longer break in CI.",
+  "src": [
+   "scripts/release-notes.mjs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/release-notes.mjs"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 8,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "yi1108__printfilm-4215b85",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "4215b859f7593a32828747226d430bf9fb3f8505",
+  "parent": "b3d38da32d7651c2229c4b3eb9985db824e830ba",
+  "date": "2026-11-11T10:53:27+08:00",
+  "request": "Accounts whose historical ledger can't be traced should stop blocking the unified wallet migration, unless they have frozen credit. For those accounts, migrate the current balance instead. A positive balance becomes a historical balance with no cash source. A negative balance is recorded as debt, netted against any coin balance the account holds. Accounts with frozen credit stay blocked for manual review.\n\nIn the migration report, label these accounts \"按当前余额迁移\" and show a \"按当前余额 N\" count in the summary line. List them after the manual-review rows, outside the 100-row cap. Their reason text reads: 历史流水无法追溯（原因）。可用积分按当前余额记为无实付来源。\n\nSwitching the wallet on must still refuse while any such accounts remain unmigrated, and the error should include their count. Update the page description to: 只读检查不会改余额。能追溯的账号按历史订单和流水建立来源。无法追溯且没有冻结的账号按当前余额迁移：正数记为无实付历史结余，负数记为欠费。不会重新充值，也不会把 Sandbox 资金转换为正式资金。",
+  "src": [
+   "admin/src/components/settings/WalletMigrationSettings.tsx",
+   "backend/app/services/billing/wallet_cutover.py",
+   "backend/app/services/billing/wallet_migration.py"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "admin/src/components/settings/WalletMigrationSettings.tsx",
+   "backend/app/services/billing/wallet_cutover.py",
+   "backend/app/services/billing/wallet_migration.py"
+  ],
+  "tests": [
+   "backend/tests/test_unified_wallet_migration.py",
+   "backend/tests/test_wallet_cutover.py"
+  ],
+  "other": [
+   "docs/WALLET_ADMIN_MIGRATION.md"
+  ],
+  "otherM": [
+   "docs/WALLET_ADMIN_MIGRATION.md"
+  ],
+  "lines": 45,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-597d663",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "597d663683304b11ac3950b90b24ff7b630b5780",
+  "parent": "4229765907a8e03e3c95a8f4ff7f408975359828",
+  "date": "2026-11-01T17:26:48-05:00",
+  "request": "On the longest wiki pages, add a generated \"On this page\" contents list. A page whose own text is over 300 lines, not counting the generated navigation blocks, should get a block right after its top navigation block, between the existing \"BEGIN/END GENERATED PAGE CONTENTS\" markers. It starts with the bold label **On this page:** followed by a bulleted list of links to the page's ## headings. If the page has fewer than 6 ## headings, also list its ### headings, indented under the ## heading above them. Links must match GitHub's anchor rules, with repeated headings getting -1, -2 and so on, and headings inside code fences ignored. Pages at or under 300 lines get no block, and a page that drops below the limit loses it. The block must not add any heading or change the page's own text.",
+  "src": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "tests": [
+   "tests/test_us_privacy_law_lesson.py",
+   "tests/test_wiki_page_contents.py",
+   "tests/test_wiki_page_nav.py",
+   "tests/wikitext.py"
+  ],
+  "other": [
+   "docs/wiki/APIs-and-Tokens-From-Zero.md",
+   "docs/wiki/Backups-Deep-Dive-3-2-1-1-0-Immutability-and-Restore-Testing.md",
+   "docs/wiki/Backups-Recovery-and-Patching.md",
+   "docs/wiki/Behind-a-CDN-Real-Client-IPs-and-OSI-Basics.md",
+   "docs/wiki/Blockchain-Fundamentals-Hashes-Blocks-Nodes-Consensus-and-Forks.md",
+   "docs/wiki/Build-and-Destroy-Stack-Per-Service.md",
+   "docs/wiki/Business-Continuity-and-Disaster-Recovery-BCP-and-DR.md",
+   "docs/wiki/Cross-Tenant-Data-Governance-Retention-and-DLP.md",
+   "docs/wiki/Cryptography-Fundamentals-Symmetric-Asymmetric-Hashing-Certificates-and-Keys.md",
+   "docs/wiki/DNS-Cloudflare-and-Hosting-Your-Own-Website.md",
+   "docs/wiki/Data-Formats-JSON-YAML-HCL.md",
+   "docs/wiki/Deception-and-Honeypots-Alerts-in-the-SIEM.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Cowrie-Weekend.md",
+   "docs/wiki/Deception-and-Honeypots-Design-a-Honeynet.md",
+   "docs/wiki/Deception-and-Honeypots-Plant-a-Canary.md",
+   "docs/wiki/Deception-and-Honeypots-Read-the-Sensor-Logs.md",
+   "docs/wiki/Detecting-and-Managing-Tor-I2P-and-VPN-on-a-Network-the-Defenders-View.md",
+   "docs/wiki/Email-Security-DNS-Gateways-and-API-Driven-Protection.md",
+   "docs/wiki/Enterprise-Identity-SSO-SAML-OIDC.md",
+   "docs/wiki/File-Integrity-and-Alerting-Tripwire-AIDE-Wazuh.md",
+   "docs/wiki/First-Hour-on-a-New-System-Updates-and-Baseline.md",
+   "docs/wiki/From-Commit-to-Pipeline.md",
+   "docs/wiki/GRC-Governance-Risk-and-Compliance-in-Plain-Terms-Laws-Frameworks-and-Attestations.md",
+   "docs/wiki/Git-From-Zero.md",
+   "docs/wiki/Hashing-Encryption-and-Keys.md",
+   "docs/wiki/How-Bitcoin-Works-Keys-UTXOs-Mining-and-Why-It-Is-Pseudonymous-and-Traceable.md",
+   "docs/wiki/How-I2P-Works-Tunnels-Garlic-Routing-and-the-Network-Database.md",
+   "docs/wiki/How-Monero-Works-Compared-with-Bitcoin-and-Ethereum-DeFi-Mixers-Swaps-and-Ransomware.md",
+   "docs/wiki/How-Tor-Works-in-Depth-Circuits-Relays-Directory-Authorities-and-Onion-Services.md",
+   "docs/wiki/How-a-VPN-Works-Tunnels-What-It-Hides-What-It-Does-Not-and-What-an-Audit-Proves.md",
+   "docs/wiki/How-a-Web-Request-Works.md",
+   "docs/wiki/IDS-and-IPS-Snort-and-Suricata.md",
+   "docs/wiki/IPv6-Adoption-and-Handling-It-Safely.md",
+   "docs/wiki/LAMP-and-LEMP-From-Zero.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Linux-for-Enterprise-Beginners.md",
+   "docs/wiki/Logs-SIEM-and-Detection-Basics.md",
+   "docs/wiki/OPSEC-for-Tor-and-I2P-That-Holds-Up-Identities-Layers-Metadata-and-Habits.md",
+   "docs/wiki/OpenTofu-From-Zero.md",
+   "docs/wiki/Packet-Filters-Compared-iptables-nftables-ufw-pf.md",
+   "docs/wiki/Paper-Wallets-Generators-and-Offline-Key-Generation-Tails-Electrum-and-Monero.md",
+   "docs/wiki/Patch-Management-and-Automatic-Security-Updates.md",
+   "docs/wiki/Plan-for-Failure-Blast-Radius-and-Assuming-Breach.md",
+   "docs/wiki/Plans-State-Drift-and-Recovery.md",
+   "docs/wiki/Privacy-Law-Around-the-World-GDPR-PIPEDA-POPIA-and-PIPL-Compared-With-the-United-States.md",
+   "docs/wiki/Privacy-Security-and-Anonymity-Three-Different-Things-and-Why-There-Is-No-Silver-Bullet.md",
+   "docs/wiki/RAID-Levels-Parity-Rebuilds-and-Why-RAID-Is-Continuity-Not-a-Backup.md",
+   "docs/wiki/Radio-Off-Grid-Communication-LoRa-Meshtastic-Reticulum-Ham-and-SIGINT.md",
+   "docs/wiki/Rate-Limiting-at-Every-Layer.md",
+   "docs/wiki/Red-and-Blue-Yin-and-Yang-and-Your-Lab-OS.md",
+   "docs/wiki/Running-Monero-Properly-Hardware-Wallet-Qubes-and-Whonix-Offline-Wallet-and-PiNodeXMR.md",
+   "docs/wiki/Secrets-From-Day-One.md",
+   "docs/wiki/Security-Tools-Basics-Nmap-OpenVAS-Burp-Metasploit.md",
+   "docs/wiki/Spacelift-From-Zero.md",
+   "docs/wiki/Static-vs-Dynamic-Sites-Hugo-and-WordPress-and-Recon.md",
+   "docs/wiki/Subnets-NAT-and-Firewalls-By-Hand.md",
+   "docs/wiki/Terminal-and-Your-First-Script.md",
+   "docs/wiki/Terraform-Reference.md",
+   "docs/wiki/The-Browsing-Setups-Compared-Tor-Browser-Brave-Whonix-Tails-and-Qubes-with-Whonix.md",
+   "docs/wiki/The-Darknet-Landscape-Markets-OPSEC-Clearnet-and-Layering-Tor-I2P-and-VPN.md",
+   "docs/wiki/Threats-in-Plain-Words.md",
+   "docs/wiki/Tor-I2P-and-the-Darknet-Without-the-Myths.md",
+   "docs/wiki/US-Privacy-Law-No-General-Right-the-Patchwork-Data-Brokers-Social-Security-Numbers-and-License-Plate-Readers.md",
+   "docs/wiki/Virtual-Machines-Containers-and-Cloud-Service-Models.md",
+   "docs/wiki/Virtual-Machines-Hypervisors-Desktop-and-Datacenter-Options.md",
+   "docs/wiki/Wallets-and-Key-Custody-Hot-and-Cold-Hardware-Wallets-Recovery-Shamir-and-Multisig.md",
+   "docs/wiki/Wazuh-SIEM-and-Data-Pipelines.md",
+   "docs/wiki/Windows-Active-Directory-and-macOS-in-the-Enterprise.md",
+   "docs/wiki/WordPress-and-PHP-Security-WAF-and-Static-Sites.md",
+   "docs/wiki/WordPress-at-Scale-CDN-WAF-and-CI.md",
+   "docs/wiki/Working-in-a-Company-Tickets-Change-On-Call-and-Documentation.md",
+   "docs/wiki/_nav.yaml"
+  ],
+  "otherM": [
+   "docs/wiki/APIs-and-Tokens-From-Zero.md",
+   "docs/wiki/Backups-Deep-Dive-3-2-1-1-0-Immutability-and-Restore-Testing.md",
+   "docs/wiki/Backups-Recovery-and-Patching.md",
+   "docs/wiki/Behind-a-CDN-Real-Client-IPs-and-OSI-Basics.md",
+   "docs/wiki/Build-and-Destroy-Stack-Per-Service.md",
+   "docs/wiki/Business-Continuity-and-Disaster-Recovery-BCP-and-DR.md",
+   "docs/wiki/Cross-Tenant-Data-Governance-Retention-and-DLP.md",
+   "docs/wiki/Cryptography-Fundamentals-Symmetric-Asymmetric-Hashing-Certificates-and-Keys.md",
+   "docs/wiki/DNS-Cloudflare-and-Hosting-Your-Own-Website.md",
+   "docs/wiki/Data-Formats-JSON-YAML-HCL.md",
+   "docs/wiki/Deception-and-Honeypots-Alerts-in-the-SIEM.md",
+   "docs/wiki/Deception-and-Honeypots-Cloud-Cowrie-Weekend.md",
+   "docs/wiki/Deception-and-Honeypots-Design-a-Honeynet.md",
+   "docs/wiki/Deception-and-Honeypots-Plant-a-Canary.md",
+   "docs/wiki/Deception-and-Honeypots-Read-the-Sensor-Logs.md",
+   "docs/wiki/Detecting-and-Managing-Tor-I2P-and-VPN-on-a-Network-the-Defenders-View.md",
+   "docs/wiki/Email-Security-DNS-Gateways-and-API-Driven-Protection.md",
+   "docs/wiki/Enterprise-Identity-SSO-SAML-OIDC.md",
+   "docs/wiki/File-Integrity-and-Alerting-Tripwire-AIDE-Wazuh.md",
+   "docs/wiki/First-Hour-on-a-New-System-Updates-and-Baseline.md",
+   "docs/wiki/From-Commit-to-Pipeline.md",
+   "docs/wiki/GRC-Governance-Risk-and-Compliance-in-Plain-Terms-Laws-Frameworks-and-Attestations.md",
+   "docs/wiki/Git-From-Zero.md",
+   "docs/wiki/Hashing-Encryption-and-Keys.md",
+   "docs/wiki/How-Bitcoin-Works-Keys-UTXOs-Mining-and-Why-It-Is-Pseudonymous-and-Traceable.md",
+   "docs/wiki/How-I2P-Works-Tunnels-Garlic-Routing-and-the-Network-Database.md",
+   "docs/wiki/How-Monero-Works-Compared-with-Bitcoin-and-Ethereum-DeFi-Mixers-Swaps-and-Ransomware.md",
+   "docs/wiki/How-Tor-Works-in-Depth-Circuits-Relays-Directory-Authorities-and-Onion-Services.md",
+   "docs/wiki/How-a-VPN-Works-Tunnels-What-It-Hides-What-It-Does-Not-and-What-an-Audit-Proves.md",
+   "docs/wiki/How-a-Web-Request-Works.md",
+   "docs/wiki/IDS-and-IPS-Snort-and-Suricata.md",
+   "docs/wiki/IPv6-Adoption-and-Handling-It-Safely.md",
+   "docs/wiki/LAMP-and-LEMP-From-Zero.md",
+   "docs/wiki/Lab-Publish-a-Web-Server-as-a-Tor-Onion-Service-and-an-I2P-Site-Time-Boxed-and-Defensive.md",
+   "docs/wiki/Linux-for-Enterprise-Beginners.md",
+   "docs/wiki/Logs-SIEM-and-Detection-Basics.md",
+   "docs/wiki/OPSEC-for-Tor-and-I2P-That-Holds-Up-Identities-Layers-Metadata-and-Habits.md",
+   "docs/wiki/OpenTofu-From-Zero.md",
+   "docs/wiki/Packet-Filters-Compared-iptables-nftables-ufw-pf.md",
+   "docs/wiki/Paper-Wallets-Generators-and-Offline-Key-Generation-Tails-Electrum-and-Monero.md",
+   "docs/wiki/Patch-Management-and-Automatic-Security-Updates.md",
+   "docs/wiki/Plan-for-Failure-Blast-Radius-and-Assuming-Breach.md",
+   "docs/wiki/Plans-State-Drift-and-Recovery.md",
+   "docs/wiki/Privacy-Law-Around-the-World-GDPR-PIPEDA-POPIA-and-PIPL-Compared-With-the-United-States.md",
+   "docs/wiki/Privacy-Security-and-Anonymity-Three-Different-Things-and-Why-There-Is-No-Silver-Bullet.md",
+   "docs/wiki/RAID-Levels-Parity-Rebuilds-and-Why-RAID-Is-Continuity-Not-a-Backup.md",
+   "docs/wiki/Radio-Off-Grid-Communication-LoRa-Meshtastic-Reticulum-Ham-and-SIGINT.md",
+   "docs/wiki/Rate-Limiting-at-Every-Layer.md",
+   "docs/wiki/Red-and-Blue-Yin-and-Yang-and-Your-Lab-OS.md",
+   "docs/wiki/Running-Monero-Properly-Hardware-Wallet-Qubes-and-Whonix-Offline-Wallet-and-PiNodeXMR.md",
+   "docs/wiki/Secrets-From-Day-One.md",
+   "docs/wiki/Security-Tools-Basics-Nmap-OpenVAS-Burp-Metasploit.md",
+   "docs/wiki/Spacelift-From-Zero.md",
+   "docs/wiki/Static-vs-Dynamic-Sites-Hugo-and-WordPress-and-Recon.md",
+   "docs/wiki/Subnets-NAT-and-Firewalls-By-Hand.md",
+   "docs/wiki/Terminal-and-Your-First-Script.md",
+   "docs/wiki/Terraform-Reference.md",
+   "docs/wiki/The-Browsing-Setups-Compared-Tor-Browser-Brave-Whonix-Tails-and-Qubes-with-Whonix.md",
+   "docs/wiki/The-Darknet-Landscape-Markets-OPSEC-Clearnet-and-Layering-Tor-I2P-and-VPN.md",
+   "docs/wiki/Threats-in-Plain-Words.md",
+   "docs/wiki/Tor-I2P-and-the-Darknet-Without-the-Myths.md",
+   "docs/wiki/US-Privacy-Law-No-General-Right-the-Patchwork-Data-Brokers-Social-Security-Numbers-and-License-Plate-Readers.md",
+   "docs/wiki/Virtual-Machines-Containers-and-Cloud-Service-Models.md",
+   "docs/wiki/Virtual-Machines-Hypervisors-Desktop-and-Datacenter-Options.md",
+   "docs/wiki/Wallets-and-Key-Custody-Hot-and-Cold-Hardware-Wallets-Recovery-Shamir-and-Multisig.md",
+   "docs/wiki/Wazuh-SIEM-and-Data-Pipelines.md",
+   "docs/wiki/Windows-Active-Directory-and-macOS-in-the-Enterprise.md",
+   "docs/wiki/WordPress-and-PHP-Security-WAF-and-Static-Sites.md",
+   "docs/wiki/WordPress-at-Scale-CDN-WAF-and-CI.md",
+   "docs/wiki/Working-in-a-Company-Tickets-Change-On-Call-and-Documentation.md",
+   "docs/wiki/_nav.yaml"
+  ],
+  "lines": 172,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "scenario-labs__skills-5c0492a",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "5c0492a7c923c9c2d41723d79e47cbbeae80aa2a",
+  "parent": "af157e13e2897b665bedfbe39e91a4f0cd9e4483",
+  "date": "2026-11-21T18:21:19+01:00",
+  "request": "When the film launches its browser, it should print to stderr which browser it is using: exactly `browser: Google Chrome` normally. If Google Chrome fails and Playwright's Chromium takes over, it should print `browser: Playwright's Chromium (Google Chrome did not launch: <first line of the error>)`. Keep stdout clean, because rendered frames and JSON output go there.\n\nThe film page should also stop triggering a `/favicon.ico` request, so a clean run never logs a failed icon fetch. Film folders made before this change should still be covered.\n\nThe skill documentation needs three additions. The snapshot tool's quick reference should say the preview must still be running. The block guide should cover size, wdth, dy and rot on a hard-cut word, Picture x and y with their fit width and camera push, and state that beat timing for words and cutIns is counted from the block's start.",
+  "src": [
+   "skills/scenario-kinetic-film/scripts/browser.mjs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "skills/scenario-kinetic-film/scripts/browser.mjs"
+  ],
+  "tests": [
+   "tests/scenario-kinetic-film/browser.test.ts",
+   "tests/scenario-kinetic-film/scripts.test.ts"
+  ],
+  "other": [
+   "skills/scenario-kinetic-film/SKILL.md",
+   "skills/scenario-kinetic-film/assets/engine/index.html",
+   "skills/scenario-kinetic-film/references/blocks.md"
+  ],
+  "otherM": [
+   "skills/scenario-kinetic-film/SKILL.md"
+  ],
+  "lines": 17,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-88c430d",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "88c430d699a47123b3623d3f39c748fa10cc7c2a",
+  "parent": "831209321201cba84d0d1bbfdd7d2d4e5e95d93b",
+  "date": "2026-11-19T07:39:56Z",
+  "request": "When I look at a screen during testing, I want an accessibility check printed right under the element list, but only when the screen has a problem. It should begin with the exact text \"accessibility check (confirm on the screenshot):\" and flag two things: controls with no name, meaning nothing a screen reader could read aloud, and touch targets smaller than 48 dp on Android or 44 pt on iOS. Give each problem with its centre coordinates. List up to four, then say how many more there are. Named small targets should show their name, cut to 30 characters. Skip anything cut off by a scrolling area or the screen edge, large background containers, keyboard keys, and, for the size rule on iOS, switches, sliders and table cells. If the check itself fails, the screen should still display normally.",
+  "src": [
+   "scripts/a11y.py",
+   "scripts/android/screen.py",
+   "scripts/ios/screen.py"
+  ],
+  "status": [
+   "A",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "scripts/android/screen.py",
+   "scripts/ios/screen.py"
+  ],
+  "tests": [],
+  "other": [
+   "AGENT_BRIEF.md"
+  ],
+  "otherM": [
+   "AGENT_BRIEF.md"
+  ],
+  "lines": 183,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "xmwengxing__CFPilot-b583285",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "b583285e2e1c6c3b93a2416e123b7b347bf544bc",
+  "parent": "c609006afb9f73e913ee02546516941d94069919",
+  "date": "2026-11-18T01:19:28+08:00",
+  "request": "Change the Windows mesh build from a zip with a PowerShell install script to a standard NSIS setup program that users can double-click. It should trigger the normal UAC administrator prompt, then run the program's `--fetch-wintun` option during installation to download and verify the WinTun driver library. It should also create a Start menu shortcut and an uninstaller. Don't publish the bare Windows program separately, since users could download the wrong file. If the NSIS compiler isn't available, skip the Windows installer with a message saying NSIS is required, rather than failing the build. On Android, remove the \"+mesh\" suffix from the app's version name, because that app is always the mesh app and not a variant. Also update the desktop release workflow so the CI runner installs NSIS and the dpkg dependencies before building.",
+  "src": [
+   "scripts/build-installers.mjs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/build-installers.mjs"
+  ],
+  "tests": [],
+  "other": [
+   ".github/workflows/release-desktop.yml",
+   "packages/android-mesh/app/build.gradle.kts",
+   "scripts/install-mesh.nsi.template",
+   "scripts/install-mesh.ps1.template"
+  ],
+  "otherM": [
+   ".github/workflows/release-desktop.yml"
+  ],
+  "lines": 54,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "HelixDB__helix-foundry-b5f351b",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "b5f351bb42c9ad09ed410c556725d7656de45f1e",
+  "parent": "a7be73ffe87d6ddcc8b7c8cc1dad3c867cde5cf2",
+  "date": "2026-12-13T16:52:57Z",
+  "request": "When a generation's turn stops short but the draft it produced then fails, either because it is over 3 MiB or because it can't be read, the outcome should not keep a resume point. The store refuses a resume point without the saved state, and right now that refusal is only logged. The row stays running until its lease expires, then gets claimed and runs again, spending tokens each time until Helix gives up. Make the failed outcome carry no resume point. A retry should keep the state the generation already holds, and the generation's own progress should stay as it is, so the progress view still shows where it stopped.",
+  "src": [
+   "backend/workers/foundry-ontology-worker/task.go"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "backend/workers/foundry-ontology-worker/task.go"
+  ],
+  "tests": [
+   "backend/workers/foundry-ontology-worker/task_test.go"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 18,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "Koimsurai__Arke-18fb4cc",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "18fb4ccbd5a81007d46fe7446da59d86116be0ef",
+  "parent": "a1b0e40bca833866a96802fac83d769a542abcb9",
+  "date": "2026-12-21T08:36:54+08:00",
+  "request": "Under a non-CJK locale, such as the English UI on an English Windows system, CJK punctuation and full-width characters like（）：，。「」 currently show up as empty boxes in the Windows text rendering path. They should be drawn from a CJK font instead. Han characters can keep using the system fallback, since that already works under any locale. The fix should cover the layout locales Chinese, Japanese and Korean, which keep their current behaviour, and treat an empty or unrecognised locale as non-CJK. It should also handle locale changes at runtime, so switching the layout locale picks the right behaviour without a restart. Users run into this in file names and Chinese or Japanese text displayed in an English UI, so it is a visible bug for them.",
+  "src": [
+   "third_party/gpui-pre-windows/src/direct_write.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "third_party/gpui-pre-windows/src/direct_write.rs"
+  ],
+  "tests": [],
+  "other": [
+   ".changeset/1797900002-fullwidth-punctuation-english-ui.md",
+   "third_party/README.md"
+  ],
+  "otherM": [
+   "third_party/README.md"
+  ],
+  "lines": 72,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "storytold__gridcraft-26c083f",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "26c083fc9419825454ecff091aa56f086507b47f",
+  "parent": "10c74222423448edbe4c378b0ea4f458294aa7a3",
+  "date": "2026-12-08T18:08:47-08:00",
+  "request": "When I open the Paste options menu with the mouse, either by clicking the small arrow beside Paste or by right-clicking Paste, pressing Escape should close the menu and return focus to the worksheet grid. Right now the arrow button keeps focus afterward, so the arrow keys don't move the selection. If I opened the menu from the keyboard, Escape should still return focus to the Paste options button so I can keep moving through the ribbon. Escape with no menu open should behave as it does today. Paste, Paste Values, and the other items in the menu must keep working exactly as before.",
+  "src": [
+   "crates/ui-egui/src/ribbon/home.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "crates/ui-egui/src/ribbon/home.rs"
+  ],
+  "tests": [
+   "crates/ui-egui/tests/it/clipboard.rs"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 34,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "InukaAsith__TwinDesk-85c00e6",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "85c00e6156a47d1e40257d3e80c0430bb5bbbde7",
+  "parent": "337477e996ddba8e3cde1b4367d3fd182d4bce87",
+  "date": "2026-11-16T08:55:18+05:30",
+  "request": "In the Multi-action editor's Steps section, add a \"Record steps\" button beside \"Add a step…\". Clicking it starts recording, and the button turns highlighted and reads \"Stop · N steps\" with the running count. While it has focus, each shortcut pressed becomes its own step. Consecutive letters, digits and symbols become one \"Type text\" step, and pressing Enter ends that text and adds a newline. Pauses between actions are kept, rounded to the nearest 50 ms and capped at 10 seconds. Only keys pressed in this window are recorded, never system-wide. Modifier keys alone are ignored, and held keys don't repeat. Recording stops at 20 steps, when the button loses focus, or when clicked again. The recorded steps are then appended to the list, trimmed to the 20-step limit. Show this hint under the field: \"Record steps: press the shortcuts and type the text here, with the pauses you want between them; click Stop when done. Only keys pressed in this window are recorded.\"",
+  "src": [
+   "shared/ui-deck.js"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "shared/ui-deck.js"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 51,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "Leviidev__Husk-af8435e",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "af8435e2fa28ad7fb7dcf743878fdd902edec363",
+  "parent": "4e1322954304ed3214404eb68216182e1310ae21",
+  "date": "2026-12-10T17:31:10-06:00",
+  "request": "Android opened from the home screen should still start bare, but its keyboard, console and way out live in the top pill, which is now hidden, leaving those controls unreachable. Bring the pill back with a downward drag from the top edge. It should stay for the rest of that visit, and the next opening should start bare again. Only a drag down more than 24 points, mostly vertical and starting within the top 34 points, should count. Also, reopening the same app while its close is still animating must not be cleared by that close, so track openings rather than screen kinds. And a route pushed in from outside, such as a husk:// game link or a shared APK, must not land behind a home-screen app or settings screen. That surface should step aside for it.",
+  "src": [
+   "src/app/Husk/ContentView.swift",
+   "src/app/Husk/SpringboardView.swift"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/app/Husk/ContentView.swift",
+   "src/app/Husk/SpringboardView.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 72,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-29c6b43",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "29c6b43b2442dbdd16374429d6248679132f3a49",
+  "parent": "6013d33c6d0a4b7a6c544fb2d3f5285ab3ad74c9",
+  "date": "2026-12-08T14:54:32-05:00",
+  "request": "Right now, a start without Wi-Fi blocks both USB debugging and wireless debugging from being turned off while Shizuku runs. That is stricter than needed. The guard should cover only the toggle behind the port the server actually connected through: USB debugging if the start used the classic port (which Android 17 uses), or wireless debugging if it used the TLS port (older platforms). If we have no record of the transport, keep blocking both toggles, so a missing or older record can never switch the guard off. Keep the current behaviour for wireless starts in TCP mode, where the classic port depends on USB debugging, and for any start that didn't come over ADB.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/manage/Hiding.kt"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/manage/Hiding.kt"
+  ],
+  "tests": [
+   "manager/src/test/java/moe/shizuku/manager/manage/HidingSessionTest.kt"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 23,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "Saffsanity__sill-2259839",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "2259839be2fe7323312b91fb103d570190e5a88a",
+  "parent": "8e47d1a63cf9c572abe541b57bf4bcc412e8a5ea",
+  "date": "2026-11-12T05:41:22-05:00",
+  "request": "Full screen has a flick that holds a one-finger stroke until the finger lifts, and during that hold the trackpad pan should not move the pointer. Right now, when a stroke is held this way and the tracker is about to start driving from the finger's landing spot, the pan also moves the pointer. That doubles the travel: the pointer jumps ahead, then the tracker catches up from where the finger first touched. The pan should leave that travel to the tracker. Once the tracker has the stroke's finger but hasn't begun yet, the pan should stay silent, so the pointer moves exactly once, starting where the finger landed. Keep the existing behaviour for held strokes at lift, where the tracker's end carries the travel. Scrolling with two fingers and the case where a second finger joins must not change.",
+  "src": [
+   "iOSClient/TrackpadView.swift"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "iOSClient/TrackpadView.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 13,
+  "nth": 5,
+  "first": false
+ },
+ {
+  "id": "KKKKhazix__agent-autoloop-2c5c621",
+  "repo": "KKKKhazix__agent-autoloop",
+  "url": "https://github.com/KKKKhazix/agent-autoloop",
+  "sha": "2c5c621bb977746e78396b60cd03d0696323bcae",
+  "parent": "ac761d3774990d1f62f310ea14ab606270afba28",
+  "date": "2026-11-22T10:36:31+09:00",
+  "request": "Stop the worker from rereading its whole output folder on every poll. With thousands of old run folders, each round scans them all before it talks to the hub, so polling gets slow and blocks. Track only the runs still in progress or with an unacknowledged result. Read the folders once when the worker starts, and again only when a run's file turns out unreadable, retrying that run on later rounds. Anyone holding the worker must see those runs before its first round, so the read should happen at whichever comes first, once, synchronously. Clearing old output should run in the background about hourly, and the first poll must not wait for a slow deletion. Finished folders still go after about two weeks. A failed removal logs \"couldn't clear <folder>: <error>\", and an unreadable run file logs \"couldn't recover <folder>: <error>\". A result the hub did not acknowledge keeps its file for the next restart. Starting a run should no longer wait for a folder still being removed.",
+  "src": [
+   "worker/worker.ts"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "worker/worker.ts"
+  ],
+  "tests": [
+   "tests/worker-active.test.ts",
+   "tests/worker-tidy.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 115,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "anmolkapil__plexo-7cc640e",
+  "repo": "anmolkapil__plexo",
+  "url": "https://github.com/anmolkapil/plexo",
+  "sha": "7cc640e6328d219c08323d11b86e40ffe30f5b3d",
+  "parent": "f06084304a0c18e81d7eecd1f1838ab6e29fbac5",
+  "date": "2026-11-04T15:35:33+05:30",
+  "request": "When a download is already running and the server starts refusing it, the error currently shows the raw text \"Unexpected status … for range request\" instead of a plain explanation. Please make a refusal during a transfer read the same way a refused link does. For 401, 403, 404, 410 and 416, the message should be \"This link no longer works. Paste a new link to continue.\", and the Fix link action should stay available. The 416 case needs this treatment specifically: it means the byte range being resumed no longer exists, so retrying the same range would only fail again. Refusals with a 5xx status should keep showing \"The server is having trouble. Try again later.\" and should not offer the link fix, since a new link wouldn't help. The goal is that users see one clear next step rather than raw server text.",
+  "src": [
+   "src/renderer/src/utils/format.ts",
+   "src/shared/errors.ts"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/renderer/src/utils/format.ts",
+   "src/shared/errors.ts"
+  ],
+  "tests": [
+   "e2e/errors.spec.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 29,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-77bcd8c",
+  "repo": "AhmadHassan-BTed__Jantt",
+  "url": "https://github.com/AhmadHassan-BTed/Jantt",
+  "sha": "77bcd8cb34b9b72a6e1b0167fb0e799ffad809a1",
+  "parent": "37de094ec141742b0573571c97de3ca77466e8dd",
+  "date": "2026-12-05T18:58:28+05:00",
+  "request": "Owners and editors of an engine-owned room are view only, but they should still see the task counts that the hide-counts setting keeps from viewers. If the signed-in account changes while a hidden tab is paused, don't reapply its old snapshot; apply the fresh one on resume. Members should still be able to change presence and rename an engine-owned room that has no plan yet, though nobody can write its plan. Judge whether a partial save is stale from field timestamps only, since a task's updated time is filled in at save time. The traffic tool should refuse busy ports, wait for the emulator's ready line, require a byte limit for every case, and check the no-server-cache API cases: 1100 KB for a 450 KB board, 160 KB for 60 KB. Add an edit case on a 450 KB board with 600 deleted-task markers, three tabs, capped at 72 KB, to show that edits no longer carry the rest of the metadata. Raise the stale-plus-fresh-tab limit to 3600 KB.",
+  "src": [
+   "apps/playground/src/App.tsx",
+   "apps/playground/src/firebase/roomService.ts",
+   "apps/playground/src/hooks/useRoomSync.ts",
+   "apps/playground/src/traffic/boards.ts",
+   "apps/playground/src/traffic/traffic.emu.tsx"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "apps/playground/src/App.tsx",
+   "apps/playground/src/firebase/roomService.ts",
+   "apps/playground/src/hooks/useRoomSync.ts",
+   "apps/playground/src/traffic/boards.ts",
+   "apps/playground/src/traffic/traffic.emu.tsx"
+  ],
+  "tests": [
+   "apps/playground/src/firebase/rules.test.ts",
+   "apps/playground/src/hooks/useRoomSync.test.tsx"
+  ],
+  "other": [
+   "apps/playground/scripts/measure-traffic.sh",
+   "database.rules.json"
+  ],
+  "otherM": [
+   "database.rules.json"
+  ],
+  "lines": 59,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "INK-Q__agy-fast-d367af3",
+  "repo": "INK-Q__agy-fast",
+  "url": "https://github.com/INK-Q/agy-fast",
+  "sha": "d367af3ef68c115ca16f4765cf72a93d5ac63c5b",
+  "parent": "d3229428d5e6acf3d5e1d9810bbcd7fa67ca1ad2",
+  "date": "2026-12-06T19:55:49+08:00",
+  "request": "Please let the batch search's git queries also run three more read-only subcommands: `grep`, `rev-list`, and `cat-file`. For `grep`, accept the count forms `-c`, `-cn`, `-ci`, and `-cl`, which should print counts. Keep rejecting `-c` used as a config override in every other subcommand, and keep rejecting `-O` (including attached forms like `-cO` or `-nO`) and any long option starting with `--op` or `--no-ind`. When `grep` finds nothing, return the text `(no matches)` instead of an error. For `rev-list`, reject any `--std...` option. For `cat-file`, allow only `-t`, `-s`, `-p`, `-e`, `--mailmap`, `--no-mailmap`, `--use-mailmap`, `--no-use-mailmap`, and `--allow-unknown-type`. Refuse everything else, including abbreviated or combined flags. All three must run safely in a cloned repository whose config tries to set external diff, textconv, filter, fsmonitor, or gpg programs. Update the README in every language to list all allowed read-only git subcommands.",
+  "src": [
+   "dist/mcp-server.mjs",
+   "src/tools/batch-search.ts"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "dist/mcp-server.mjs",
+   "src/tools/batch-search.ts"
+  ],
+  "tests": [
+   "test/batch-search.test.ts"
+  ],
+  "other": [
+   "README.ja.md",
+   "README.md",
+   "README.zh-CN.md",
+   "README.zh-TW.md"
+  ],
+  "otherM": [
+   "README.ja.md",
+   "README.md",
+   "README.zh-CN.md",
+   "README.zh-TW.md"
+  ],
+  "lines": 188,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "ZiChuanLan__freebie-radar-d154e44",
+  "repo": "ZiChuanLan__freebie-radar",
+  "url": "https://github.com/ZiChuanLan/freebie-radar",
+  "sha": "d154e44e660af4ef59f47cddeba0e26e09f48cf2",
+  "parent": "4a3b14c62a63d65a1a00a782d2bd07acf5492ac1",
+  "date": "2026-12-16T15:52:37+08:00",
+  "request": "When a batch push to Telegram splits into several segments and one of them fails, stop sending the rest in that round. The whole round should count as one failure against the user's consecutive failure count, and the unsent items should go back to queued at once (or to failed if the error is permanent, such as a 4xx), not stay in sending until the claim expires. If any segment failed, don't advance the last flush time, so the next run retries immediately. An empty or malformed bot token should fail as a permanent 400 error before any network request is made. Validate COLLECT_CRON and DAILY_CRON at startup: five fields only, weekday 0–6 (7 is invalid), and no zero step. If one is invalid, log `COLLECT_CRON=\"…\" 非法（5 段标准语法，周日 0-6），退回默认 \"0 */2 * * *\"` (the same pattern for DAILY_CRON, with default \"30 8 * * *\") and use the default. The personalization cache holds at most 1000 entries and the push dedupe at most 2000 users. Both should evict the least recently used entry, so an actively used entry is never dropped.",
+  "src": [
+   "src/server/cron.ts",
+   "src/server/personalize.ts",
+   "src/server/push-ws.ts",
+   "src/server/telegram.ts",
+   "src/server/user-push.ts"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "src/server/cron.ts",
+   "src/server/personalize.ts",
+   "src/server/push-ws.ts",
+   "src/server/telegram.ts",
+   "src/server/user-push.ts"
+  ],
+  "tests": [
+   "tests/push-cron-hardening.test.ts"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 127,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "yi1108__printfilm-df809dc",
+  "repo": "yi1108__printfilm",
+  "url": "https://github.com/yi1108/printfilm",
+  "sha": "df809dc6eef0833f3637388720fe84dc66aa620e",
+  "parent": "879bd778f842a752d3f8f452e9b5afad828301a8",
+  "date": "2026-11-17T10:23:12+08:00",
+  "request": "Admins need to reset a regular user's login password from the user management page without knowing the current password. Add a \"重置密码\" button to each row, shown only for users with the regular user role, not admins. It opens a dialog titled \"重置用户密码\" that shows the user's email, a single new password field, and a \"确认重置\" button. The current password field is hidden. The new password must be 6 to 64 characters, at most 72 bytes when UTF-8 encoded, and must not contain null characters. Unlike the self-service change, reusing the user's existing password is allowed. On success, show the toast \"已重置 {email} 的登录密码\". Admins must not reset their own password or another admin's; the server should refuse with \"仅支持重置普通用户的密码\". Deleted or closed accounts should return \"用户不存在或已注销\". Log every successful reset with the admin and user IDs. Widen the actions column so the new button fits.",
+  "src": [
+   "admin/src/components/admin/ChangePasswordDialog.tsx",
+   "admin/src/pages/UsersPage.tsx",
+   "backend/app/api/admin/users.py",
+   "backend/app/schemas.py"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "admin/src/components/admin/ChangePasswordDialog.tsx",
+   "admin/src/pages/UsersPage.tsx",
+   "backend/app/api/admin/users.py",
+   "backend/app/schemas.py"
+  ],
+  "tests": [
+   "backend/tests/test_admin_password_reset.py"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 63,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "ChiefGyk3D__Clouds-Against-Humanity-c195c83",
+  "repo": "ChiefGyk3D__Clouds-Against-Humanity",
+  "url": "https://github.com/ChiefGyk3D/Clouds-Against-Humanity",
+  "sha": "c195c83daad0e9850e8d61d8bb0abd516d97d9f2",
+  "parent": "669b9e322dec7ee6980490dba0e2d3deebb59c3c",
+  "date": "2026-11-01T14:36:16-05:00",
+  "request": "Replace the theme groups in the wiki navigation with five numbered topic tracks, titled exactly \"Track 1: Foundations\", \"Track 2: Defend and detect\", \"Track 3: Privacy, anonymity and cryptocurrency\", \"Track 4: GRC and law\", and \"Track 5: Build and operate\". In the sidebar, each track should be closed by default and fold its pages into subgroups. The core path stays fully listed and numbered. The security tools group should keep only the basics, and the privacy, cryptocurrency and GRC pages move into their tracks. Every page belongs to exactly one group. Add a track flag that a group can set, so the generator knows it is a track. Also add an optional goals list for Home, with who and page fields, that adds a \"Start here, by topic track and by goal\" section with a line per track and for the goals privacy and anonymity, cryptocurrency, and compliance and privacy law. The sidebar should get shorter, from about 204 lines to about 169, and stay under the existing line cap.",
+  "src": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "scripts/gen_wiki_nav.py"
+  ],
+  "tests": [
+   "tests/test_enterprise_context.py",
+   "tests/test_raid_lesson.py",
+   "tests/test_wiki_nav_manifest.py"
+  ],
+  "other": [
+   "docs/wiki/Contents.md",
+   "docs/wiki/Home.md",
+   "docs/wiki/Reading-Order.md",
+   "docs/wiki/_Sidebar.md",
+   "docs/wiki/_nav.yaml"
+  ],
+  "otherM": [
+   "docs/wiki/Contents.md",
+   "docs/wiki/Home.md",
+   "docs/wiki/Reading-Order.md",
+   "docs/wiki/_Sidebar.md",
+   "docs/wiki/_nav.yaml"
+  ],
+  "lines": 47,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "scenario-labs__skills-bbcf395",
+  "repo": "scenario-labs__skills",
+  "url": "https://github.com/scenario-labs/skills",
+  "sha": "bbcf395cbfa22e2a923045d2d00201988ced9df7",
+  "parent": "6cc0c7c9ff84a225a0a5ea53f344f20d713fa6d8",
+  "date": "2026-11-21T16:46:26+01:00",
+  "request": "Our slip check only works when someone has typed the planted ranges by hand, which leaves out baked, captured and retargeted clips. I want the foot contacts read from the motion itself. A foot counts as planted while its ankle or toe is within 3 cm of that point's lowest height, for at least 3 frames. A foot still moving faster than a set speed at the start of a run is not planted yet, so a swing foot skimming the floor doesn't count. A run that never slows, such as a skim at the end of the clip, is dropped. Slip should also use the toe as a second point, so a heel roll isn't reported as slip. Finally, give one verdict over all the ranges in a clip or blended sequence: the count, median, p95 and worst slide, plus the ranges over 1 mm. A low median with a high p95 means a few phases are at fault, not the whole clip.",
+  "src": [
+   "skills/dcc/blender/scenario-blender-animation/scripts/bx_anim.py"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "skills/dcc/blender/scenario-blender-animation/scripts/bx_anim.py"
+  ],
+  "tests": [
+   "tests/scenario-blender-expert/slip_cases.py",
+   "tests/scenario-blender-expert/test_live_slip.py"
+  ],
+  "other": [
+   "skills/dcc/blender/scenario-blender-animation/SKILL.md",
+   "skills/dcc/blender/scenario-blender-animation/references/critique.md",
+   "skills/dcc/blender/scenario-blender-animation/references/procedures.md"
+  ],
+  "otherM": [
+   "skills/dcc/blender/scenario-blender-animation/SKILL.md",
+   "skills/dcc/blender/scenario-blender-animation/references/critique.md",
+   "skills/dcc/blender/scenario-blender-animation/references/procedures.md"
+  ],
+  "lines": 72,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-984940e",
+  "repo": "pierridotite__mobile-agent-testers",
+  "url": "https://github.com/pierridotite/mobile-agent-testers",
+  "sha": "984940ee3c80297a0fc80ffc1d0a69947eda1074",
+  "parent": "b970cb2876b6811bdc98099f0df7f9f8ceff2e05",
+  "date": "2026-12-09T20:56:45Z",
+  "request": "Other websites must not be able to read or change the dashboard's results. Refuse any request whose host is not 127.0.0.1 or localhost with status 421, so a site that points its own name at this machine gets nothing. Generate a secret token at each start and require it on every data request and every save. It arrives as a `t` value in the link the terminal prints after the hash, and as the X-Dashboard-Token header from the page. Requests without it get 403. Saves must also come from the dashboard's own origin. The token should survive a reload in the same tab. If the page is opened without it, show: \"Open the link the dashboard printed in your terminal: it holds the token.\" Screenshots must never run as pages, so serve them under a sandbox policy that blocks scripts. Refuse any saved screen tree that contains a DOCTYPE or ENTITY declaration, or is larger than 5 MB.",
+  "src": [
+   "dashboard/app.js",
+   "scripts/dashboard.py"
+  ],
+  "status": [
+   "M",
+   "M"
+  ],
+  "mod": [
+   "dashboard/app.js",
+   "scripts/dashboard.py"
+  ],
+  "tests": [
+   "tests/test_dashboard.py"
+  ],
+  "other": [
+   "CHANGELOG.md",
+   "docs/dashboard.md"
+  ],
+  "otherM": [
+   "CHANGELOG.md",
+   "docs/dashboard.md"
+  ],
+  "lines": 90,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "xmwengxing__CFPilot-63b73a7",
+  "repo": "xmwengxing__CFPilot",
+  "url": "https://github.com/xmwengxing/CFPilot",
+  "sha": "63b73a738a12f42d2845d478cafb6d08d4eae138",
+  "parent": "94e0efe3ca7bf8536a75260f1185a1485c333ae7",
+  "date": "2026-11-20T00:00:21+08:00",
+  "request": "When a relay forwards a hole-punch probe or acknowledgement back to us, the source address we see is the relay itself. We currently treat that as proof of a direct path, so the link switches to a dead direct leg: the handshake succeeds but every ping is lost. Reject punch packets whose source is the relay or any mesh virtual address, ours or any peer's. Virtual addresses must also never be offered as candidates or probe targets, since they loop back through our own tunnel. When the relay rejects our session, forget that we were admitted so registration retries after a relay restart. Finally, any frame successfully decoded from a peer link should count as proof the link is alive, not just data frames. An idle relayed link carries only gossip, and the panel currently shows it as disconnected. Credit liveness to the link's own peer, not to a source address in the frame.",
+  "src": [
+   "packages/desktop/internal/mesh/lifecycle_mesh.go",
+   "packages/desktop/internal/mesh/punch.go",
+   "packages/desktop/internal/mesh/punch_runtime.go",
+   "packages/desktop/internal/mesh/relay_client.go"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "packages/desktop/internal/mesh/lifecycle_mesh.go",
+   "packages/desktop/internal/mesh/punch.go",
+   "packages/desktop/internal/mesh/punch_runtime.go",
+   "packages/desktop/internal/mesh/relay_client.go"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 72,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "HelixDB__helix-foundry-e91414e",
+  "repo": "HelixDB__helix-foundry",
+  "url": "https://github.com/HelixDB/helix-foundry",
+  "sha": "e91414ed4ca6d9e57e641df7997355b5e2a4cb36",
+  "parent": "251acaf5686b45284e2989a0cd0bfe4a3e1c8428",
+  "date": "2026-12-04T11:31:16Z",
+  "request": "Snowflake sources fail when the database or schema is typed in lower case, because every query quotes the name and Snowflake reports that the object doesn't exist. Read names the way Snowflake stores them. Unquoted names are upper-cased, so sales becomes SALES and db becomes DB. A name in double quotes is kept exactly as written, with a doubled quote meaning one quote. A name that would need quoting, such as my-schema, stays as typed. Apply this to the database, schemas, table names and cursor columns in the settings, including the schema part of SCHEMA.TABLE entries.\n\nAlso, refuse a cursor column on a table with no primary key when discovering tables, with this message: table NAME has no primary key, so its changes can't be followed: declare one (ALTER TABLE … ADD PRIMARY KEY) or remove its cursor column. Today such a cursor lifts the six-hour minimum interval, even though the table is still read in full on every sync.",
+  "src": [
+   "backend/connector/snowflake.go"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "backend/connector/snowflake.go"
+  ],
+  "tests": [
+   "backend/connector/snowflake_test.go"
+  ],
+  "other": [],
+  "otherM": [],
+  "lines": 61,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "Koimsurai__Arke-a4b018d",
+  "repo": "Koimsurai__Arke",
+  "url": "https://github.com/Koimsurai/Arke",
+  "sha": "a4b018d45247897c2a10627f2c58172840d2e638",
+  "parent": "7b053ad447d16355ed979eec7729a448811bc606",
+  "date": "2026-12-16T09:11:54+08:00",
+  "request": "In the recent-locations menu, a long folder path should not be shown in full, because rows that start the same, such as two projects on the same drive, look identical. Keep the drive, or the first folder when there is no drive, then \"…\", then as many of the last folders as fit within 36 columns, so the final folders stay visible. Count a wide character, such as a Chinese one, as two columns. Always keep the last folder. If it alone is too long, cut it in its middle. A network share keeps its server name at the start. A path that already fits is shown unchanged. The full path must still be what a screen reader announces, and it should appear as a tooltip when the mouse hovers over a shortened row. Only these history rows change.",
+  "src": [
+   "crates/app/src/explorer/path_bar.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "crates/app/src/explorer/path_bar.rs"
+  ],
+  "tests": [],
+  "other": [
+   ".changeset/1797400072-history-long-paths.md"
+  ],
+  "otherM": [],
+  "lines": 120,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "storytold__gridcraft-42e1758",
+  "repo": "storytold__gridcraft",
+  "url": "https://github.com/storytold/gridcraft",
+  "sha": "42e1758e1af8ca7981321bd4be05a303f2a55695",
+  "parent": "9a4c6850265da501e7ec02685195b98abfd0d80b",
+  "date": "2026-12-05T06:23:36-08:00",
+  "request": "Stop writing the shadow, condense and extend font effects into our native JSON when they are off. A default style should save exactly as it did before these effects existed, so saved files don't change and diffs stay clean. The outline effect keeps its current behaviour and is still written as false.\n\nWhere a differential format explicitly turns one of these effects off relative to the base, the file must still record that it was stated off, so a whole-style edit can clear the effect. Reading must accept an explicit false for any of these effects, and JSON saved without them must load as off. Turning an effect on should still write it as true and round-trip unchanged.",
+  "src": [
+   "crates/model/src/style.rs"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "crates/model/src/style.rs"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 66,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "InukaAsith__TwinDesk-81aabae",
+  "repo": "InukaAsith__TwinDesk",
+  "url": "https://github.com/InukaAsith/TwinDesk",
+  "sha": "81aabae7b3303037c517bb9e02360ef86882ea88",
+  "parent": "1b9ec461f441b89ad6161a2db636a81d08fe7de5",
+  "date": "2026-11-28T16:22:04-06:00",
+  "request": "When a phone window is in front, the cursor should only be held at the computer's screen edges while the phone is actually showing. Right now any focused phone window holds the cursor, even one that is only waiting on \"Show screen before Start\" or explaining \"Mirroring over AirPlay instead\" over a black picture. In those cases the cursor stays stuck on that computer until the window is closed. Only a focused window with a live picture and an active session should hold the cursor. On Windows and Linux, the cursor should be rechecked as soon as the picture arrives and again when the session closes, so it is released right away once the phone stops showing. The same rule should apply on all three platforms.",
+  "src": [
+   "linux/phoneview.js",
+   "mac/phoneview.js",
+   "windows/phoneview.js"
+  ],
+  "status": [
+   "M",
+   "M",
+   "M"
+  ],
+  "mod": [
+   "linux/phoneview.js",
+   "mac/phoneview.js",
+   "windows/phoneview.js"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 16,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "Leviidev__Husk-fdeedbd",
+  "repo": "Leviidev__Husk",
+  "url": "https://github.com/Leviidev/Husk",
+  "sha": "fdeedbd894bcafd521ece0db1cc499fe3deb9545",
+  "parent": "ba87d902cb0b4bf5046c556f41d12a44d594c699",
+  "date": "2026-12-10T21:26:05-06:00",
+  "request": "Please remove Husk's small \"h\" badge from the bottom-right corner of the Play Store tile on the home screen. It makes the tile look cluttered next to the other icons. Keep the four-colour play mark, but draw thin near-white seams from its centre out to the two left corners and the top and bottom points, so the four facets read as separate pieces. The seams should be about 2% of the icon's width, visible at small sizes without dominating. Keep the mark at its current size and position, with the same proportions. Nothing else on the tile should change.",
+  "src": [
+   "src/app/Husk/SpringboardView.swift"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "src/app/Husk/SpringboardView.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 52,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "rushiranpise__Shizuku-Next-96ee6cb",
+  "repo": "rushiranpise__Shizuku-Next",
+  "url": "https://github.com/rushiranpise/Shizuku-Next",
+  "sha": "96ee6cbc8dd8af6c3f2a429172f963ef39671ce3",
+  "parent": "783a2ee8ab0907d73ad9d5ffb5df433af904117a",
+  "date": "2026-12-08T21:03:39-05:00",
+  "request": "Bulk app operations in the Manage screen currently hit the wrong copy of an app when a work profile is involved. If the same package is installed in both the personal and work profiles, selecting the work copy and applying an operation changes the personal copy, because only the package name is remembered. Each selected app needs to keep track of which user it belongs to, and every change in the batch must go to that user. The two copies should be selectable and changeable separately, and the confirmation and result lists should show them as distinct entries. Select all should cover only the rows currently shown, and a pinned package should stay excluded on every profile, since a pin applies to the package as a whole.",
+  "src": [
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/ManageScreen.kt"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "manager/src/main/java/moe/shizuku/manager/ui/screen/ManageScreen.kt"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 62,
+  "nth": 6,
+  "first": false
+ },
+ {
+  "id": "Saffsanity__sill-98558d2",
+  "repo": "Saffsanity__sill",
+  "url": "https://github.com/Saffsanity/sill",
+  "sha": "98558d20fbd5baba803eda8de17751e7be1d36bd",
+  "parent": "76d9497d7a97f997f1bda26c4afae7745cf757da",
+  "date": "2026-11-18T16:01:29-05:00",
+  "request": "Images copied one after another should never be treated as a stalled device, no matter how long the whole run takes. Right now, when a device has taken a long run of images, the stall backstop can drop it as not draining, even though every image was getting through on time. The timeout should apply to each image individually: once an image has crossed, the clock for the next queued image should start from that moment, not from when the first image in the run was queued. A device that keeps accepting images at a steady pace should stay connected however many it receives. Only a single image that sits without crossing for too long should count as a stall.",
+  "src": [
+   "Sources/SillHost/StreamServer.swift"
+  ],
+  "status": [
+   "M"
+  ],
+  "mod": [
+   "Sources/SillHost/StreamServer.swift"
+  ],
+  "tests": [],
+  "other": [],
+  "otherM": [],
+  "lines": 8,
+  "nth": 6,
+  "first": false
+ }
+]

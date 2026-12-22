@@ -1409,19 +1409,23 @@ much.
 
 ## What a change leaves out: the rules on past commits
 
+**These rules are not in the product any more**: with Sonnet 5.6 what they named added nothing to a fixed reminder
+([the test](AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)). They and the script that graded
+them are in the history of this repository, at `fe59c03`:
+
 ```bash
 node bench/eval-companions.mjs REPO… --n 40 [--rules OTHER_CHECKOUT]
 ```
 
-The review at the end of a change (`src/query/companions.mjs`, `src/query/documents.mjs`) names files from the history alone, so history can grade it. For past
+The review at the end of a change (`src/query/companions.mjs`, `src/query/documents.mjs`) named files from the history alone, so history could grade it. For past
 commits that change code, the repository is put as an agent that does the code and forgets the rest would leave it, with only the history before
 the commit, and what the hook would name is compared with what the commit changed. The commit's message stands for the agent's closing summary. Four or
 more languages of one text count as one file.
 
 The 14 repositories of the [final test](AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), none of them used to choose a rule, a threshold or a weight of the build that
-test measured (`7a14cdb`); 40 commits each. The same commits with the rules of today, which differ in how they count translations.
+test measured (`7a14cdb`); 40 commits each. The same commits with the rules of `fe59c03`, which differ in how they count translations.
 
-| 560 commits | the build of the test | now |
+| 560 commits | the build of the test | `fe59c03` |
 |---|---|---|
 | **tests**: asked for in | 330 commits, right in 86 % (the commit had them) | the same |
 | of the 314 commits that had tests | 90 % | 90 % |
@@ -1431,7 +1435,7 @@ test measured (`7a14cdb`); 40 commits each. The same commits with the rules of t
 | of the files the commits changed, named | 37 % | 38 % |
 | the same commits whole: something named although nothing was left out | 100 of 267 | 103 |
 
-Half of the files named were not in the commit, so the hook gives each one with its reason (a count and a commit, or the passage) and asks the agent to
+Half of the files named were not in the commit, so the hook gave each one with its reason (a count and a commit, or the passage) and asked the agent to
 leave alone what does not belong. The rule about tests was set on 1,465 commits of eleven other repositories (right for 88 %, 97 % of the commits with tests), the
 weights of the documents on 654 commits of the same, each judged by the others.
 
@@ -1442,7 +1446,7 @@ since August 2026 with 80 MB or less, a licence and 150 to 6,000 commits, the mo
 ersinkoc/phonebox, shihabal3amri/DiPlay, RoutineMiku/apkstart, huami1314/GestaltX, storytold/cadcraft, DeadInternetStudios/100x-engineer-skill,
 qingjian-team/qingjian, Louis-CFM/coucou).
 
-| 596 commits | the build of the test | now |
+| 596 commits | the build of the test | `fe59c03` |
 |---|---|---|
 | **one language changed out of several** (83 commits): the others named in | 49 | **66** |
 | of the languages left, named | 43 % | **63 %** |

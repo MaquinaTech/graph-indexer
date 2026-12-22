@@ -74,13 +74,15 @@ test('daemon: hooks and CLI queries through the resident give the same output as
     }
 });
 
-test("the Claude Code plugin's hook client finds the same socket and relays through any resident version", async () => {
+test("the Claude Code plugin's hook client finds the same socket, relays through any resident version and waits for a busy one at the end", async () => {
     const root = makeRepo({ 'a.js': 'export const a = 1;\n' });
     const long = path.join(root, 'x'.repeat(90));
     fs.mkdirSync(path.join(long, '.git'), { recursive: true });
     try {
         for (const r of [root, long]) assert.equal(pluginClient.socketPath(r), socketPath(r));
-        const handle = async (req) => (req.op === 'hook' ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `seen ${req.event} ${req.input.tool_name}` } }) : null);
+        // (a `stop` given up on would be said to nobody, and not a second time)
+        const handle = async (req) => { if (req.event === 'stop') await sleep(2700); return answer(req); };
+        const answer = (req) => (req.op === 'hook' ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `seen ${req.event} ${req.input.tool_name}` } }) : null);
         const res = await startResident({ root, version: 'some-other-version', handle });
         const client = path.join(path.dirname(BIN), '..', 'integrations', 'claude-code-local', 'hooks', 'gi-hook.mjs');
         const run = (event) => new Promise((resolve) => {

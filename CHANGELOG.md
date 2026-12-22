@@ -7,20 +7,17 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 ## [Unreleased]
 
 ### Added
-- **A review at the end of each change.** When Claude Code is about to finish a session that changed code, a hook
-  asks it to go over the change as a maintainer would, once, and names what this repository expects with such a
-  change and it lacks: tests, where changes to that code come with them ("changed in 27 of the last 30 commits that
-  changed src/cart.js, and none is in this change", with the closest test files); the files that past commits changed
-  along with the ones changed (the other languages of a catalog, a changelog, a registry of fixes), each with its
-  count and a commit to look at; the documents that describe what changed, at the passage to read; and calls
-  the change left broken. It takes only the session's own work: not what was edited before it, nor the commits a
-  checkout or a pull brought. Each file is named once, a turn that ends on a question is let go, and nothing is said
-  when nothing changed. `init` installs it (`--no-hooks` leaves it out). On 82 real commits of 14 unseen repositories, read
-  blind, Claude Code (Haiku 5.5) made the more complete change with it in 40 and without it in 15, at 1.4 times the cost
-  ([the whole result](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), with the bar it
-  did not meet). Its text was shortened after that test and has not been measured with agents since.
-- `bench/eval-companions.mjs` replays those rules on the history of any repository, and `bench/changes` has the protocol, the scripts
-  and every row of the test above.
+- **A reminder at the end of each change.** When Claude Code is about to finish a session that changed code, a hook
+  asks it, once, to go over the change as a maintainer would: the request, sentence by sentence, and the tests, documents,
+  translations, changelogs and configuration that go with it. It is only for the session's own work: not what was
+  edited before it, nor the commits a checkout or a pull brought. A turn that ends on a question is let go. `init`
+  installs it (`--no-hooks` leaves it out). Its words are fixed, and nothing of the index is in them. With Sonnet 5.6, on 102 real
+  commits of 17 unseen repositories, they settled 54 % of what a maintainer would still ask for, at 1.17 times the cost;
+  followed by what the history and the index of the repository point to, 47 %
+  ([the whole result](docs/AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)). A build that named those things was
+  measured with Haiku 5.5 on 82 commits of 14 other repositories, and there it did help
+  ([that result](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions)); it is not in this version.
+- `bench/changes` has the protocol, the scripts and every row of both tests.
 
 ### Changed
 - **Nothing is said while the agent works.** `init` no longer writes the hooks that spoke after each search, read and

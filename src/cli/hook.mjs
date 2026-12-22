@@ -16,10 +16,8 @@
  *                   after a grep for a name several definitions share, which definition is which
  *   session-start   says nothing: notes where the session starts from, and builds a missing index in the background
  *   subagent-start  says nothing (earlier versions wrote this hook)
- *   stop            when the agent is about to finish a session that changed code: a review of the change, asked for once,
- *                   with what this repository knows and the change lacks. What the edits leave broken; tests, where
- *                   changes to that code come with them; the files usually changed along with the ones changed
- *                   (src/query/companions.mjs); the documentation that describes what changed (documents.mjs)
+ *   stop            when the agent is about to finish a session that changed code: a fixed reminder to go over the change,
+ *                   once a session
  *
  * `init` writes the first and the last, and nothing in between. What `post-tool` adds is for hosts without a hook at the
  * end (the OpenCode plugin) and for installations of earlier versions: told where to look while they work, agents read
@@ -37,12 +35,10 @@ import { safeText } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
 import { gitSync } from '../util/git.mjs';
-import { MAX_FILES } from '../query/companions.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
@@ -50,8 +46,6 @@ const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit'
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);
 const SHELL_TOOLS = new Set(['Bash', 'shell', 'Shell', 'run_shell_command', 'exec_command']);
-// what a finished change is told: a few lines, and nothing about a change this large (a merge, a checkout of another branch)
-const MAX_STOP = 3000, MAX_STOP_FILES = 60;
 // navigation calls since the last edit from which the agent counts as crawling
 const CRAWL = 3;
 const DEF_SEARCH = /\b(def|class|function|func|fn|interface|struct|trait|enum|type)\s+(\\?\(?)?\w/;
@@ -69,10 +63,10 @@ async function readStdin() {
 const isCursor = (input) => /^[a-z]/.test(input.hook_event_name ?? '') || input.cursor_version != null;
 
 /** What the hook prints for `context` in the calling host's format, or null for nothing. */
-function format(event, context, input = {}, max = MAX_CONTEXT) {
+function format(event, context, input = {}) {
     if (!context) return null;
     context = safeText(context);
-    const text = context.length > max ? context.slice(0, max - 1) + '…' : context;
+    const text = context.length > MAX_CONTEXT ? context.slice(0, MAX_CONTEXT - 1) + '…' : context;
     const out = isCursor(input) ? { additional_context: text } : { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
     return JSON.stringify(out);
 }
@@ -380,72 +374,28 @@ function shellEdits(root, state) {
     return changed;
 }
 
+// The words are the ones that were measured. With Sonnet 5.6, naming what the history and the index of the repository point to, in
+// place of the general list or after it, settled no more of what a maintainer would still ask for (docs/AGENTIC-BENCHMARK.md)
+const REMINDER = `Before you finish. Go over the change as a maintainer of this repository would:
+1. The request, sentence by sentence, against what you changed: is anything missing, or done otherwise than asked?
+2. What goes with the change: tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed.
+Do what belongs to this change, and leave alone what does not. Say in a document only what the code now does. Open together the files you need.
+Your edits are above: print the diff only if you no longer have them. Then end with the summary of the whole change.`;
+
 /**
- * The review of a finished change, asked for when the agent is about to stop: the request again, and what this repository
- * expects with such a change and it lacks. Which files changed makes the history precise, and the agent's own
- * summary finds the documentation. Only the session's own work is spoken of (session.mjs). Nothing is said when it changed no
- * code, when the agent is already going on because of a hook or ends by asking something, and when all there is to
- * name has been named.
+ * The reminder, when the agent is about to stop: once a session, and only if the session itself changed code (session.mjs).
+ * An agent that is already going on because of a hook, or that ends by asking something, is let go.
  */
-async function beforeStop(root, input, acquire) {
+async function beforeStop(root, input) {
     if (input.stop_hook_active || /\?[\s*_)"'”]*$/.test(String(input.last_assistant_message ?? ''))) return null;
     const state = sessionState(input);
-    const { sessionChanges, onlyLooked } = await import('./session.mjs');
-    const { base, files, present } = await sessionChanges(root, state.st.start);
-    if (!files.length || files.length > MAX_STOP_FILES) return null;
-    const { kindOfFile, recentChanges, usualCompanions, usualLines, testsUsual } = await import('../query/companions.mjs');
-    if (!files.some(f => kindOfFile(f.path) === 'code') || onlyLooked(input.transcript_path)) return null;
-    // this runs at the end of every turn: a change that is as it was at the last one has been looked at
-    const at = (p) => { try { return fs.statSync(path.join(root, p)).mtimeMs; } catch { return 0; } };
-    const mark = crypto.createHash('sha1').update(`${base}\n${[...present].sort().map(p => `${p} ${at(p)}`).join('\n')}`).digest('hex');
-    if (state.st.looked === mark) return null;
-    state.st.looked = mark;
+    if (state.st.reminded) return null;
+    const { changedInSession, isCode, onlyLooked } = await import('./session.mjs');
+    if (!changedInSession(root, state.st.start).some(isCode) || onlyLooked(input.transcript_path)) return null;
+    state.st.reminded = true;
     state.save();
-    const { documentsOf, documentLines, describes, KNOWN } = await import('../query/documents.mjs');
-    const told = new Set(state.st.told ?? []);
-    const history = recentChanges(root, { from: base });
-    const exists = (p) => fs.existsSync(path.join(root, p));
-    const tracked = String(gitSync(root, ['ls-files', '-z', '--', '*.md', '*.mdx', '*.markdown']).stdout ?? '').split('\0').filter(p => p && !present.has(p));
-    const docs = documentsOf(root, files, { base, history, documents: tracked, message: String(input.last_assistant_message ?? '') }).filter(d => !told.has(d.path));
-    // (a document that describes behaviour is weighed by what it says too: documentsOf)
-    let tests = [...present].some(p => kindOfFile(p) === 'test') ? null : testsUsual(files, history, exists);
-    if (tests && told.has(TESTS + tests.with)) tests = null;
-    const usual = usualCompanions(files, history, exists).filter(c => !present.has(c.path) && !told.has(c.path) && !describes(c.path) && !(tests && c.kind === 'test'));
-    let broken = [];
-    const ix = await acquire();
-    if (ix) {
-        try {
-            const { checkChanges } = await import('../query/check.mjs');
-            const report = await checkChanges(ix.intel, { base, files: files.map(f => f.path), tests: !!tests, closest: !!tests });
-            broken = problemLines(report).filter(l => !told.has(unnumbered(l)));
-            if (tests) tests.tests = [...new Set([...(report.closest ?? []).slice(0, 2), ...tests.tests])].slice(0, 3);
-        } catch { /* the rest still says something */ } finally { ix.release(); }
-    }
-    const facts = [];
-    const list = (head, lines) => { if (lines.length) facts.push(head, ...lines.map(l => `- ${l}`)); };
-    list('Still broken by the change:', broken);
-    if (tests) list('Tests:', [`changed in ${tests.together} of the last ${tests.of} commits that changed ${tests.how === 'file' ? tests.with : `code ${tests.how === 'repo' || tests.with === '.' ? 'here' : `in ${tests.with}/`}`} (the latest: ${tests.sha.slice(0, 9)}), and none is in this change.${tests.tests.length ? ` The closest: ${tests.tests.join(', ')}` : ''}`]);
-    list('Usually changed along with what changed in this session, and not changed now:', usualLines(usual));
-    list('Documentation that describes what changed, in case it is now out of date or incomplete (file, line and heading):', documentLines(docs));
-    const counted = !!tests || usual.length > 0;
-    if (counted) facts.push(`(Counted over commits of at most ${MAX_FILES} files, the languages of one text as one.)`);
-    if (!facts.length && told.has(ASKED)) return null;
-    state.st.told = [...told, ASKED, ...(tests ? [TESTS + tests.with] : []), ...broken.map(unnumbered), ...usual.map(c => c.path), ...docs.map(d => d.path)].slice(-400);
-    state.save();
-    // Every step from here on reads the whole session again, so few are asked for: no second look at a diff the agent wrote, and no search for
-    // documents beyond the ones it has opened and the ones named, unless the history is too short to name them
-    const reminder = history.length >= KNOWN ? 'any document you have opened that it leaves out of date'
-        : 'tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed';
-    return ['graph-indexer, before you finish. Go over the change as a maintainer of this repository would:',
-        '1. The request, sentence by sentence, against what you changed: is anything missing, or done otherwise than asked?',
-        `2. What goes with the change: ${reminder}.${facts.length ? ' The history and the index of this repository point to:' : ''}`,
-        ...facts,
-        `Do what belongs to this change${counted ? ', the way the repository does it (`git show` of a commit named has an example)' : ''}, and leave alone what does not. Say in a document only what the code now does. Open together the files you need.`,
-        'Your edits are above: print the diff only if you no longer have them. Then end with the summary of the whole change.'].join('\n');
+    return REMINDER;
 }
-const ASKED = '\0asked', TESTS = '\0tests ';
-/** A line about a place without its numbers: the same problem, wherever other edits move it. */
-const unnumbered = (l) => l.replace(/\d+/g, '#');
 
 /**
  * One hook call: what the hook prints (in the calling host's format), or null. `acquire()` gives
@@ -479,8 +429,8 @@ export async function handleHook(event, input, { root, acquire }) {
             if (changed.length) text = await afterEdit(root, input, acquire, changed);
         }
     } else if (event === 'stop') {
-        const context = await beforeStop(root, input, acquire);
-        return format(name ?? 'Stop', context, input, MAX_STOP);
+        name ??= 'Stop';
+        text = await beforeStop(root, input);
     } else if (event === 'session-start') {
         // nothing is said: where the session starts from is noted, what `stop` tells its change from. One that is compacted
         // goes on from where it was; one that is resumed starts again, others may have worked in between
@@ -488,11 +438,11 @@ export async function handleHook(event, input, { root, acquire }) {
         if (input.source === 'compact' && state.st.start) return null;
         const { noteStart } = await import('./session.mjs');
         state.st.start = noteStart(root);
-        if (input.source !== 'resume') { state.st.told = []; delete state.st.looked; }
+        if (input.source !== 'resume') delete state.st.reminded;
         state.save();
         return null;
     }
-    return format(name, text, input, MAX_CONTEXT);
+    return format(name, text, input);
 }
 
 /**
@@ -516,7 +466,7 @@ function spawnResident(root, event) {
 }
 
 export async function runHook(event, { repo = null, version = null } = {}) {
-    const deadlineMs = event === 'stop' ? 20_000 : event === 'post-tool' ? 4000 : 3000;
+    const deadlineMs = event === 'post-tool' ? 4000 : 3000;
     const timer = setTimeout(() => process.exit(0), deadlineMs); // fail open: never hold the agent up
     try {
         const input = await readStdin();
@@ -524,7 +474,7 @@ export async function runHook(event, { repo = null, version = null } = {}) {
         // the repository added to it)
         const root = findRepoRoot(repo || input.cwd || process.cwd());
         const { askResident, residentRequired } = await import('./resident.mjs');
-        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 15_000 : 2000 });
+        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
         let out = null;
         if (reply) out = reply.out;
         else if (!residentRequired()) {

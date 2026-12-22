@@ -5,7 +5,7 @@ import sys, json, os
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab import ask, git
+from lab import ask, git, load_tasks
 
 P = """Below are the message and the diff of a change that was made to a repository. Write the request that led to it, as the person who wanted the change would have typed it to a developer who knows the repository.
 
@@ -29,7 +29,7 @@ META = re.compile(
     re.I,
 )
 f = sys.argv[1]
-T = json.load(open(f))
+T = load_tasks(f)
 
 
 def one(t):

@@ -26,7 +26,8 @@ def measure(r, t):
     comp = kind(("doc", "data"))
     src = kind(("code",))
     tests = float(any(cls(p) == "test" for p in ch)) if t.get("tests") else None
-    flat = ((r["out"] or 0) * 5 + (r.get("cw") or 0) * 2 + (r.get("cr") or 0) * 0.1 + (r.get("in") or 0)) * 1e-7
+    # Haiku 5.5 without its step in price above 100,000 tokens of prompt
+    flat = ((r["out"] or 0) * 5 + (r.get("cw") or 0) * 2 + (r.get("cr") or 0) * 0.1 + (r.get("in") or 0)) * 1e-7 if "haiku" in r.get("model", "haiku") else None
     return dict(
         recall=rec(mod),
         complete=float(all(p in touched for p in mod)) if mod else None,

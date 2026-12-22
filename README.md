@@ -28,20 +28,11 @@
 
 ## What it does
 
-Graph Indexer knows two things about your repository that a coding agent does not see by reading a few files, and
-gives each at the moment it is worth something:
-
-- **Before an agent hands over a change, what the change is missing.** The repository's history and its index say what
-  goes with such a change here: the tests that commits to this code come with, the other languages of a
-  catalog, the changelog, the document that describes the behaviour, the call that no longer fits. When Claude Code is
-  about to finish, a hook asks it to go over its change and names what is not in it. Nothing is said while it works.
-- **When someone asks, where something really is used.** It parses the repository with tree-sitter and keeps a structural
-  index: every definition, every reference bound to the definition it actually points at, the call graph, inheritance,
-  imports, and which tests exercise what. Coding agents (Claude Code, Cursor, VS Code Copilot, Codex, Gemini CLI,
-  OpenCode, Kilo Code, Junie, Zed, Devin, …) query it through [Model Context Protocol](https://modelcontextprotocol.io)
-  tools and the CLI.
-
-What the index answers:
+Graph Indexer parses your repository with tree-sitter and keeps a structural index of it: every definition, every
+reference bound to the definition it actually points at, the call graph, inheritance, imports, and which tests exercise
+what. Coding agents (Claude Code, Cursor, VS Code Copilot, Codex, Gemini CLI, OpenCode, Kilo Code, Junie, Zed, Devin, …)
+ask it, through [Model Context Protocol](https://modelcontextprotocol.io) tools and the CLI, what a text search cannot
+answer exactly: where something really is used, who calls it, what a change to it reaches.
 
 - **Answers are exact, not guesses.** `find_references` binds each use through scopes,
   imports and inferred receiver types, so it lists the callers of *this* `get` and not of every
@@ -61,13 +52,8 @@ What the index answers:
 
 ## Benchmarks at a glance
 
-The first number is a blind reading by a model, checked against a stronger one; every other is graded by the compiler or
-type checker of the language, or by the hidden tests of a real fix. [Measured results](#measured-results) has the details.
-
-- **Changes come out more complete, and no less right.** 82 real commits of 14 repositories younger than the model and never used to
-  build this: read blind against the change the maintainers merged, Claude Code (Haiku 5.5) with graph-indexer had made the more complete
-  change in 40 and Claude Code alone in 15 (27 even), the more correct one in 36 against 24. It cost 1.4 times as much, and one of the two bars
-  fixed beforehand was not met: [the whole result](#the-review-at-the-end-of-a-change).
+The last number is a blind reading by a model, a sample of it checked against the code; every other is graded by the compiler or type checker of
+the language, or by the hidden tests of a real fix. [Measured results](#measured-results) has the details.
 
 - **Exact where other code tools guess.** Asked where ~150 random symbols are used, graph-indexer's
   list is entirely right for 91–93% of them; CodeGraph's for 48–51%, codebase-memory-mcp's for
@@ -85,6 +71,10 @@ type checker of the language, or by the hidden tests of a real fix. [Measured re
   structural helper.
 - **Fast and small.** nestjs (1,641 files) indexes in 1.9 s into 13 MB; CodeGraph takes 3.2 s and
   48 MB, codebase-memory-mcp 12 s and 28 MB.
+- **More complete changes, from a reminder and not from the index.** Five fixed lines given to Claude Code (Sonnet 5.6) when it was
+  about to finish settled 54% of what a maintainer would still ask for, on 102 real commits of 17 repositories never used to build this, for 17%
+  more cost. With what the history and the index of the repository point to added, 47%: so `init` installs
+  [the reminder alone](#the-review-at-the-end-of-a-change).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/vs-tools.png" alt="graph-indexer against CodeGraph, codebase-memory-mcp, Serena, zvec-grep and grep: precision and exact answers against the compiler on nestjs and fastapi, code questions answered in real agent sessions and their cost, index time and size, symbol search and commit localization" width="100%" />
@@ -122,7 +112,7 @@ questions from the index, so the main agent can hand them off and get back only 
 Claude Code plugin ships it too (`integrations/claude-code`; the full plugin with hooks is `integrations/claude-code-local`)).
 
 It also writes two Claude Code hooks to `.claude/settings.json`: one that notes where a session starts and says nothing,
-and the review at the end of a change. Your own hooks stay as they are, and a settings file it cannot read is left
+and one that reminds Claude Code, once, to go over a change to the code before it finishes. Your own hooks stay as they are, and a settings file it cannot read is left
 alone, with what to add printed. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`, `--all`,
 `--local` (use this checkout instead of `npx`), `--dry-run`, `--no-instructions`, `--no-helper`, `--no-hooks`; `--hooks`
 adds the OpenCode / Kilo Code plugin, which appends context to their tool output.
@@ -232,31 +222,34 @@ commits; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the methodology and how to
 
 ### The review at the end of a change
 
-82 real commits, drawn at random from 14 public repositories created after the model's knowledge ends and never used while building this
-(TypeScript, Python, Go, Rust, Java, Kotlin, Swift). The agent gets a request written from the commit and the repository as it was
-before; the protocol was fixed before the first session.
+When Claude Code is about to finish a session that changed code, the hook that `init` installs asks it, once, to go over the change: the request,
+sentence by sentence, and the tests, documents, translations, changelogs and configuration that go with it. The words are
+[fixed](bench/changes/generic_stop.mjs) and nothing of the repository is in them. That is what came out of measuring them against notices that did have it.
 
-| Claude Code with Haiku 5.5 | alone | with graph-indexer | |
+102 real commits, drawn at random from 17 public repositories never used while building this. Claude Code with Sonnet 5.6 makes the change once, and goes on
+from where it ended with each notice; Opus 5.6 reads, without knowing which is which, what a maintainer would still ask for and what each one
+settled. The protocol was fixed before the first session.
+
+| notice | settled, of what was missing | faults added, weight a task | cost of the session |
 |---|---|---|---|
-| more complete change, read blind | 15 | **40** (27 even) | +0.29 (0.14–0.43) on a scale from −1 to +1 |
-| more correct change, read blind | 24 | 36 (22 even) | +0.16 (−0.01–0.33) |
-| documents and data files of the commit covered | 41% | **60%** | +19 points (10–30) |
-| tests, where the commit had them | 90% | 98% | +8 points (2–16) |
-| every file of the commit covered | 66% | 72% | +6 points (−1–12): could be chance |
-| files touched that the commit touched too | 89% | 76% | it touches more documents than the maintainers did |
-| cost; wall clock | $0.058; 161 s | $0.083; 194 s | 1.42 (1.21–1.70); 1.21 |
+| **the fixed reminder**: what `init` installs | **54%** | 0.18 | ×1.17 |
+| the reminder, and what the history and the index point to | 47% | 0.16 | ×1.18 |
+| a shorter reminder, and what they point to | 35% | 0.08 | ×1.13 |
 
-- The bar fixed beforehand asked for the first and the fifth row together. The fifth did not reach it.
-- A stronger model with the code at hand read 28 of the pairs, blind: more complete in 12 and less in 4, more correct in 9 and less in 4.
-- **Version 3.3.0 made changes less complete than no tool**: with everything it installed they covered every file of the commit in 57% of the
-  tasks, against 66% (p .015). It spoke while the agent worked: a map at the start, notes after searches, reads and edits. That is gone.
-- In development, the same reminder without anything of the repository in it did about half of this; the other half is what the history and the
-  index know.
-- The review has asked for less since this test, to cost less: it no longer has the diff printed, nor sends the agent to look for documents beyond the
-  ones it has opened and the ones the history points to. What that changes has [not been measured with agents yet](docs/AGENTIC-BENCHMARK.md#what-was-cut-after-the-test).
+- **What the history and the index know adds nothing with this model**: net of faults, −0.15 a task [−0.29, −0.005] after the whole reminder, −0.34
+  [−0.57, −0.11] after the shorter one.
+- What was missing is mostly small: 400 of the 441 things listed would be mentioned and not hold the merge.
+- **The index does not make changes better by itself.** Installed whole, then with the shorter notice, its changes could not be told from those of Claude Code
+  alone (69 of the tasks, cost ×1.05), and in 65 of those sessions the agent asked the index nothing. The install with today's reminder has not been measured whole.
+- **A smaller model did gain from those facts.** With Haiku 5.5, on 82 commits of 14 other repositories, the review that named them had made the more complete change in 40 and
+  Claude Code alone in 15 (27 even), at 1.4 times the cost; in development the reminder alone did about half of that. They are gone all the same: one
+  text for every model, and the larger one gains nothing from them.
+- **Version 3.3.0 made changes less complete than no tool** in that same test: they covered every file of the commit in 57% of the tasks, against 66%
+  (p .015). It spoke while the agent worked: a map at the start, notes after searches, reads and edits. That is gone too.
 
-The protocol, every row and the script that gives these figures are in [bench/changes](bench/changes); what was tried on the way, in
-[docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions).
+The protocols, every row and the scripts that give these figures are in [bench/changes](bench/changes); the whole results, with what was tried on the way, in
+docs/AGENTIC-BENCHMARK.md: [Sonnet 5.6](docs/AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions),
+[Haiku 5.5](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions).
 
 ### What the index answers
 
@@ -497,7 +490,7 @@ requests from forks GitHub grants no write token, so the report goes to the job 
 Everything runs locally. graph-indexer makes no network calls, runs no code from the repository
 it indexes (the only subprocesses are read-only git commands, listed in [SECURITY.md](SECURITY.md)), talks
 to the agent over stdio only, and reads nothing outside the repository (tool paths are resolved through the index, and
-symlinks that point out of it are ignored) but, for the review at the end, which tools the session's own transcript says it
+symlinks that point out of it are ignored) but, for the reminder at the end, which tools the session's own transcript says it
 called. See [SECURITY.md](SECURITY.md).
 
 ## Upgrading from 2.x
