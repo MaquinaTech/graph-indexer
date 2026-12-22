@@ -6,7 +6,7 @@ sessions; between arms: paired by task, bootstrap 95 % interval (10,000 resample
 import json, sys, os, re, random, statistics as st, collections
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lab import ROOT, load_tasks
+from lab import ROOT, load_tasks, plain
 from kinds import NOISE, cls
 
 
@@ -15,9 +15,10 @@ def opt(n, d=None):
 
 
 def measure(r, t):
-    ch = {f[-1] for f in r["files"] if not NOISE.search(f[-1])}
-    touched = ch | {f[1] for f in r["files"] if len(f) > 2}
-    gold = [(s, p) for s, p in t["gold"] if not NOISE.search(p)]
+    files = [[f[0], *map(plain, f[1:])] for f in r["files"]]
+    ch = {f[-1] for f in files if not NOISE.search(f[-1])}
+    touched = ch | {f[1] for f in files if len(f) > 2}
+    gold = [(s, plain(p)) for s, p in t["gold"] if not NOISE.search(plain(p))]
     mod = [p for s, p in gold if s == "M"]
     allg = {p for _, p in gold}
     kind = lambda k: [p for p in mod if cls(p) in k]

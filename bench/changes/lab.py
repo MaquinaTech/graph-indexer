@@ -20,6 +20,11 @@ def load_tasks(files):
     return out
 
 
+def plain(p):
+    """A path as it is: git quotes the ones with letters outside ASCII ("docs/\\346\\211\\213.md")."""
+    return p[1:-1].encode().decode("unicode_escape").encode("latin1").decode() if p.startswith('"') else p
+
+
 def spent():
     try:
         return sum(json.loads(l)["usd"] for l in open(LEDGER) if l.strip())

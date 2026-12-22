@@ -1410,29 +1410,50 @@ much.
 ## What a change leaves out: the rules on past commits
 
 ```bash
-node bench/eval-companions.mjs REPO… --n 40
+node bench/eval-companions.mjs REPO… --n 40 [--rules OTHER_CHECKOUT]
 ```
 
 The review at the end of a change (`src/query/companions.mjs`, `src/query/documents.mjs`) names files from the history alone, so history can grade it. For past
 commits that change code, the repository is put as an agent that does the code and forgets the rest would leave it, with only the history before
-the commit, and what the hook would name is compared with what the commit changed. The commit's message stands for the agent's closing summary.
+the commit, and what the hook would name is compared with what the commit changed. The commit's message stands for the agent's closing summary. Four or
+more languages of one text count as one file.
 
-The 14 repositories of the [final test](AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), none of them used to choose a rule, a threshold or a weight; 40 commits each,
-run after the test was over:
+The 14 repositories of the [final test](AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), none of them used to choose a rule, a threshold or a weight of the build that
+test measured (`7a14cdb`); 40 commits each. The same commits with the rules of today, which differ in how they count translations.
 
-| | 560 commits |
-|---|---|
-| **tests**: asked for in | 320 commits, right in 86 % (the commit had them) |
-| of the 312 commits that had tests | 88 % |
-| **documents and data files**: something named in | 274 commits |
-| of the 258 commits that changed any, something right named in | 67 % |
-| of the files named, changed by the commit | 53 % |
-| of the files the commits changed, named | 35 % |
-| the same commits whole: something named although nothing was left out | 95 of 258 |
+| 560 commits | the build of the test | now |
+|---|---|---|
+| **tests**: asked for in | 330 commits, right in 86 % (the commit had them) | the same |
+| of the 314 commits that had tests | 90 % | 90 % |
+| **documents and data files**: something named in | 283 commits | 288 |
+| of the 267 commits that changed any, something right named in | 69 % | 69 % |
+| of the files named, changed by the commit | 53 % | 52 % |
+| of the files the commits changed, named | 37 % | 38 % |
+| the same commits whole: something named although nothing was left out | 100 of 267 | 103 |
 
 Half of the files named were not in the commit, so the hook gives each one with its reason (a count and a commit, or the passage) and asks the agent to
 leave alone what does not belong. The rule about tests was set on 1,465 commits of eleven other repositories (right for 88 %, 97 % of the commits with tests), the
 weights of the documents on 654 commits of the same, each judged by the others.
+
+**Translations.** A commit over more than 25 files is not counted, and a commit that changes a text in 40 languages is one of those: the customs of a
+translated repository could not be seen. Since the final test the languages of one text are one file, and an Android app's `res/values*/*.xml` is data, not
+code. That was found on two of the repositories above and two of development, so it was measured once on ten new ones, 60 commits each: of the repositories created
+since August 2026 with 80 MB or less, a licence and 150 to 6,000 commits, the most starred that keep a text in four or more languages (BaaRai/ARTEX, Ray-lea/Argus,
+ersinkoc/phonebox, shihabal3amri/DiPlay, RoutineMiku/apkstart, huami1314/GestaltX, storytold/cadcraft, DeadInternetStudios/100x-engineer-skill,
+qingjian-team/qingjian, Louis-CFM/coucou).
+
+| 596 commits | the build of the test | now |
+|---|---|---|
+| **one language changed out of several** (83 commits): the others named in | 49 | **66** |
+| of the languages left, named | 43 % | **63 %** |
+| of the 322 commits with documents or data, something right named in | 46 % | 52 % |
+| of the files named, changed by the commit | 46 % | 45 % |
+| of the files the commits changed, named | 25 % | 29 % |
+| the same commits whole: something named although nothing was left out | 129 of 322 | **143**: worse |
+
+With more to count, it also speaks to more changes that were complete. The document model was looked at too: thirteen more facts about a document (the changed
+file named in it, its directory, how often it or the repository's documents change…), one by one and together, over 1,439 commits of 29 repositories, each
+judged by the others. None names more of the right documents for the same precision, so it stays as it was.
 
 ## `rename` alone on the refactor tasks
 

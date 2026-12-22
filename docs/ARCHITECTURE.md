@@ -280,15 +280,18 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   document that describes it, the other languages of a catalog, the changelog, a registry of fixes.
   The repository knows them, and which files were changed is what makes that knowledge precise. So
   the hook speaks once, when an agent is about to stop, and nothing speaks before: it asks for the
-  request to be read again against the diff, and names what this repository expects with such a
-  change and it lacks.
+  request to be read again against what was changed, and names what this repository expects with such a
+  change and it lacks. A general reminder of tests, documents and translations is added only where
+  there are fewer than 100 commits to count; elsewhere it asks about the documents the agent has opened.
   - `testsUsual`: the change has no test, and at least half of the last 30 commits that changed each
     file (or its directory, or the repository, where those are few) changed one. The test files the index
     and the history put closest are named.
   - `usualCompanions` counts, over the last 30 first-parent commits that changed the same file, a file of
     the same kind in the same directory, or that added one there, which other files changed too. A
     document or a data file is named when that is the custom, and the count is given with it; code and
-    tests need a stronger one, since past commits say less about them.
+    tests need a stronger one, since past commits say less about them. Commits over more than 25 files are
+    not counted. Four or more languages of one text (`i18n/de.json`, `app_pt_BR.arb`, `values-es/strings.xml`),
+    known by the name of the language in the path, count as one file and are named in one line.
   - `documentsOf` ranks the documents with a small linear model over four facts: how close their
     nearest passage is to the words of the agent's closing message (BM25), the names they share with the
     changed lines, the words their path shares with the changed paths, and the share of recent

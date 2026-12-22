@@ -12,7 +12,7 @@ import { Indexer } from '../src/index/indexer.mjs';
 import { SearchEngine } from '../src/search/search.mjs';
 import { walkHistory, describeCommit, syncHistory } from '../src/index/history.mjs';
 import { diffPath } from '../src/util/git.mjs';
-import { makeRepo, rmrf } from './helpers.mjs';
+import { makeRepo, fillerCommits, rmrf } from './helpers.mjs';
 
 // What these tests compare with is git's own answer: neither it nor what is tested may depend on the configuration of
 // whoever runs them (a blame.ignoreRevsFile, hooks, signing). What a repository's own configuration does is tested below
@@ -240,20 +240,6 @@ test('a subdirectory as the root: only the commits that changed it, with paths f
         assert.deepEqual((W.touches.get('a.js') ?? []).filter(([ci]) => W.commits[ci].sha === inside).map(([, a, b, same]) => [a, b, same]), [[4, 4, 1]]);
     } finally { rmrf(root); }
 });
-
-/** `n` commits in one process, each touching one line of a file of its own. */
-function fillerCommits(root, n, from = 0) {
-    const head = git(root, 'rev-parse', 'HEAD').trim();
-    const branch = git(root, 'symbolic-ref', 'HEAD').trim();
-    let s = '';
-    for (let i = from; i < from + n; i++) {
-        const data = `filler ${i}\n`, msg = `chore ${i}: housekeeping`;
-        s += `commit ${branch}\nmark :${i + 1}\ncommitter t <t@t> ${1700000000 + i} +0000\ndata ${Buffer.byteLength(msg)}\n${msg}\n${i === from ? `from ${head}\n` : ''}M 100644 inline filler.txt\ndata ${Buffer.byteLength(data)}\n${data}\n`;
-    }
-    const r = spawnSync('git', ['fast-import', '--quiet'], { cwd: root, input: s, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    git(root, 'reset', '-q', '--hard');
-}
 
 test('search: a described change finds the function whose history says it; a young repository is not read that way', async () => {
     const code = {

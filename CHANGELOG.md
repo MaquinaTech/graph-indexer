@@ -18,7 +18,7 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   when nothing changed. `init` installs it (`--no-hooks` leaves it out). On 82 real commits of 14 unseen repositories, read
   blind, Claude Code (Haiku 5.5) made the more complete change with it in 40 and without it in 15, at 1.4 times the cost
   ([the whole result](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), with the bar it
-  did not meet).
+  did not meet). Its text was shortened after that test and has not been measured with agents since.
 - `bench/eval-companions.mjs` replays those rules on the history of any repository, and `bench/changes` has the protocol, the scripts
   and every row of the test above.
 

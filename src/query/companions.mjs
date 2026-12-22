@@ -10,7 +10,7 @@ import { gitSync, gitAtLeast } from '../util/git.mjs';
 import { unsafeName } from '../util/safe-text.mjs';
 
 const COMMITS = 4000;     // of the first-parent line, newest first
-export const MAX_FILES = 25; // a commit over more files says nothing about what goes together, and is not counted
+export const MAX_FILES = 25; // a commit over more files says nothing about what goes together, and is not counted (the languages of a text are one: `places`)
 const WINDOW = 30;        // the last commits that changed a file (or a directory) decide: conventions move on
 const MIN_TOGETHER = 5;   // commits that changed both, below which there is no custom to speak of
 // how sure the custom has to be (`sureness`). A document or a data file is what a change leaves behind; past
@@ -22,9 +22,33 @@ const SURE_TESTS = 0.5;
 
 const TEST = /(^|\/)(tests?|__tests__|specs?|e2e|testdata|fixtures?|__snapshots__|testutil)(\/|$)|[._-](test|spec)\.[a-z]+$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|(Test|Tests|Spec)\.(java|kt|cs|swift|scala)$/;
 const DOC = /\.(md|mdx|markdown|rst|adoc|txt)$/i;
-const DATA = /\.(json|jsonc|ya?ml|toml|po|pot|strings|xcstrings|arb|resx|properties|ini|cfg|tsv|csv)$/i;
+const DATA = /\.(json|jsonc|ya?ml|toml|po|pot|strings|xcstrings|arb|resx|properties|ini|cfg|tsv|csv)$|(?:^|\/)res\/values[^/]*\/[^/]+\.xml$/i;
 // written by a tool from the rest of the change, or pictures: nobody forgets them, or nobody writes them by hand
 const WRITTEN = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.ya?ml|yarn\.lock|bun\.lockb?|Cargo\.lock|go\.sum|uv\.lock|poetry\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|flake\.lock)$|\.(png|jpe?g|gif|svg|ico|icns|webp|avif|mp4|webm|mp3|wav|woff2?|ttf|otf|pdf|zip|gz|snap)$/i;
+
+const MANY = 4; // languages of one text changed together from which they are one place, and not that many files
+let languages;
+
+/** Whether a name is that of a language: `de`, `pt-BR`, `zh_Hans`, `fr.lproj`, and in an Android app `values-es`. */
+function isLanguage(name) {
+    const code = /^(?:values-)?([a-z]{2,3})(?:[-_]\w{2,4}){0,2}(?:\.lproj)?$/.exec(name)?.[1];
+    languages ??= new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+    return !!code && languages.of(code) !== undefined;
+}
+
+/** The text a file is one language of (`i18n/de.json`, `app_pt_BR.arb`, `locales/pt-BR/common.json`, `README.ja.md`): its path with a `*` for the language, or null. */
+function textOf(p) {
+    const parts = p.split('/'), name = parts.pop(), [, before = '', language, after] = /^(.*[._-])?([a-z]{2,3}(?:[-_]\w{2,4}){0,2})(\.[^.]+)$/.exec(name) ?? [];
+    if (language && isLanguage(language)) return [...parts, `${before}*${after}`].join('/');
+    const at = parts.findLastIndex(isLanguage);
+    return at < 0 ? null : [...parts.with(at, '*'), name].join('/');
+}
+
+/** Paths by the text they are a language of; the others, each by itself. */
+export const byText = (paths) => Map.groupBy(paths, p => textOf(p) ?? p);
+
+/** How many places a list of files is: the languages of one text, where there are several, are one. */
+const places = (paths) => [...byText(paths).values()].reduce((n, some) => n + (some.length < MANY ? some.length : 1), 0);
 
 /** What a file is to a change: `test`, `doc`, `data` or `code`. */
 export function kindOfFile(p) {
@@ -82,7 +106,7 @@ export function recentChanges(root, { from = 'HEAD', commits = COMMITS } = {}) {
         if (!p || unsafeName(p) || WRITTEN.test(p)) continue;
         files.push({ status: status === 'C' ? 'A' : status, path: name(p), ...(name(p) === p ? {} : { then: p }) });
     }
-    return out.filter(c => c.files.length && c.files.length <= MAX_FILES);
+    return out.filter(c => c.files.length && (c.files.length <= MAX_FILES || places(c.files.map(f => f.path)) <= MAX_FILES));
 }
 
 /**
@@ -190,22 +214,28 @@ export function testsUsual(changed, history, exists) {
 const GROUP = { doc: 'documents', data: 'data files', test: 'tests', code: 'code' };
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
+/** Paths as they are told: the languages of one text, where several are left out, in one go. */
+function asTold(paths) {
+    return [...byText(paths)].flatMap(([set, some]) => {
+        if (some.length < MANY) return some;
+        const [head, tail] = set.split('*');
+        return `${set} (${some.length} files: ${some.slice(0, 3).map(p => p.slice(head.length, p.length - tail.length)).join(', ')}…)`;
+    });
+}
+
 /** One line per custom: the files left out by the same count are told together. */
 export function usualLines(usual, { max = 6 } = {}) {
-    const groups = new Map();
-    for (const c of usual) {
-        const k = `${c.how}\0${c.with}\0${c.withKind}\0${c.together}\0${c.of}`;
-        (groups.get(k) ?? groups.set(k, []).get(k)).push(c);
-    }
+    const groups = Map.groupBy(usual, c => `${c.how}\0${c.with}\0${c.withKind}\0${c.together}\0${c.of}`);
     const lines = [];
-    let shown = 0;
+    let left = max, more = 0;
     for (const g of groups.values()) {
-        if (shown >= max) break;
-        const some = g.slice(0, max - shown), c = g[0];
-        shown += some.length;
+        const c = g[0], files = asTold(g.map(x => x.path)), some = files.slice(0, left);
+        left -= some.length;
+        more += files.length - some.length;
+        if (!some.length) continue;
         const what = c.how === 'file' ? `changed ${c.with}` : `${c.how === 'new' ? 'added' : 'changed'} ${GROUP[c.withKind]} ${c.with === '' ? 'in the repository' : `under ${c.with}/`}`;
-        lines.push(`${listed(some.map(x => x.path))}: changed in ${c.together} of the last ${c.of} commits that ${what} (the latest: ${c.sha.slice(0, 9)})`);
+        lines.push(`${listed(some)}: changed in ${c.together} of the last ${c.of} commits that ${what} (the latest: ${c.sha.slice(0, 9)})`);
     }
-    if (usual.length > shown) lines.push(`and ${usual.length - shown} more`);
+    if (more) lines.push(`and ${more} more`);
     return lines;
 }

@@ -93,3 +93,4 @@ if it comes to that, the ones left out are the last drawn of every repository, a
 - 08:04, the last session started before $45.5: 82 of the 84 tasks have their four sessions. The two left out by the money are the last ones drawn of two repositories (motty, sculta), by the rule above.
 - `blind.py` draws its 28 pairs among those 82 (as written it would have stopped at a task that was not run). Changed before drawing.
 - The blind readings were made in the order registered (`new` against `cc`, `gi33` against `cc`, `new` against `gi33`); the money ends before the reading of `cc` against itself, so its noise is only told by the coverage measures.
+- After the results were written: git quotes names with letters outside ASCII, and `analyze.py` took a document so named for code. It now reads the name. One figure changes: documents and data files touched that the commit had not, 0.585 to 0.598 a session of `new`.

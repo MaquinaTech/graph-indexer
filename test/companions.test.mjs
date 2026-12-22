@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { recentChanges, usualCompanions, usualLines, testsUsual, kindOfFile } from '../src/query/companions.mjs';
+import { recentChanges, usualCompanions, usualLines, testsUsual, kindOfFile, byText } from '../src/query/companions.mjs';
 import { documentsOf, documentLines, describes } from '../src/query/documents.mjs';
-import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
+import { makeRepo, writeFile, commitAll, fillerCommits, rmrf } from './helpers.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
 const LOCAL = { ...process.env, GRAPH_INDEXER_RESIDENT: '0' };
@@ -54,6 +54,28 @@ test('recentChanges: files per commit under the names they have today, tool-writ
         assert.deepEqual(h[0].files, [{ status: 'M', path: 'src/server/cart.js' }], 'the commit over 40 files is no custom, and nobody writes a lock file by hand');
         assert.ok(h.some(c => c.files.length === 2 && c.files.some(f => f.path === 'locales/jp.json') && c.files.some(f => f.path === 'locales/en.json')), 'an old name counts for the file it became');
         assert.ok(!h.some(c => c.files.some(f => f.path === 'locales/ja.json')));
+    } finally { rmrf(root); }
+});
+
+test('the languages of one text: known by their names, one place whatever their number, and told in one line', () => {
+    const texts = (...paths) => [...byText(paths)].map(([text, some]) => [text, some.length]);
+    assert.deepEqual(texts('i18n/de.json', 'i18n/pt-BR.json', 'i18n/index.json'), [['i18n/*.json', 2], ['i18n/index.json', 1]]);
+    assert.deepEqual(texts('lib/app_en.arb', 'lib/app_pt_BR.arb', 'README.ja.md', 'README.zh-CN.md', 'README.md'), [['lib/app_*.arb', 2], ['README.*.md', 2], ['README.md', 1]]);
+    assert.deepEqual(texts('locales/en/a.json', 'locales/pt-BR/a.json', 'locales/en/b.json'), [['locales/*/a.json', 2], ['locales/*/b.json', 1]]);
+    assert.deepEqual(texts('res/values/strings.xml', 'res/values-es/strings.xml', 'res/values-pt-rBR/strings.xml', 'res/values-night/colors.xml'), [['res/values/strings.xml', 1], ['res/*/strings.xml', 2], ['res/values-night/colors.xml', 1]]);
+    assert.deepEqual(texts('tsconfig.app.json', 'tsconfig.node.json', 'docker-compose.dev.yml', 'config/db.yml').map(x => x[1]), [1, 1, 1, 1], 'three letters are not a language');
+
+    const LANGUAGES = 'ar bg bn ca cs da de el en es fi fr he hi hu id it ja ko nl pl pt-BR ro ru sk sv th tr uk vi'.split(' ');
+    const words = (n) => Object.fromEntries(LANGUAGES.map(l => [`i18n/${l}.json`, `{ "n": ${n} }\n`]));
+    const root = makeRepo({ 'src/page.js': 'export const n = 0;\n', ...words(0) });
+    try {
+        for (let i = 1; i <= 6; i++) {
+            for (const [p, text] of Object.entries({ 'src/page.js': `export const n = ${i};\n`, ...words(i) })) writeFile(root, p, text);
+            commitAll(root, `words ${i}`);
+        }
+        const left = usualCompanions([{ status: 'M', path: 'src/page.js' }, { status: 'M', path: 'i18n/en.json' }], recentChanges(root), () => true);
+        assert.equal(left.length, 29, 'commits of 31 files count: they are two places');
+        assert.match(usualLines(left).join('\n'), /^i18n\/\*\.json \(29 files: ar, bg, bn…\): changed in 6 of the last 6 commits that changed [^\n]+$/);
     } finally { rmrf(root); }
 });
 
@@ -166,7 +188,7 @@ test('hook stop: what the session left out, against where it started', () => {
         assert.equal(a.stop({ stop_hook_active: true }), null, 'an agent already going on because of a hook is let go');
         assert.equal(a.stop({ last_assistant_message: 'The total is fixed. Should it include the tax?' }), null, 'a question is not the end');
         const said = a.stop({ last_assistant_message: 'The cart total takes the tax now.' });
-        assert.match(said, /against `git diff HEAD`: is anything missing/);
+        assert.match(said, /1\. The request, sentence by sentence, against what you changed: is anything missing/);
         assert.match(said, /CHANGELOG\.md: changed in 8 of the last 8 commits that changed src\/server\/cart\.js/);
         assert.match(said, /Counted over commits of at most 25 files/);
         assert.equal(a.stop(), null, 'the same change is not looked at again');
@@ -174,12 +196,10 @@ test('hook stop: what the session left out, against where it started', () => {
         assert.equal(a.stop(), null, 'edited again: what was named is not named again');
         // committed by the agent: still this session's change, no longer in a bare git diff
         writeFile(root, 'locales/en.json', '{ "b": "y" }\n');
-        const before = commitAll(root, 'agent');
+        commitAll(root, 'agent');
         writeFile(root, 'src/new.js', 'export const x = 1;\n');
         const later = a.stop();
         assert.match(later, /locales\/ja\.json: changed in 8 of the last 8/);
-        assert.match(later, /against `git diff [0-9a-f]{9}` and the new files:/);
-        assert.doesNotMatch(later, new RegExp(before.slice(0, 9)));
         assert.doesNotMatch(later, /CHANGELOG/);
     } finally { rmrf(root); }
 });
@@ -221,6 +241,23 @@ test('hook stop: a session that goes on after compaction keeps what it said, a r
         writeFile(root, 'src/server/mail.js', 'export function send(to) {\n  return 7;\n}\n');
         assert.match(a.stop(), /CHANGELOG/);
     } finally { rmrf(root); }
+});
+
+test('hook stop: the general reminder is for a repository whose history is too short to name anything', () => {
+    const files = { 'a.js': 'export const a = 1;\n' }, young = makeRepo(files), known = makeRepo(files);
+    try {
+        fillerCommits(known, 100);
+        const [little, much] = [young, known].map(root => {
+            const a = session(root);
+            a.start();
+            writeFile(root, 'a.js', 'export const a = 2;\n');
+            return a.stop();
+        });
+        for (const said of [little, much]) { assert.match(said, /1\. The request, sentence by sentence/); assert.doesNotMatch(said, /point to/); }
+        assert.match(little, /2\. What goes with the change: tests for the new behaviour; the documents/);
+        assert.match(much, /2\. What goes with the change: any document you have opened that it leaves out of date\.\n/);
+        assert.doesNotMatch(much, /tests|translations/);
+    } finally { rmrf(young); rmrf(known); }
 });
 
 test('hook stop: a change with no code says nothing, and what the change broke is told once, wherever it moves', () => {

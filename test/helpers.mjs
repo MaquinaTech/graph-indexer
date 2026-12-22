@@ -46,3 +46,16 @@ export function commitAll(root, message) {
     }
     return spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env }).stdout.trim();
 }
+
+/** `n` commits in one process, each changing `filler.txt` and nothing else: a long history, quickly. */
+export function fillerCommits(root, n) {
+    const git = (input, ...a) => { const r = spawnSync('git', a, { cwd: root, input, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.error?.message ?? r.stderr}`); return r.stdout.trim(); };
+    const head = git('', 'rev-parse', 'HEAD'), branch = git('', 'symbolic-ref', 'HEAD');
+    let s = '';
+    for (let i = 0; i < n; i++) {
+        const data = `filler ${i}\n`, msg = `chore ${i}: housekeeping`;
+        s += `commit ${branch}\ncommitter t <t@t> ${1700000000 + i} +0000\ndata ${msg.length}\n${msg}\n${i ? '' : `from ${head}\n`}M 100644 inline filler.txt\ndata ${data.length}\n${data}\n`;
+    }
+    git(s, 'fast-import', '--quiet');
+    git('', 'reset', '-q', '--hard');
+}

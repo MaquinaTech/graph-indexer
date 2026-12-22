@@ -276,12 +276,30 @@ shown its documents. Arms: Claude Code alone (`cc`, two sessions a task), 3.3.0 
   and 1.82 times its cost [1.50, 2.22].
   Looked at afterwards: hiding a project's `AGENTS.md` (see the CHANGELOG; 29 tasks) is not what did it, the drop was larger where there was a
   `CLAUDE.md` and nothing was hidden (36 tasks, 0.64 to 0.44).
-- **What it costs.** A quarter more turns, at the end, when the context is longest. And more documents than the maintainers would have touched: 48
-  in 82 sessions against 14 a round of `cc`; 42 of the 48 were not named by the review but came from its general reminder.
+- **What it costs.** A quarter more turns, at the end, when the context is longest. And more documents than the maintainers touched: 49 in 82
+  sessions against 14 a round of `cc`. 17 of the 49 were touched before the review spoke, 7 were named by it, and 25 came after its general
+  reminder.
 - **Questions about structure are still answered from the index.** With the new instructions Haiku answered the 11 nestjs questions of `qa-nestjs-r7`
   exactly, one session each (`rq1`): 1.3 calls to the index and 0.1 greps a question. To write a change it seldom asks: in 7 of these 82 sessions, against
   67 of 83 with 3.3.0.
 - **The model and the way of working are one of each**: Haiku 5.5, headless, one request a session. Nothing here says how much a larger model gains.
+
+#### What was cut after the test
+
+The review asks for less since then, and **no agent has been measured with the new words**: the table above is of the text before them. The reasons come from
+the transcripts of those 82 sessions, and of the 100 of `n1` below that had the review or its reminder.
+
+- After the review spoke a session took 6.3 more turns, and half of what they cost was reading the session again, once a turn. 14 % went to turns that
+  printed the diff the agent had just written. The sessions that printed it corrected their code no more often than the others (46 of 127, 19 of 51), so
+  it is no longer asked for.
+- 17 % went to documents nobody had named. Read blind, the changes that touched one the commit had not were the more complete ones in 16 and the less in 7
+  (8 even), and about as right (better in 8, worse in 11, even in 12): more documents than the maintainers touched is mostly not a fault, so what is cut is the search. Leaving
+  apart one catalog, 10 of the 11 that were in the commit had been opened before the review spoke: it now asks about the documents the agent has opened, and
+  names the ones the history points to. The general reminder of tests, documents, translations and changelogs stays where there are fewer than 100
+  commits to count, since there it is all there is to say.
+- In one session that reminder found what the history should have named: 40 translations of one text. Commits over more than 25 files are not counted, and
+  those were. The languages of one text now count as one file
+  ([on past commits](BENCHMARKS.md#what-a-change-leaves-out-the-rules-on-past-commits)).
 
 #### How it was arrived at (development, 7 other repositories)
 

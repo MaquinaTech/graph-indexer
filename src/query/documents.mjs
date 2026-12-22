@@ -22,7 +22,7 @@ import { kindOfFile, together } from './companions.mjs';
 const WEIGHTS = { words: 1.93, first: 1.76, names: 0.17, paths: 0.56, custom: 6.85, bias: -6.61, likely: 0.15, max: 3 };
 // a repository with little history: what the document says is all there is to go by, and names fewer
 const BY_CONTENT = { words: 1.71, first: 3.25, names: 0.38, paths: 0.8, custom: 0, bias: -5.95, likely: 0.25, max: 1 };
-const KNOWN = 100;          // commits from which the history counts
+export const KNOWN = 100;   // commits from which the history counts
 const MAX_TEXT = 6_000_000; // characters of documentation read
 const MAX_DIFF = 400_000;   // characters of changed lines read for names
 const MAX_NAMES = 800;      // names looked up in the documents, those of code before those of data (a rewritten catalog has thousands)

@@ -401,7 +401,7 @@ async function beforeStop(root, input, acquire) {
     if (state.st.looked === mark) return null;
     state.st.looked = mark;
     state.save();
-    const { documentsOf, documentLines, describes } = await import('../query/documents.mjs');
+    const { documentsOf, documentLines, describes, KNOWN } = await import('../query/documents.mjs');
     const told = new Set(state.st.told ?? []);
     const history = recentChanges(root, { from: base });
     const exists = (p) => fs.existsSync(path.join(root, p));
@@ -427,17 +427,21 @@ async function beforeStop(root, input, acquire) {
     if (tests) list('Tests:', [`changed in ${tests.together} of the last ${tests.of} commits that changed ${tests.how === 'file' ? tests.with : `code ${tests.how === 'repo' || tests.with === '.' ? 'here' : `in ${tests.with}/`}`} (the latest: ${tests.sha.slice(0, 9)}), and none is in this change.${tests.tests.length ? ` The closest: ${tests.tests.join(', ')}` : ''}`]);
     list('Usually changed along with what changed in this session, and not changed now:', usualLines(usual));
     list('Documentation that describes what changed, in case it is now out of date or incomplete (file, line and heading):', documentLines(docs));
-    if (tests || usual.length) facts.push(`(Counted over commits of at most ${MAX_FILES} files.)`);
+    const counted = !!tests || usual.length > 0;
+    if (counted) facts.push(`(Counted over commits of at most ${MAX_FILES} files, the languages of one text as one.)`);
     if (!facts.length && told.has(ASKED)) return null;
     state.st.told = [...told, ASKED, ...(tests ? [TESTS + tests.with] : []), ...broken.map(unnumbered), ...usual.map(c => c.path), ...docs.map(d => d.path)].slice(-400);
     state.save();
-    const committed = base !== String(gitSync(root, ['rev-parse', '--verify', '-q', 'HEAD'], { timeout: 1500 }).stdout ?? '').trim();
-    const fresh = files.some(f => f.untracked) ? ' and the new files' : '';
+    // Every step from here on reads the whole session again, so few are asked for: no second look at a diff the agent wrote, and no search for
+    // documents beyond the ones it has opened and the ones named, unless the history is too short to name them
+    const reminder = history.length >= KNOWN ? 'any document you have opened that it leaves out of date'
+        : 'tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed';
     return ['graph-indexer, before you finish. Go over the change as a maintainer of this repository would:',
-        `1. The request, sentence by sentence, against \`git diff ${committed ? base.slice(0, 9) : 'HEAD'}\`${fresh}: is anything missing, or done otherwise than asked?`,
-        `2. What has to follow the change: tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed.${facts.length ? ' The history and the index of this repository point to:' : ''}`,
+        '1. The request, sentence by sentence, against what you changed: is anything missing, or done otherwise than asked?',
+        `2. What goes with the change: ${reminder}.${facts.length ? ' The history and the index of this repository point to:' : ''}`,
         ...facts,
-        `Do what belongs to this change${facts.length ? ', the way the repository does it (`git show` of a commit named has an example)' : ''}, and leave alone what does not. Say in a document only what the code now does. Then end with the summary of the whole change.`].join('\n');
+        `Do what belongs to this change${counted ? ', the way the repository does it (`git show` of a commit named has an example)' : ''}, and leave alone what does not. Say in a document only what the code now does. Open together the files you need.`,
+        'Your edits are above: print the diff only if you no longer have them. Then end with the summary of the whole change.'].join('\n');
 }
 const ASKED = '\0asked', TESTS = '\0tests ';
 /** A line about a place without its numbers: the same problem, wherever other edits move it. */

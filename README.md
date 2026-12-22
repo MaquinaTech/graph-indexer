@@ -252,6 +252,8 @@ before; the protocol was fixed before the first session.
   tasks, against 66% (p .015). It spoke while the agent worked: a map at the start, notes after searches, reads and edits. That is gone.
 - In development, the same reminder without anything of the repository in it did about half of this; the other half is what the history and the
   index know.
+- The review has asked for less since this test, to cost less: it no longer has the diff printed, nor sends the agent to look for documents beyond the
+  ones it has opened and the ones the history points to. What that changes has [not been measured with agents yet](docs/AGENTIC-BENCHMARK.md#what-was-cut-after-the-test).
 
 The protocol, every row and the script that gives these figures are in [bench/changes](bench/changes); what was tried on the way, in
 [docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions).
