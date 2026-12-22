@@ -118,14 +118,41 @@ function writeInRepo(repo, file, content) {
     fs.writeFileSync(file, content);
 }
 
-function upsertBlock(repo, file, dryRun) {
+/**
+ * The file to edit for an instructions file: itself or, where the repository links one name to the other
+ * (`CLAUDE.md` → `AGENTS.md`), the Markdown file of the repository behind the link.
+ */
+function behindLink(repo, file) {
+    try {
+        if (!fs.lstatSync(file).isSymbolicLink()) return file;
+        const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(file));
+        const own = !rel.startsWith('..') && !path.isAbsolute(rel) && !rel.split(path.sep).includes('.git');
+        return own && /\.md$/i.test(rel) ? path.join(repo, rel) : file; // elsewhere: writeInRepo refuses the link
+    } catch { return file; }
+}
+
+// (a start without an end is somebody's text, not a block that reaches down to the next one's end)
+const BLOCK = new RegExp(`${BLOCK_START}(?:(?!${BLOCK_START})[\\s\\S])*?${BLOCK_END}`);
+const IMPORT = '@AGENTS.md';
+
+function upsertBlock(repo, name, dryRun) {
+    const file = behindLink(repo, path.join(repo, name));
+    const block = managedBlock();
+    const has = (f) => fs.existsSync(path.join(repo, f));
     const exists = fs.existsSync(file);
     const text = exists ? readRegular(file) : '';
+    const others = text.replace(BLOCK, '').trim();
     let next;
-    if (text.includes(BLOCK_START) && text.includes(BLOCK_END)) {
-        next = text.replace(new RegExp(`${BLOCK_START}[\\s\\S]*?${BLOCK_END}`), SNIPPET);
+    const agents = path.join(repo, 'AGENTS.md');
+    const oneFile = exists && has('AGENTS.md') && fs.realpathSync(file) === fs.realpathSync(agents);
+    if (name === 'CLAUDE.md' && (!others || others === IMPORT) && has('AGENTS.md') && !oneFile && !has('.claude/CLAUDE.md')) {
+        // Claude Code reads AGENTS.md only where there is no CLAUDE.md: one made for this block alone would hide the
+        // project's own instructions from it, so it imports them
+        next = `${IMPORT}\n${BLOCK.test(readRegular(agents)) ? '' : `\n${block}\n`}`;
+    } else if (BLOCK.test(text)) {
+        next = text.replace(BLOCK, () => block);
     } else {
-        next = (text.trimEnd() ? text.trimEnd() + '\n\n' : '') + SNIPPET + '\n';
+        next = (text.trimEnd() ? text.trimEnd() + '\n\n' : '') + block + '\n';
     }
     if (next === text) return 'unchanged';
     if (!dryRun) writeInRepo(repo, file, next);
@@ -286,8 +313,8 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     if (hooks && (chosen.includes('claude') || chosen.includes('devin'))) report.push(upsertClaudeHooks(repo, local, dryRun));
     if (hooks && chosen.includes('opencode')) report.push(writeOpenCodePlugin(repo, local, dryRun));
     if (!noInstructions) {
-        const targets = [...new Set(chosen.map(k => AGENTS[k].instructions))];
-        for (const t of targets) report.push(`${t}: ${upsertBlock(repo, path.join(repo, t), dryRun)} graph-indexer instructions block`);
+        const targets = [...new Set(chosen.map(k => AGENTS[k].instructions))].sort(); // AGENTS.md before the CLAUDE.md that may import it
+        for (const t of targets) report.push(`${t}: ${upsertBlock(repo, t, dryRun)} graph-indexer instructions block`);
     }
     // keep the index out of version control
     const gi = path.join(repo, '.gitignore');

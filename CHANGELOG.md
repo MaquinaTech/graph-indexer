@@ -4,6 +4,16 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **`init` no longer hides a project's `AGENTS.md` from Claude Code.** Since 2.1.277 Claude Code reads `AGENTS.md`
+  where there is no `CLAUDE.md`; `init` created a `CLAUDE.md` with its own block, and from then on the
+  project's instructions were not read. The file it creates now imports `AGENTS.md`, and running `init` again
+  mends the ones earlier versions made.
+- `init` stopped half way in a repository whose `CLAUDE.md` is a link to `AGENTS.md`, or the other way round: a link to
+  another Markdown file of the repository is now followed, and the block written once.
+
 ## [3.3.0] — 2026-12-07
 
 ### Added

@@ -191,6 +191,50 @@ test('init --hooks merges Claude Code hooks idempotently and keeps foreign ones'
     } finally { rmrf(dir); }
 });
 
+test("init: Claude Code goes on reading the project's AGENTS.md, and one linked to the other is written once", () => {
+    const init = (dir, agents) => {
+        const r = spawnSync(process.execPath, [BIN, 'init', '--repo', dir, '--agents', agents, '--no-demo'], { encoding: 'utf8' });
+        assert.equal(r.status, 0, r.stderr);
+        return ['CLAUDE.md', 'AGENTS.md'].map(f => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null));
+    };
+    const blocks = (text) => (text.match(/<!-- graph-indexer:start -->/g) ?? []).length;
+    const own = { 'AGENTS.md': '# Rules\n\nUpdate docs/ with the code.\n' };
+    const dir = makeRepo(own), both = makeRepo(own), old = makeRepo(own), two = makeRepo({ ...own, 'CLAUDE.md': '# Mine\n' });
+    try {
+        for (let i = 0; i < 2; i++) { // a CLAUDE.md with the block alone would hide AGENTS.md from Claude Code: it imports it
+            const [claude, agents] = init(dir, 'claude');
+            assert.match(claude, /^@AGENTS\.md\n\n<!-- graph-indexer:start -->/);
+            assert.deepEqual([blocks(claude), agents], [1, own['AGENTS.md']]);
+        }
+        for (let i = 0; i < 2; i++) { // the block is in AGENTS.md for the others: not a second time
+            const [claude, agents] = init(both, 'claude,codex');
+            assert.deepEqual([claude, blocks(agents)], ['@AGENTS.md\n', 1]);
+        }
+        // the file earlier versions made is mended; one the project wrote is only added to
+        fs.writeFileSync(path.join(old, 'CLAUDE.md'), '<!-- graph-indexer:start -->\nold\n<!-- graph-indexer:end -->\n');
+        assert.match(init(old, 'claude')[0], /^@AGENTS\.md\n\n<!-- graph-indexer:start -->\n## /);
+        assert.match(init(two, 'claude')[0], /^# Mine\n\n<!-- graph-indexer:start -->/);
+        // a start without its end is text of the project, not a block down to the next end
+        fs.writeFileSync(path.join(two, 'CLAUDE.md'), '<!-- graph-indexer:start -->\nmy own words\n');
+        for (let i = 0; i < 2; i++) assert.match(init(two, 'claude')[0], /^<!-- graph-indexer:start -->\nmy own words\n\n<!-- graph-indexer:start -->/);
+        if (process.platform !== 'win32') for (const [real, link] of [['AGENTS.md', 'CLAUDE.md'], ['CLAUDE.md', 'AGENTS.md']]) {
+            const linked = makeRepo({ [real]: '# Rules\n' });
+            try {
+                fs.symlinkSync(real, path.join(linked, link));
+                for (let i = 0; i < 2; i++) init(linked, 'claude,codex');
+                assert.ok(fs.lstatSync(path.join(linked, link)).isSymbolicLink());
+                const text = fs.readFileSync(path.join(linked, real), 'utf8');
+                assert.match(text, /^# Rules\n\n<!-- graph-indexer:start -->/);
+                assert.equal(blocks(text), 1);
+                // one file that holds nothing else does not import itself
+                fs.writeFileSync(path.join(linked, real), '');
+                for (let i = 0; i < 2; i++) init(linked, 'claude');
+                assert.match(fs.readFileSync(path.join(linked, real), 'utf8'), /^<!-- graph-indexer:start -->/);
+            } finally { rmrf(linked); }
+        }
+    } finally { for (const d of [dir, both, old, two]) rmrf(d); }
+});
+
 test('init writes the structural helper for Claude Code once, keeps a user file of that name, and the plugin ships the same file', () => {
     const dir = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
     const mine = makeRepo({ '.claude/agents/code-structure.md': '---\nname: code-structure\n---\nmine\n' });
