@@ -59,7 +59,7 @@ test('tools/list exposes the read-only tools and the one that edits, with short 
     const names = r.result.tools.map(t => t.name);
     assert.deepEqual(names, ['explore', 'search_code', 'search_text', 'read_code', 'find_references', 'call_graph', 'change_impact', 'check_changes', 'outline', 'rename_symbol']);
     // loaded up front by clients that defer MCP tools: the call that opens a task, and exact uses
-    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['explore', 'find_references']);
+    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['find_references']);
     for (const t of r.result.tools) {
         // a client asks before it runs a tool that is not read-only: only the rename is declared so
         assert.equal(t.annotations.readOnlyHint, t.name !== 'rename_symbol', t.name);

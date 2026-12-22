@@ -1407,6 +1407,33 @@ declaration files (`index.d.ts` restates the API, it does not use it), and uses 
 index cannot type. Part of this cannot be seen without running the code; the benchmark says how
 much.
 
+## What a change leaves out: the rules on past commits
+
+```bash
+node bench/eval-companions.mjs REPO… --n 40
+```
+
+The review at the end of a change (`src/query/companions.mjs`, `src/query/documents.mjs`) names files from the history alone, so history can grade it. For past
+commits that change code, the repository is put as an agent that does the code and forgets the rest would leave it, with only the history before
+the commit, and what the hook would name is compared with what the commit changed. The commit's message stands for the agent's closing summary.
+
+The 14 repositories of the [final test](AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), none of them used to choose a rule, a threshold or a weight; 40 commits each,
+run after the test was over:
+
+| | 560 commits |
+|---|---|
+| **tests**: asked for in | 320 commits, right in 86 % (the commit had them) |
+| of the 312 commits that had tests | 88 % |
+| **documents and data files**: something named in | 274 commits |
+| of the 258 commits that changed any, something right named in | 67 % |
+| of the files named, changed by the commit | 53 % |
+| of the files the commits changed, named | 35 % |
+| the same commits whole: something named although nothing was left out | 95 of 258 |
+
+Half of the files named were not in the commit, so the hook gives each one with its reason (a count and a commit, or the passage) and asks the agent to
+leave alone what does not belong. The rule about tests was set on 1,465 commits of eleven other repositories (right for 88 %, 97 % of the commits with tests), the
+weights of the documents on 654 commits of the same, each judged by the others.
+
 ## `rename` alone on the refactor tasks
 
 ```bash

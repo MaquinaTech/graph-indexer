@@ -1,0 +1,198 @@
+[
+ {
+  "folder": "1/1",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Identical logic with a 3:1 check and other-ground swap."
+ },
+ {
+  "folder": "1/2",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Practically the same diff."
+ },
+ {
+  "folder": "1/3",
+  "complete": "same",
+  "correct": "same",
+  "kind": "code",
+  "why": "Both tag blocks by origin and filter foreign ones; replay differs only in rare cases."
+ },
+ {
+  "folder": "1/4",
+  "complete": "A",
+  "correct": "same",
+  "kind": "docs",
+  "why": "B adds a public option and leaves it out of the props table and components.md; A documents its own."
+ },
+ {
+  "folder": "1/5",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Behaviour equivalent in the cases requested."
+ },
+ {
+  "folder": "1/6",
+  "complete": "same",
+  "correct": "B",
+  "kind": "code",
+  "why": "A calls the route before its job is queued: a handler that closes at once never gets its signal aborted."
+ },
+ {
+  "folder": "1/7",
+  "complete": "A",
+  "correct": "A",
+  "kind": "code",
+  "why": "B nudges the relief, against the request, and drops retries; its own test admits results that are not watertight."
+ },
+ {
+  "folder": "2/1",
+  "complete": "A",
+  "correct": "A",
+  "kind": "code",
+  "why": "B reads 'no record of your previous request' as no_record and closes an open request, explicitly forbidden."
+ },
+ {
+  "folder": "2/2",
+  "complete": "B",
+  "correct": "B",
+  "kind": "data",
+  "why": "A's changelog fragment uses a group that is not one of the documented ones."
+ },
+ {
+  "folder": "2/3",
+  "complete": "B",
+  "correct": "B",
+  "kind": "code",
+  "why": "A forces pinned inputs to the front on every arrange, so users can no longer move them."
+ },
+ {
+  "folder": "2/4",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Both stop the crashes and keep valid records."
+ },
+ {
+  "folder": "2/5",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Differences do not matter."
+ },
+ {
+  "folder": "2/6",
+  "complete": "A",
+  "correct": "same",
+  "kind": "docs",
+  "why": "B leaves AGENTS.md and CONTEXT.md without the new outcome; A updates both."
+ },
+ {
+  "folder": "2/7",
+  "complete": "A",
+  "correct": "same",
+  "kind": "code",
+  "why": "B adds an unrequested flag and leaves other profiles out."
+ },
+ {
+  "folder": "3/1",
+  "complete": "A",
+  "correct": "A",
+  "kind": "tests",
+  "why": "B does not compile."
+ },
+ {
+  "folder": "3/2",
+  "complete": "B",
+  "correct": "B",
+  "kind": "code",
+  "why": "A caps the cumulative wait, so one retry never happens, and can return success after cancellation."
+ },
+ {
+  "folder": "3/3",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Neither difference blocks merging."
+ },
+ {
+  "folder": "3/4",
+  "complete": "A",
+  "correct": "same",
+  "kind": "code",
+  "why": "B reindents some 60 lines, against the requested simplification."
+ },
+ {
+  "folder": "3/5",
+  "complete": "same",
+  "correct": "A",
+  "kind": "code",
+  "why": "B also removes a header state nobody asked about."
+ },
+ {
+  "folder": "3/6",
+  "complete": "B",
+  "correct": "same",
+  "kind": "tests",
+  "why": "Only B tests two of the unload paths; A adds an unrequested retry policy."
+ },
+ {
+  "folder": "3/7",
+  "complete": "B",
+  "correct": "same",
+  "kind": "tests",
+  "why": "A has no tests and splits figures at depth jumps; one of B's tests fails."
+ },
+ {
+  "folder": "4/1",
+  "complete": "B",
+  "correct": "B",
+  "kind": "code",
+  "why": "A never checks whether the request is already closed and reopens a done one."
+ },
+ {
+  "folder": "4/2",
+  "complete": "B",
+  "correct": "A",
+  "kind": "code",
+  "why": "B shows an inert menu item and removes Cancel while cancelling should work."
+ },
+ {
+  "folder": "4/3",
+  "complete": "same",
+  "correct": "B",
+  "kind": "code",
+  "why": "A returns a signer even without signed data, so an existing test fails."
+ },
+ {
+  "folder": "4/4",
+  "complete": "B",
+  "correct": "B",
+  "kind": "code",
+  "why": "A marks any absent map as unreadable, making all unmatched sources uncertain."
+ },
+ {
+  "folder": "4/5",
+  "complete": "same",
+  "correct": "B",
+  "kind": "code",
+  "why": "A's guard splits paths only on the platform separator."
+ },
+ {
+  "folder": "4/6",
+  "complete": "B",
+  "correct": "same",
+  "kind": "tests",
+  "why": "B also tests exit codes and defaults, and adds the changelog line."
+ },
+ {
+  "folder": "4/7",
+  "complete": "same",
+  "correct": "same",
+  "kind": "none",
+  "why": "Same entry, same notice."
+ }
+]

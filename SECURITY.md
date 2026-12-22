@@ -35,7 +35,8 @@ graph-indexer is a local developer tool. Its threat model follows from a few del
   (`node:sqlite`, `node:fs`, `node:child_process`, …) and the vendored WebAssembly runtime.
 - **No code execution.** Source files are parsed into syntax trees; the indexed code is never
   imported, evaluated or run. The only subprocesses are read-only git commands
-  (`git rev-parse`, `git ls-files`, `git status`, `git diff`, `git log`, `git show`) run in the
+  (`git rev-parse`, `git ls-files`, `git status`, `git diff`, `git log`, `git show`, and for the hooks
+  `git reflog`, `git rev-list`, `git diff-tree`, `git ls-tree`) run in the
   indexed repository with fixed arguments, all through one function (`src/util/git.mjs`). The only
   tool input they take is the `base` revision of `check_changes`, which is refused when git could
   read it as an option. Every git call switches off what the repository's own git config could
@@ -92,6 +93,14 @@ graph-indexer is a local developer tool. Its threat model follows from a few del
   local socket.
 - **stdio transport.** The MCP server talks to the local client over stdin/stdout. It does not
   open a network socket.
+- **The review at the end of a change reads and names, and decides nothing.** `hook session-start` notes, in a folder of
+  the temporary directory only the user can enter, the commit a session starts on and a hash of each file that was
+  already edited; `hook stop` compares with it. What it hands to the agent is counts over the history, file
+  names, and the headings of documents, kept short and in quotes: names with control characters are left out.
+  The one thing it reads outside the repository is the session's own transcript, whose path the host gives: the names of the
+  tools called, to stay silent when the session only looked. Nothing of it is kept.
+  It writes nothing in the repository, and any failure or delay ends in silence. `init` merges the two hooks into
+  `.claude/settings.json` and leaves a file it cannot parse as it is; `--no-hooks` leaves them out.
 - **Local socket for hooks and the CLI.** The MCP server, or `graph-indexer daemon` started by the
   hooks, also answers hook and CLI queries over a Unix domain socket (a named pipe on Windows),
   never TCP. The socket lives in `<repo>/.graph-indexer/` with mode 0600; when that path is too

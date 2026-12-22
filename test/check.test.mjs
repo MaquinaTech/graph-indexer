@@ -7,6 +7,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { CodeIntel } from '../src/query/intel.mjs';
 import { callTool } from '../src/mcp/tools.mjs';
+import { checkChanges } from '../src/query/check.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const GRAPH = (decorator, extra = '') => `from functools import cached_property
@@ -449,4 +450,25 @@ test('review: a file renamed only in its letter case, content unchanged, git not
         'src/main.ts': `import { helper } from './util';\nexport const one = helper(0);\n`,
     }, {}, {}, (root) => { folds = fs.existsSync(path.join(root, 'SRC')); fs.renameSync(path.join(root, 'src/util.ts'), path.join(root, 'src/x.tmp')); fs.renameSync(path.join(root, 'src/x.tmp'), path.join(root, 'src/Util.ts')); });
     assert.match(text, /✗ src\/util\.ts was (moved to src\/Util\.ts|deleted) but is still imported by its old path \(1\)/, `${folds}\n${text}`);
+});
+
+test('check: valid TypeScript the grammar does not read is no syntax error, neither new nor on an edited line', async () => {
+    const line = (more) => 'export async function f(db: any) { const [r] = await db<{ a: string; ' + more + 'b: Record<string, unknown> }[]>`select 1`; return r; }\n';
+    const root = makeRepo({ 'a.ts': line(''), 'b.ts': 'export const b = 1;\n', 'c.ts': 'export const c = 1;\n' });
+    const intel = new CodeIntel({ root });
+    try {
+        await intel.open();
+        writeFile(root, 'a.ts', line('kind: string; '));
+        writeFile(root, 'b.ts', 'export const b = 1;\n' + line('z: number; '));
+        assert.deepEqual((await checkChanges(intel, { tests: false })).syntax, []);
+        writeFile(root, 'c.ts', 'export const c = (1;\n');
+        assert.deepEqual((await checkChanges(intel, { tests: false })).syntax.map(e => e.path), ['c.ts']);
+        // the line the grammar never read, now truly broken; and one mended while another breaks
+        writeFile(root, 'c.ts', 'export const c = 1;\n');
+        writeFile(root, 'a.ts', line('kind: string; ').replace('return r; }', 'return r;'));
+        assert.ok((await checkChanges(intel, { tests: false })).syntax.some(e => e.path === 'a.ts'));
+        // types in JavaScript are an error, though Node's reader of TypeScript would take them
+        writeFile(root, 'd.js', 'const d: number = 1;\nexport default d;\n');
+        assert.ok((await checkChanges(intel, { tests: false })).syntax.some(e => e.path === 'd.js'));
+    } finally { intel.close(); rmrf(root); }
 });

@@ -37,6 +37,8 @@ tool reply.
 | `src/query/intel.mjs` | the query facade: freshness, symbol lookup, references, dependents, impact, maps |
 | `src/query/check.mjs` | the edit checker: what uncommitted changes broke or left behind, without a build |
 | `src/query/rename.mjs` | rename on bound references: the definition, its method family, its uses and imports |
+| `src/query/companions.mjs` | what past commits changed together with the files of a change, and it leaves out |
+| `src/query/documents.mjs` | which documents describe what a change touched |
 | `src/mcp/*.mjs` | MCP server, tool definitions and text rendering |
 | `src/cli/init.mjs` | agent configuration writer |
 
@@ -273,6 +275,31 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   it was.
   [BENCHMARKS](BENCHMARKS.md#check-on-changes-left-half-done) measures it on real commits applied
   in part.
+- **The review of a finished change** (`graph-indexer hook stop`). An agent finds the code it has to change
+  by itself; what it leaves out is what no reference leads to: the tests of the new behaviour, the
+  document that describes it, the other languages of a catalog, the changelog, a registry of fixes.
+  The repository knows them, and which files were changed is what makes that knowledge precise. So
+  the hook speaks once, when an agent is about to stop, and nothing speaks before: it asks for the
+  request to be read again against the diff, and names what this repository expects with such a
+  change and it lacks.
+  - `testsUsual`: the change has no test, and at least half of the last 30 commits that changed each
+    file (or its directory, or the repository, where those are few) changed one. The test files the index
+    and the history put closest are named.
+  - `usualCompanions` counts, over the last 30 first-parent commits that changed the same file, a file of
+    the same kind in the same directory, or that added one there, which other files changed too. A
+    document or a data file is named when that is the custom, and the count is given with it; code and
+    tests need a stronger one, since past commits say less about them.
+  - `documentsOf` ranks the documents with a small linear model over four facts: how close their
+    nearest passage is to the words of the agent's closing message (BM25), the names they share with the
+    changed lines, the words their path shares with the changed paths, and the share of recent
+    commits that changed them along. Up to three are named, each at the passage to read.
+  - What `check_changes` still finds broken.
+
+  The change is the session's own: `hook session-start` notes the commit and the files already edited, the
+  log of HEAD tells the commits made in the session from the ones a checkout or a pull brought, and with
+  no note nothing is said. Each file is named once in a session; an agent that ends on a question is let go.
+  [`bench/eval-companions.mjs`](../bench/eval-companions.mjs) replays the rules on the history of any repository, and
+  [AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md) has what the review changes in real sessions.
 - **Renaming** (`rename_symbol` over MCP, `graph-indexer rename` on the command line) edits what
   an IDE's rename edits: the definition and its overloads, for a member the declarations it overrides and that override it
   through every type in between, the references bound to any of them at `exact` confidence, and
@@ -302,12 +329,9 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   first one for each. In a repository of 7,000 files whose changes land in 400 of them, those
   are the ones spelled out. Around a focus query (PageRank personalized to it; Aider's repo-map
   idea applied to symbols) the map is the most central symbols with their signatures. Symbols of
-  the same rank are equally central, whatever order they were indexed in. The session-start hook
-  hands the map of every file (1,500 tokens) to the agent before its first turn when the files
-  all fit; `GRAPH_INDEXER_MAP=0` leaves it out. Agents given it took about a third fewer turns
-  to find where a change goes and named the right file among their first five as often or more.
-  In larger repositories the map by directory, given the same way, took as many turns and more
-  tokens, so there the map is only what `outline` answers.
+  the same rank are equally central, whatever order they were indexed in. It is only what
+  `outline` answers: a session is not handed one at its start (3.3.0 did; it saved turns, and what the
+  agents then wrote was no better).
 
 ## 6. Search
 

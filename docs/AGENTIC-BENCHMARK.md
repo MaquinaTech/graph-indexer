@@ -237,6 +237,82 @@ same tasks, run at the same time.
 
 ## Results
 
+### The review at the end of a change (final, 2026-12-22): 82 tasks, 328 sessions
+
+Does a change come out more complete with graph-indexer, and at least as right? The question is new here: the rounds below asked how an
+agent finds code. The protocol was fixed before the first session ([bench/changes/PREREG.md](../bench/changes/PREREG.md)); the rows, the readings with
+their reasons and the script that gives these figures are in [bench/changes](../bench/changes).
+
+**Setup.** Claude Code 2.1.354 with Haiku 5.5, headless, in the repository as it was before a real commit, with its history up to there and its
+own instructions. 14 public repositories created after the model's knowledge ends (4 TypeScript, 3 Python, 2 Go, 2 Rust, Java, Kotlin, Swift), chosen by a rule
+and never read or used while building this. 84 commits drawn at random, whatever they changed besides code (money ran out before the last two); the request is written from the commit by a model that is not
+shown its documents. Arms: Claude Code alone (`cc`, two sessions a task), 3.3.0 as its `init --hooks` installs it, and this version as its
+`init` does.
+
+| 82 tasks | `cc` | 3.3.0 | this version | this version against `cc` |
+|---|---|---|---|---|
+| read blind: which change is more **complete** | | | 40 better, 15 worse, 27 even | **+0.29** [+0.14, +0.43], p .0004 |
+| read blind: which change is more **correct** | | | 36 better, 24 worse, 22 even | +0.16 [−0.01, +0.33], p .08 |
+| every file of the real commit covered, and tests if it had | 0.665 | 0.573 | 0.720 | +0.055 [−0.01, +0.12], p .16 |
+| tests touched, where the commit touched them (43) | 0.90 | 0.81 | **0.98** | +0.08 [+0.02, +0.16] |
+| documents and data files of the commit covered (34) | 0.41 | 0.30 | **0.60** | **+0.19** [+0.10, +0.30], p .0005 |
+| source files of the commit covered | 0.946 | 0.925 | 0.946 | 0.00 |
+| hidden tests of the commit all passed (20) | 0.65 | 0.60 | 0.75 | |
+| of the files touched, the share the commit touched | 0.886 | 0.876 | 0.763 | **−0.12** [−0.16, −0.08] |
+| cost of a session | $0.058 | $0.045 | $0.083 | ×1.42 [1.21, 1.70] |
+| … without the price step above 100,000 tokens | $0.038 | $0.035 | $0.049 | ×1.30 [1.21, 1.40] |
+| turns; wall clock | 24.1; 161 s | 23.1; 136 s | 30.5; 194 s | ×1.27; ×1.21 |
+
+(Intervals: 95 %, resampling tasks. Readings: Haiku 5.5, both orders, from −1 to +1.)
+
+- **The bar fixed beforehand was not met whole.** It asked for the first and the third row together, and the third could be chance. Where the real commit
+  changed documents or data (34 tasks) the whole change went from 0.29 to 0.44; where it did not (48), there was nothing to win (0.93 and 0.92).
+  That split was looked at afterwards.
+- **A stronger reader agrees.** Opus 5.5, with the code before the change at hand, read 28 of the pairs drawn at random, blind: more complete in 12
+  and less in 4, more correct in 9 and less in 4.
+- **3.3.0 made changes less complete than no tool at all**: −0.09 [−0.16, −0.03] on whole changes, p .015, and the blind readings lean the same way
+  (complete −0.11 [−0.26, +0.04], correct −0.12 [−0.28, +0.04]), for 0.78 of the cost. This version against 3.3.0: whole changes +0.15 [+0.07, +0.22],
+  p .001; read blind, more complete in 41 and less in 13 (+0.33 [+0.19, +0.47], p < .0001), more correct in 33 and less in 16 (+0.19 [+0.04, +0.34], p .02);
+  and 1.82 times its cost [1.50, 2.22].
+  Looked at afterwards: hiding a project's `AGENTS.md` (see the CHANGELOG; 29 tasks) is not what did it, the drop was larger where there was a
+  `CLAUDE.md` and nothing was hidden (36 tasks, 0.64 to 0.44).
+- **What it costs.** A quarter more turns, at the end, when the context is longest. And more documents than the maintainers would have touched: 48
+  in 82 sessions against 14 a round of `cc`; 42 of the 48 were not named by the review but came from its general reminder.
+- **Questions about structure are still answered from the index.** With the new instructions Haiku answered the 11 nestjs questions of `qa-nestjs-r7`
+  exactly, one session each (`rq1`): 1.3 calls to the index and 0.1 greps a question. To write a change it seldom asks: in 7 of these 82 sessions, against
+  67 of 83 with 3.3.0.
+- **The model and the way of working are one of each**: Haiku 5.5, headless, one request a session. Nothing here says how much a larger model gains.
+
+#### How it was arrived at (development, 7 other repositories)
+
+Haiku 5.5, real commits of repositories created after the model's knowledge, the same way of asking and reading. These rounds were
+looked at while the product changed, so they are not a proof; they are why it is as it is.
+
+| round | tasks | build | against Claude Code alone |
+|---|---|---|---|
+| c1 | 24, whose commit changed documents or data | everything 3.3.0 installs, and a first review at the end | documents and data covered .20 → .63; blind reading: complete +.04, **correct −.42 [−.67, −.15]** |
+| m1 | 28 drawn at random | the same with a command that ran the tests, recommended by the instructions | documents and data .30 → .64, cost ×0.62; **tests written where the commit had some .75 → .35**; correct −.18 [−.46, +.11] |
+| n1 | 50 | `G`: only a reminder at the end, the same words without anything of the repository | whole change .34 → .48, documents and data .42 → .67, tests .76 → .82; complete +.22 [.00, .45], correct −.03 |
+| n1 | 50 | `S`: only the review at the end, with what the repository knows | whole change .34 → **.54** [+.10, +.32], documents and data .42 → **.81**, tests .76 → **.95**; complete **+.28 [.08, .47]**, correct +.08; cost ×1.37 |
+| n1 | 50 | the whole new install: that review, the server, the shorter instructions | whole change .34 → .50, documents and data .42 → .73, tests .76 → .89; complete +.28 [.07, .48], correct +.01; cost ×1.57 |
+| n1 | 22 | `R`: a reviewer sub-agent with a fresh context at the end | worse than `S`: complete −.32, documents and data .49 against .84, cost ×1.41 |
+
+- **What 3.3.0 put in front of the agent made its code less right.** Four readers of a stronger model (Opus 5.5) with the code
+  before the change at hand read the 24 pairs of c1 without knowing which was which: on what is correct the tool was better in 2,
+  plain Claude Code in 10, neither in 12; Haiku's reading had never given the opposite verdict. What they pointed at: the second
+  constructor, the other way into the same behaviour, the rule that a later one overrides. Why is not proved; the sessions
+  began from the map and from `explore`, and in m1 read a quarter less text before their first edit. So nothing speaks now until
+  the change is written.
+- **Half of the gain is being asked, half is what the repository knows.** The reminder alone does part of it (`G`); the facts add the
+  tests and the documents (`S`).
+- **A measure can hide the harm it does not look at.** "Complete change" first left tests apart, and went up in the round where the
+  agents stopped writing them. The blind reading showed it.
+- **Tried and left out**: a command that runs the tests a change can reach and compares with the code before it (told of it, the agents wrote
+  fewer tests; an independent review found 15 ways for it to say something false; and in 16 plain sessions whose tests could be run it had
+  nothing to find, few to settle it: in the final test 10 of the 50 plain sessions that could be graded fail a test of the commit that
+  passed before); past commits like the task as a starting point (the first one right in 16 %); duplicated functions (0.5–5 % of
+  callables); texts taken out of the code that documents still say (right in 3 of 5, spoke in 5 commits of 150).
+
 Four rounds (88 tasks, 359 graded runs), two later comparisons on earlier tasks (83 runs), a
 round of delegated questions on 24 new ones (72 runs), rounds of real Claude Code sessions, and
 a round against three other tools (215 runs), two pilots on issues (94 runs) and a pilot of two

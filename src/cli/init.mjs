@@ -16,26 +16,22 @@ import { HELPER_NAME, claudeAgentFile } from './helper.mjs';
 
 const BLOCK_START = '<!-- graph-indexer:start -->';
 const BLOCK_END = '<!-- graph-indexer:end -->';
-// The lookup rules first, then graph-indexer for what a text search cannot answer exactly: the
-// arrangement that cost least in the fourth benchmark round (docs/AGENTIC-BENCHMARK.md). Sending
-// every read and search through graph-indexer cost more on issue fixes than the rules alone.
-const SNIPPET = `${BLOCK_START}
-## Looking code up (graph-indexer)
-- Explore in one pass: when you need several definitions or files, ask for them together — several tool calls in one message, or one search with alternatives — not one search per turn.
-- Read keyholes, not files: the function or the 50–100 lines you need (find the line first, then read that range).
-- To find where a name is defined, search for its definition line (\`def name\`, \`class Name\`, \`function name\`) across the package in one search, not directory by directory.
-- Check once: run the tests that cover your change when you are done; do not re-run a check nothing has changed.
+// What only the index answers exactly, and nothing on how to make a change. Agents find the code of a change well on their own;
+// told to start from the index, they read less around it and what they wrote was less right (docs/AGENTIC-BENCHMARK.md).
+// What a finished change left out is told at its end, by the hook. Short on purpose: long context files hurt agents.
+const snippet = (cli) => `${BLOCK_START}
+## graph-indexer
+[\`graph-indexer\`](https://github.com/MaquinaTech/graph-indexer) keeps an index of this repository that is exact where a text search is not. For questions about its structure, ask it (MCP tools, or \`${cli}\` in a shell):
+- every use of a symbol, also when other code shares its name: \`find_references\` (kind \`inherit\` for subclasses and implementations); callers of callers: \`call_graph\` with direction \`callers\` and a depth; what a changed signature reaches: \`change_impact\`; renaming everywhere: \`rename_symbol\`.
 
-The [\`graph-indexer\`](https://github.com/MaquinaTech/graph-indexer) MCP server answers what a text search cannot answer exactly:
-- Fixing an issue or bug report: make your first call \`explore\` with the names and terms the issue uses (or its text as written). It ranks the code where the names the issue uses meet (usually what you will change) and shows it with its callers, the definitions it uses and the tests to run; read further only what it leaves out.
-- Starting on any other task in code you have not read: \`explore\` with the task in words.
-- Uses of a function, method or class that other code shares a name with: \`find_references\` (exact call sites, says when the list is complete; kind \`inherit\` for subclasses and implementations). Callers of callers: one \`call_graph\` on the symbol itself with direction \`callers\` and depth 2 — not one call per caller.
-- Before changing a signature other code relies on: \`change_impact\`; after: \`check_changes\`.
-- Renaming a function, method, class or field everywhere it is used: \`rename_symbol\` (lists the edits; \`apply: true\` writes them).
+To write a change, read the code itself: the index says where things are, not how they work.
 ${BLOCK_END}`;
 
-/** The managed instructions block `init` writes to CLAUDE.md / AGENTS.md (markers included). */
-export function managedBlock() { return SNIPPET; }
+/**
+ * The managed instructions block `init` writes to CLAUDE.md / AGENTS.md (markers included). The file is shared by
+ * everyone who works on the repository, so its command is the one that runs anywhere, except with --local.
+ */
+export function managedBlock({ local = false } = {}) { return snippet(local ? cliCommand(true) : 'npx -y --prefix / graph-indexer@3'); }
 
 const AGENTS = {
     claude: { label: 'Claude Code', file: '.mcp.json', key: 'mcpServers', detect: ['.claude', 'CLAUDE.md', '.mcp.json'], instructions: 'CLAUDE.md' },
@@ -135,9 +131,9 @@ function behindLink(repo, file) {
 const BLOCK = new RegExp(`${BLOCK_START}(?:(?!${BLOCK_START})[\\s\\S])*?${BLOCK_END}`);
 const IMPORT = '@AGENTS.md';
 
-function upsertBlock(repo, name, dryRun) {
+function upsertBlock(repo, name, local, dryRun) {
     const file = behindLink(repo, path.join(repo, name));
-    const block = managedBlock();
+    const block = managedBlock({ local });
     const has = (f) => fs.existsSync(path.join(repo, f));
     const exists = fs.existsSync(file);
     const text = exists ? readRegular(file) : '';
@@ -214,32 +210,41 @@ function writeOpenCodePlugin(repo, local, dryRun) {
 }
 
 /**
- * Claude Code hooks (project .claude/settings.json), merged with existing ones: after edits the
- * edit checker runs on the edited file, after a grep for a shared identifier the definitions are
- * told apart, and sessions/subagents learn in one line that the index exists. Silent otherwise.
+ * Claude Code hooks (project .claude/settings.json), merged with existing ones: where a session starts from is noted, and
+ * an agent about to finish one that changed code is asked to go over the change, with what this repository expects with
+ * it and it lacks. Nothing is said in between.
  */
 function upsertClaudeHooks(repo, local, dryRun) {
-    const file = path.join(repo, '.claude', 'settings.json');
-    const cfg = readJson(file) ?? {};
+    const rel = '.claude/settings.json', file = path.join(repo, rel);
     const cmd = cliCommand(local);
     const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@\d+)? hook /.test(h?.command ?? '');
     const want = {
-        PostToolUse: { matcher: 'Edit|Write|MultiEdit|Grep|Bash|Read', hooks: [{ type: 'command', command: `${cmd} hook post-tool`, timeout: 10 }] },
         SessionStart: { hooks: [{ type: 'command', command: `${cmd} hook session-start`, timeout: 10 }] },
-        SubagentStart: { hooks: [{ type: 'command', command: `${cmd} hook subagent-start`, timeout: 10 }] },
+        Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 30 }] },
     };
+    // a file that is not what this expects is the user's to edit: never written over
+    const byHand = (why) => `Claude Code hooks: ${rel} ${why}, so it was left as is; add under "hooks": ${JSON.stringify(Object.fromEntries(Object.entries(want).map(([k, v]) => [k, [v]])))}`;
+    const plain = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
+    let cfg = {};
+    if (fs.existsSync(file)) {
+        const raw = readRegular(file);
+        try { if (raw.trim()) cfg = JSON.parse(raw); } catch { return byHand('has comments or is not plain JSON'); }
+        if (!plain(cfg) || (cfg.hooks !== undefined && !plain(cfg.hooks))) return byHand('is not as Claude Code writes it');
+    }
     cfg.hooks ??= {};
+    if (Object.keys(want).some(event => cfg.hooks[event] !== undefined && !Array.isArray(cfg.hooks[event]))) return byHand('has hooks that are not a list');
     const before = JSON.stringify(cfg.hooks);
-    for (const [event, entry] of Object.entries(want)) {
-        const list = (cfg.hooks[event] ?? []).map(e => ({ ...e, hooks: (e.hooks ?? []).filter(h => !ours(h)) })).filter(e => e.hooks.length);
-        list.push(entry);
-        cfg.hooks[event] = list;
+    // (earlier versions also spoke after each tool: those entries go, and nobody else's is touched)
+    for (const event of new Set([...Object.keys(cfg.hooks), ...Object.keys(want)])) {
+        const had = cfg.hooks[event] ?? [];
+        if (!Array.isArray(had)) continue;
+        const list = had.map(e => (Array.isArray(e?.hooks) && e.hooks.some(ours) ? { ...e, hooks: e.hooks.filter(h => !ours(h)) } : e)).filter((e, i) => e === had[i] || e.hooks.length);
+        if (want[event]) list.push(want[event]);
+        if (list.length || !had.length) cfg.hooks[event] = list; else delete cfg.hooks[event];
     }
     const changed = before !== JSON.stringify(cfg.hooks);
-    if (changed && !dryRun) {
-        writeInRepo(repo, file, JSON.stringify(cfg, null, 2) + '\n');
-    }
-    return `Claude Code hooks: ${changed ? 'written to' : 'already in'} .claude/settings.json (post-edit check, grep disambiguation, session line)`;
+    if (changed && !dryRun) writeInRepo(repo, file, JSON.stringify(cfg, null, 2) + '\n');
+    return `Claude Code hooks: ${changed ? 'written to' : 'already in'} ${rel} (a review at the end of each change: what this repository expects with it and it lacks)`;
 }
 
 /**
@@ -263,7 +268,8 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     const repo = path.resolve(repoArg ?? opt('--repo') ?? findRepoRoot(process.cwd()));
     const dryRun = flag('--dry-run');
     const local = flag('--local');
-    const hooks = flag('--hooks');
+    const hooks = !flag('--no-hooks');
+    const asked = flag('--hooks'); // the Claude Code hooks are always written; OpenCode's plugin only when asked for
     const noInstructions = flag('--no-instructions');
     const noHelper = flag('--no-helper');
     const noDemo = flag('--no-demo');
@@ -305,16 +311,16 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
             report.push(`Codex CLI: add to ~/.codex/config.toml →\n  [mcp_servers.graph-indexer]\n  command = "${entry.command}"\n  args = ${JSON.stringify(entry.args)}\n  cwd = "${repo}"`);
         } else if (key === 'devin') {
             const entry = serverEntry(a, { local });
-            report.push(`Devin: reads AGENTS.md${hooks ? ' and the Claude Code hooks in .claude/settings.json' : ' (and, with --hooks, the Claude Code hooks)'}; add the MCP server in Devin's MCP settings → command "${entry.command}", args ${JSON.stringify([...entry.args, '--repo', repo])}`);
+            report.push(`Devin: reads AGENTS.md${hooks ? ' and the Claude Code hooks in .claude/settings.json' : ''}; add the MCP server in Devin's MCP settings → command "${entry.command}", args ${JSON.stringify([...entry.args, '--repo', repo])}`);
         }
     }
     if (!noHelper && chosen.includes('claude')) report.push(upsertClaudeHelper(repo, dryRun));
     // Devin Desktop/CLI, Copilot CLI and Cursor also run the Claude Code hooks in .claude/settings.json
     if (hooks && (chosen.includes('claude') || chosen.includes('devin'))) report.push(upsertClaudeHooks(repo, local, dryRun));
-    if (hooks && chosen.includes('opencode')) report.push(writeOpenCodePlugin(repo, local, dryRun));
+    if (asked && chosen.includes('opencode')) report.push(writeOpenCodePlugin(repo, local, dryRun));
     if (!noInstructions) {
         const targets = [...new Set(chosen.map(k => AGENTS[k].instructions))].sort(); // AGENTS.md before the CLAUDE.md that may import it
-        for (const t of targets) report.push(`${t}: ${upsertBlock(repo, t, dryRun)} graph-indexer instructions block`);
+        for (const t of targets) report.push(`${t}: ${upsertBlock(repo, t, local, dryRun)} graph-indexer instructions block`);
     }
     // keep the index out of version control
     const gi = path.join(repo, '.gitignore');
@@ -325,8 +331,7 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     }
     process.stdout.write(`graph-indexer init ${dryRun ? '(dry run) ' : ''}in ${repo}\n  ${report.join('\n  ')}\n\n` +
         `Other agents (Claude Desktop, JetBrains AI Assistant, Cline): add an MCP server with command "npx" and args ${JSON.stringify([...NPX_ARGS, 'serve', '--repo', repo])}.\n` +
-        (dryRun || noDemo ? `Build the index now with: npx ${NPX_ARGS.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')} index   (the server also builds it on first start)\n` : '') +
-        (hooks ? '' : `Optional: graph-indexer init --hooks adds Claude Code hooks (edit check after each edit, grep disambiguation).\n`));
+        (dryRun || noDemo ? `Build the index now with: npx ${NPX_ARGS.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')} index   (the server also builds it on first start)\n` : ''));
     if (dryRun || noDemo) return;
     // build the index now (the server would on first start) and show what it answers here
     const { CodeIntel } = await import('../query/intel.mjs');

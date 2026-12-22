@@ -7,7 +7,7 @@
  * connects to a local socket (tens of milliseconds). When no resident answers, it runs the full
  * hook through npx once, which also starts a resident for the next calls.
  *
- *   node gi-hook.mjs post-tool|session-start|subagent-start   (hook payload on stdin)
+ *   node gi-hook.mjs session-start|stop   (hook payload on stdin)
  *
  * The socket location must match socketPath() in graph-indexer's src/cli/resident.mjs.
  */
@@ -93,9 +93,8 @@ async function main() {
     let input = {};
     try { input = JSON.parse(raw || '{}'); } catch { return; }
     const root = findRepoRoot(input.cwd || process.cwd());
-    // the resident answers with its own environment: what this one says about the map travels in the payload
-    if (process.env.GRAPH_INDEXER_MAP === '0') input.graph_indexer_map = false;
-    const reply = await ask(root, { op: 'hook', event, input }, 2500);
+    // (a finished change is set against the repository's whole history and documentation)
+    const reply = await ask(root, { op: 'hook', event, input }, event === 'stop' ? 15_000 : 2500);
     if (reply) { if (reply.out) process.stdout.write(reply.out + '\n'); return; }
     // no resident yet: the full hook through npx (it starts one for the next calls); --prefix keeps
     // npx from running a graph-indexer that the repository ships in its own node_modules
@@ -112,6 +111,6 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-    const timer = setTimeout(() => process.exit(0), 9000); // fail open before the host's 10 s timeout
+    const timer = setTimeout(() => process.exit(0), process.argv[2] === 'stop' ? 25_000 : 9000); // fail open before the host's own timeout (30 s for stop, 10 s for the rest)
     main().catch(() => { /* fail open */ }).finally(() => clearTimeout(timer));
 }

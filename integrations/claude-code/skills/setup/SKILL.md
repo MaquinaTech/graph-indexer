@@ -18,8 +18,9 @@ allow plugins to start local programs, so the user must approve this step.
    `--prefix /` makes npx run only the published package, never a copy shipped inside the repository.
    The version is pinned on purpose: update it by hand when a newer graph-indexer is released.
 
-3. Optional, with the user's consent: `npx -y --prefix / graph-indexer@3.3.0 init --hooks` also writes the
-   Claude Code hooks (an edit check after each edit, grep disambiguation) to `.claude/settings.json`.
+3. Recommended, with the user's consent: `npx -y --prefix / graph-indexer@3.3.0 init` also writes the Claude Code
+   hooks to `.claude/settings.json`: a review at the end of each change, with the tests, documents and other files that
+   this repository usually changes along with it and it lacks.
 4. Restart Claude Code, or run `/mcp`, and confirm `graph-indexer` is connected.
 
 Then use `find_references`, `call_graph`, `change_impact`, `read_code` and `check_changes`, or delegate

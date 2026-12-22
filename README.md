@@ -28,12 +28,20 @@
 
 ## What it does
 
-Graph Indexer parses your repository with tree-sitter and keeps a structural index of it:
-every definition, every reference bound to the definition it actually points at, the call
-graph, inheritance, imports, and which tests exercise what. Coding agents (Claude Code,
-Cursor, VS Code Copilot, Codex, Gemini CLI, OpenCode, Kilo Code, Junie, Zed, Devin, …) query it
-through [Model Context Protocol](https://modelcontextprotocol.io) tools, the CLI and hooks
-instead of reading whole files and grepping.
+Graph Indexer knows two things about your repository that a coding agent does not see by reading a few files, and
+gives each at the moment it is worth something:
+
+- **Before an agent hands over a change, what the change is missing.** The repository's history and its index say what
+  goes with such a change here: the tests that commits to this code come with, the other languages of a
+  catalog, the changelog, the document that describes the behaviour, the call that no longer fits. When Claude Code is
+  about to finish, a hook asks it to go over its change and names what is not in it. Nothing is said while it works.
+- **When someone asks, where something really is used.** It parses the repository with tree-sitter and keeps a structural
+  index: every definition, every reference bound to the definition it actually points at, the call graph, inheritance,
+  imports, and which tests exercise what. Coding agents (Claude Code, Cursor, VS Code Copilot, Codex, Gemini CLI,
+  OpenCode, Kilo Code, Junie, Zed, Devin, …) query it through [Model Context Protocol](https://modelcontextprotocol.io)
+  tools and the CLI.
+
+What the index answers:
 
 - **Answers are exact, not guesses.** `find_references` binds each use through scopes,
   imports and inferred receiver types, so it lists the callers of *this* `get` and not of every
@@ -53,8 +61,13 @@ instead of reading whole files and grepping.
 
 ## Benchmarks at a glance
 
-Every number below is graded by the compiler or type checker of the language, or by the hidden
-tests of a real fix, never by a model; [Measured results](#measured-results) has the details.
+The first number is a blind reading by a model, checked against a stronger one; every other is graded by the compiler or
+type checker of the language, or by the hidden tests of a real fix. [Measured results](#measured-results) has the details.
+
+- **Changes come out more complete, and no less right.** 82 real commits of 14 repositories younger than the model and never used to
+  build this: read blind against the change the maintainers merged, Claude Code (Haiku 5.5) with graph-indexer had made the more complete
+  change in 40 and Claude Code alone in 15 (27 even), the more correct one in 36 against 24. It cost 1.4 times as much, and one of the two bars
+  fixed beforehand was not met: [the whole result](#the-review-at-the-end-of-a-change).
 
 - **Exact where other code tools guess.** Asked where ~150 random symbols are used, graph-indexer's
   list is entirely right for 91–93% of them; CodeGraph's for 48–51%, codebase-memory-mcp's for
@@ -102,18 +115,17 @@ with your profile folder.
 Code, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json`, `opencode.json` for
 OpenCode and Kilo Code, `.junie/mcp/mcp.json`, `.zed/settings.json`; it prints the Codex TOML
 and Devin's server entry), merges instead of overwriting other servers, adds `.graph-indexer/`
-to `.gitignore`, and adds a short block to `CLAUDE.md` / `AGENTS.md` on how to look code up.
+to `.gitignore`, and adds a short block to `CLAUDE.md` / `AGENTS.md` on what to ask the index.
 For Claude Code it also writes a structural helper, `.claude/agents/code-structure.md`: a
 read-only sub-agent on a small model that answers call-site, caller, subclass and impact
 questions from the index, so the main agent can hand them off and get back only the list (the
-Claude Code plugin ships it too (`integrations/claude-code`; the full plugin with hooks is `integrations/claude-code-local`)). `--hooks` adds the Claude Code hooks to `.claude/settings.json`,
-which Devin, Copilot CLI and Cursor also run, and the OpenCode / Kilo Code plugin that appends the
-same context to their tool output. With the hooks a session in a repository of up to a few hundred
-files starts with a map of every file that holds code and its main definitions (about 1,500
-tokens), so the agent does not spend its first searches finding out what is where;
-`GRAPH_INDEXER_MAP=0` leaves the map out. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`,
-`--all`, `--hooks`, `--local` (use this checkout instead of `npx`), `--dry-run`,
-`--no-instructions`, `--no-helper`.
+Claude Code plugin ships it too (`integrations/claude-code`; the full plugin with hooks is `integrations/claude-code-local`)).
+
+It also writes two Claude Code hooks to `.claude/settings.json`: one that notes where a session starts and says nothing,
+and the review at the end of a change. Your own hooks stay as they are, and a settings file it cannot read is left
+alone, with what to add printed. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`, `--all`,
+`--local` (use this checkout instead of `npx`), `--dry-run`, `--no-instructions`, `--no-helper`, `--no-hooks`; `--hooks`
+adds the OpenCode / Kilo Code plugin, which appends context to their tool output.
 
 In Claude Code (2.1.275 or later), the plugin installs in one step:
 
@@ -217,6 +229,34 @@ with grep.
 
 All numbers come from scripts in [`bench/`](bench) on public repositories pinned to exact
 commits; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the methodology and how to reproduce them.
+
+### The review at the end of a change
+
+82 real commits, drawn at random from 14 public repositories created after the model's knowledge ends and never used while building this
+(TypeScript, Python, Go, Rust, Java, Kotlin, Swift). The agent gets a request written from the commit and the repository as it was
+before; the protocol was fixed before the first session.
+
+| Claude Code with Haiku 5.5 | alone | with graph-indexer | |
+|---|---|---|---|
+| more complete change, read blind | 15 | **40** (27 even) | +0.29 (0.14–0.43) on a scale from −1 to +1 |
+| more correct change, read blind | 24 | 36 (22 even) | +0.16 (−0.01–0.33) |
+| documents and data files of the commit covered | 41% | **60%** | +19 points (10–30) |
+| tests, where the commit had them | 90% | 98% | +8 points (2–16) |
+| every file of the commit covered | 66% | 72% | +6 points (−1–12): could be chance |
+| files touched that the commit touched too | 89% | 76% | it touches more documents than the maintainers did |
+| cost; wall clock | $0.058; 161 s | $0.083; 194 s | 1.42 (1.21–1.70); 1.21 |
+
+- The bar fixed beforehand asked for the first and the fifth row together. The fifth did not reach it.
+- A stronger model with the code at hand read 28 of the pairs, blind: more complete in 12 and less in 4, more correct in 9 and less in 4.
+- **Version 3.3.0 made changes less complete than no tool**: with everything it installed they covered every file of the commit in 57% of the
+  tasks, against 66% (p .015). It spoke while the agent worked: a map at the start, notes after searches, reads and edits. That is gone.
+- In development, the same reminder without anything of the repository in it did about half of this; the other half is what the history and the
+  index know.
+
+The protocol, every row and the script that gives these figures are in [bench/changes](bench/changes); what was tried on the way, in
+[docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions).
+
+### What the index answers
 
 **References vs the TypeScript compiler.** For 400 randomly sampled functions, methods, classes
 and interfaces of nestjs, the references each system reports are compared with the compiler's
@@ -403,7 +443,7 @@ Where a symbol's name occurs in code the parser could not read, `find_references
 The CLI runs the same tools, which is handy for scripts and for checking what an agent sees:
 
 ```text
-graph-indexer init [--repo DIR] [--agents …] [--all] [--hooks] [--local] [--dry-run] [--no-instructions] [--no-helper]
+graph-indexer init [--repo DIR] [--agents …] [--all] [--local] [--dry-run] [--no-hooks] [--no-instructions] [--no-helper] [--hooks]
 graph-indexer serve [--repo DIR]            MCP server on stdio
 graph-indexer index [--repo DIR]            build or update the index
 graph-indexer status [--repo DIR]
@@ -453,11 +493,10 @@ requests from forks GitHub grants no write token, so the report goes to the job 
 ## Privacy and security
 
 Everything runs locally. graph-indexer makes no network calls, runs no code from the repository
-it indexes (the only subprocesses are read-only git commands: `rev-parse`, `ls-files`, `diff`
-and `log`), talks
-to the agent over stdio only, and never reads outside the repository: tool paths are resolved
-through the index, and symlinks pointing outside the repository are ignored. See
-[SECURITY.md](SECURITY.md).
+it indexes (the only subprocesses are read-only git commands, listed in [SECURITY.md](SECURITY.md)), talks
+to the agent over stdio only, and reads nothing outside the repository (tool paths are resolved through the index, and
+symlinks that point out of it are ignored) but, for the review at the end, which tools the session's own transcript says it
+called. See [SECURITY.md](SECURITY.md).
 
 ## Upgrading from 2.x
 

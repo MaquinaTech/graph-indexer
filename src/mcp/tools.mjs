@@ -209,9 +209,9 @@ export const LEGACY_TOOLS = [
 
 // loaded up front even when the client defers MCP tools behind a tool search: the one tool agents
 // called in real sessions (docs/AGENTIC-BENCHMARK.md, rt1–rt2); every loaded definition is re-read
-// on every turn, so the others wait behind the client's tool search.
-// `explore` joins it as the one call that opens a task (docs/PLAN-REFERENCIA.md §1.1; unmeasured).
-const ALWAYS_LOAD = new Set(['find_references', 'explore']);
+// on every turn, so the others wait behind the client's tool search. `explore` was here too, as the call
+// that opens a task: agents that opened their tasks with it read less of the code around and changed it less correctly.
+const ALWAYS_LOAD = new Set(['find_references']);
 for (const t of [...TOOLS, ...LEGACY_TOOLS]) {
     // a rename rewrites existing lines: not read-only, and not merely additive
     t.annotations = WRITING_TOOLS.has(t.name)
@@ -231,7 +231,7 @@ export function readOnlyTool(t) {
 
 export const READ_ONLY_INSTRUCTIONS = (s) => s.replace('rename_symbol lists the edits and, with apply, writes them', 'rename_symbol lists the edits (this server is read-only: it writes none)');
 
-export const SERVER_INSTRUCTIONS = `A live structural index of this repository (definitions, references bound through scopes, imports and receiver types, call graph, tests), re-synced before every answer. To start on a task in unfamiliar code, explore gives the relevant code, its callers, the definitions it uses and its tests in one call. Keep reading and searching text with your own tools; use this for what text search cannot answer exactly: the uses of a symbol that other code shares a name with (find_references), callers of callers (call_graph), what a signature change reaches (change_impact) and what your edit broke (check_changes). To rename a definition with its uses, imports and overrides in one step, rename_symbol lists the edits and, with apply, writes them. Answers state what the index cannot see.`;
+export const SERVER_INSTRUCTIONS = `An exact, live index of this repository's structure (definitions, references bound through scopes, imports and receiver types, call graph, tests), re-synced before every answer. Read and search the code with your own tools, above all to write a change; ask this for what a text search cannot answer exactly: every use of a symbol, also when other code shares its name (find_references), callers of callers (call_graph), what a signature change reaches (change_impact), what an edit broke (check_changes). To rename a definition with its uses, imports and overrides in one step, rename_symbol lists the edits and, with apply, writes them. Answers state what the index cannot see.`;
 
 // ── handlers ─────────────────────────────────────────────────────────────────────
 
@@ -1859,17 +1859,6 @@ function directoryMap(intel, rel, budgetChars) {
         .sort((a, b) => b.w - a.w || (a.l.path < b.l.path ? -1 : a.l.path > b.l.path ? 1 : a.i - b.i));
     for (const r of rest) if (r.l.take === r.i) give(r.l); // in the order of its line: one that did not fit ends it
     return [head, ...out.map(l => `${l.label}${l.items.slice(0, l.take).map(i => i.text).join(', ')}${l.take < l.items.length ? (l.take ? ', …' : '…') : ''}`)].join('\n');
-}
-
-/**
- * The map a session starts with: every file that holds code with its main definitions, when they all fit in
- * `maxTokens` (null otherwise, and when there is no code). Agents given it before their first turn took about a third
- * fewer turns to find where a change goes in repositories of up to a few hundred files, and named the right file
- * among their first five as often or more. In larger ones the map by directory took as many turns and more tokens:
- * those get it from `outline` when they ask.
- */
-export function repositoryMap(intel, maxTokens = 1500) {
-    return coverageMap(intel, '', maxTokens * 4);
 }
 
 async function toolOutline(intel, { path: p = '', focus = null, max_tokens = 1500 }) {

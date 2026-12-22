@@ -11,7 +11,7 @@ import { Store } from '../store/db.mjs';
 import { Indexer } from '../index/indexer.mjs';
 import { SearchEngine } from '../search/search.mjs';
 import { computeCentrality, loadGraph } from '../index/graph.mjs';
-import { confidenceLabel } from '../index/resolver.mjs';
+import { confidenceLabel, familyOf } from '../index/resolver.mjs';
 import { dataDir, withinRoot, isRevision, DATA_DIR_NAME } from '../util/paths.mjs';
 import { isConstructor } from '../parse/languages.mjs';
 import { sigArity, sigParamTypes, simpleParamType } from '../parse/arity.mjs';
@@ -820,15 +820,17 @@ export class CodeIntel {
         return out;
     }
 
-    /** Tests related to files by naming convention (foo.ts ↔ foo.test.ts / test_foo.py / foo_test.go). */
+    /** Tests related to files by naming convention (foo.ts ↔ foo.test.ts / test_foo.py / foo_test.go), in a language that can test them. */
     conventionTests(files) {
         const out = new Set();
         for (const f of files) {
             const base = path.posix.basename(f).replace(/\.[^.]+$/, '');
             const stem = base.replace(/\.(test|spec)$/, '');
-            const rows = this.store.all(`SELECT path FROM files WHERE is_test = 1 AND (path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ?)`,
+            const lang = this.store.get('SELECT lang FROM files WHERE path = ?', f)?.lang;
+            const rows = this.store.all(`SELECT path, lang FROM files WHERE is_test = 1 AND (path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ?)`,
                 `%/${stem}.test.%`, `%/${stem}.spec.%`, `%test_${stem}.%`, `%/${stem}_test.%`, `%/${stem}Test.%`);
-            for (const r of rows) out.add(r.path);
+            // the same component ported to another language has a test of the same name
+            for (const r of rows) if (!lang || r.lang === lang || (familyOf(lang) && familyOf(r.lang) === familyOf(lang))) out.add(r.path);
         }
         return [...out];
     }

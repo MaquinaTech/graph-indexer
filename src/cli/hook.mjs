@@ -14,12 +14,16 @@
  *                   while the agent is crawling (three or more searches and reads since its last
  *                   edit): after a read, where the names used in the lines it read are defined, and
  *                   after a grep for a name several definitions share, which definition is which
- *   session-start   one line saying the index exists (builds it in the background if missing), plus
- *                   the lookup rules when the repository's instruction files do not carry them, and
- *                   the map of the repository when every file that holds code fits in it (with its
- *                   main definitions): what an agent otherwise spends its first searches finding
- *                   out. A larger repository gets no map here (one by directory saved no turns)
- *   subagent-start  the line and the lookup rules, for subagents that do not read CLAUDE.md/AGENTS.md
+ *   session-start   says nothing: notes where the session starts from, and builds a missing index in the background
+ *   subagent-start  says nothing (earlier versions wrote this hook)
+ *   stop            when the agent is about to finish a session that changed code: a review of the change, asked for once,
+ *                   with what this repository knows and the change lacks. What the edits leave broken; tests, where
+ *                   changes to that code come with them; the files usually changed along with the ones changed
+ *                   (src/query/companions.mjs); the documentation that describes what changed (documents.mjs)
+ *
+ * `init` writes the first and the last, and nothing in between. What `post-tool` adds is for hosts without a hook at the
+ * end (the OpenCode plugin) and for installations of earlier versions: told where to look while they work, agents read
+ * less of the code around what they change, and change it less correctly (docs/AGENTIC-BENCHMARK.md).
  *
  * Staying quiet until the agent is crawling matters: context added to every search made "where is
  * X" questions dearer in other projects' measurements. Fail-open by design: any error, timeout or
@@ -33,19 +37,21 @@ import { safeText } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findRepoRoot, dataDir, DATA_DIR_NAME, readRepoFile } from '../util/paths.mjs';
+import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
 import { gitSync } from '../util/git.mjs';
+import { MAX_FILES } from '../query/companions.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
-// a session's first context: the line and the rules, and the map (hosts cut what a hook adds at about 10,000 characters)
-const MAX_SESSION = 2500, MAP_TOKENS = 1500;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write', 'apply_patch', 'replace', 'write_file']);
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);
 const SHELL_TOOLS = new Set(['Bash', 'shell', 'Shell', 'run_shell_command', 'exec_command']);
+// what a finished change is told: a few lines, and nothing about a change this large (a merge, a checkout of another branch)
+const MAX_STOP = 3000, MAX_STOP_FILES = 60;
 // navigation calls since the last edit from which the agent counts as crawling
 const CRAWL = 3;
 const DEF_SEARCH = /\b(def|class|function|func|fn|interface|struct|trait|enum|type)\s+(\\?\(?)?\w/;
@@ -215,6 +221,28 @@ function localIndex(root) {
     };
 }
 
+/** What the edit checker found broken, a line each. */
+function problemLines(r) {
+    if (r.error) return [];
+    const lines = [];
+    for (const e of r.syntax.slice(0, 3)) lines.push(`${e.path}:${e.line} has a new syntax error (${e.missing ? `missing ${e.missing}` : 'unexpected code'}): ${e.text.slice(0, 100)}`);
+    for (const a of r.arity.slice(0, 4)) {
+        const sites = a.sites.slice(0, 4).map(x => `${x.path}:${x.line} (passes ${x.keyword ? `${x.keyword}=` : x.argc.n})`).join(', ');
+        lines.push(a.newCall ? `The call at ${sites} does not fit ${a.target}, which takes ${a.is} argument(s).`
+            : a.keyword ? `${a.target} no longer takes a keyword that ${a.sites.length} of its ${a.total} call sites pass: ${sites}${a.sites.length > 4 ? ', …' : ''}.`
+            : `${a.target} now takes ${a.is} argument(s) (was ${a.was}); ${a.sites.length} of its ${a.total} call sites no longer fit: ${sites}${a.sites.length > 4 ? ', …' : ''}.`);
+    }
+    for (const m of (r.imports ?? []).slice(0, 3)) {
+        lines.push(`${m.path} was ${m.movedTo ? `moved to ${m.movedTo}` : 'deleted'} but ${m.total} import(s) still use its old path: ${m.sites.slice(0, 4).map(x => `${x.path}:${x.line}`).join(', ')}${m.total > 4 ? ', …' : ''}.`);
+    }
+    for (const m of r.removed.slice(0, 3)) {
+        const at = [...m.uses, ...m.imports];
+        const uses = at.slice(0, 4).map(u => `${u.path}:${u.line}`).join(', ');
+        lines.push(`${m.qname} no longer exists in ${m.path} but is still used ${m.total + m.imports.length} time(s): ${uses}${m.total + m.imports.length > 4 ? ', …' : ''}.`);
+    }
+    return lines;
+}
+
 async function afterEdit(root, input, acquire, files = null) {
     if (!files) {
         const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path ?? input.tool_input?.path ?? null;
@@ -230,22 +258,7 @@ async function afterEdit(root, input, acquire, files = null) {
         const { checkChanges } = await import('../query/check.mjs');
         const r = await checkChanges(intel, { files, tests: false });
         if (r.error) return null;
-        const lines = [];
-        for (const e of r.syntax.slice(0, 3)) lines.push(`${e.path}:${e.line} has a syntax error introduced since the last commit (${e.missing ? `missing ${e.missing}` : 'unexpected code'}): ${e.text.slice(0, 100)}`);
-        for (const a of r.arity.slice(0, 4)) {
-            const sites = a.sites.slice(0, 4).map(x => `${x.path}:${x.line} (passes ${x.keyword ? `${x.keyword}=` : x.argc.n})`).join(', ');
-            lines.push(a.newCall ? `The call at ${sites} does not fit ${a.target}, which takes ${a.is} argument(s).`
-                : a.keyword ? `${a.target} no longer takes a keyword that ${a.sites.length} of its ${a.total} call sites pass: ${sites}${a.sites.length > 4 ? ', …' : ''}.`
-                : `${a.target} now takes ${a.is} argument(s) (was ${a.was}); ${a.sites.length} of its ${a.total} call sites no longer fit: ${sites}${a.sites.length > 4 ? ', …' : ''}.`);
-        }
-        for (const m of (r.imports ?? []).slice(0, 3)) {
-            lines.push(`${m.path} was ${m.movedTo ? `moved to ${m.movedTo}` : 'deleted'} but ${m.total} import(s) still use its old path: ${m.sites.slice(0, 4).map(x => `${x.path}:${x.line}`).join(', ')}${m.total > 4 ? ', …' : ''}.`);
-        }
-        for (const m of r.removed.slice(0, 3)) {
-            const at = [...m.uses, ...m.imports];
-            const uses = at.slice(0, 4).map(u => `${u.path}:${u.line}`).join(', ');
-            lines.push(`${m.qname} no longer exists in ${m.path} but is still used ${m.total + m.imports.length} time(s): ${uses}${m.total + m.imports.length > 4 ? ', …' : ''}.`);
-        }
+        const lines = problemLines(r);
         if (!lines.length) return null;
         return `graph-indexer check after this edit:\n- ${lines.join('\n- ')}\n(check_changes lists everything, including the tests to run.)`;
     } finally { ix.release(); }
@@ -367,30 +380,68 @@ function shellEdits(root, state) {
     return changed;
 }
 
-// the lookup rules, for sessions and subagents whose instruction files do not carry them
-const RULES = `How to look code up in this repository (graph-indexer):
-- Several things at once: several tool calls in one message, or one search with alternatives — not one search per turn.
-- The function or the 50–100 lines you need, not whole files; to find a definition, search for its definition line (\`def name\`, \`class Name\`) across the package in one search.
-- Exact uses of a function or class, even when other code shares its name: find_references (\`npx -y --prefix / graph-indexer@3 refs NAME\` in a shell). Before changing what other code relies on: change_impact; when you are done: check_changes, then run the tests it names, once.`;
-
-async function sessionLine(root, { rules = false, map = false, acquire }) {
-    if (!hasIndex(root)) return null; // being built in the background (spawnResident); say nothing yet
+/**
+ * The review of a finished change, asked for when the agent is about to stop: the request again, and what this repository
+ * expects with such a change and it lacks. Which files changed makes the history precise, and the agent's own
+ * summary finds the documentation. Only the session's own work is spoken of (session.mjs). Nothing is said when it changed no
+ * code, when the agent is already going on because of a hook or ends by asking something, and when all there is to
+ * name has been named.
+ */
+async function beforeStop(root, input, acquire) {
+    if (input.stop_hook_active || /\?[\s*_)"'”]*$/.test(String(input.last_assistant_message ?? ''))) return null;
+    const state = sessionState(input);
+    const { sessionChanges, onlyLooked } = await import('./session.mjs');
+    const { base, files, present } = await sessionChanges(root, state.st.start);
+    if (!files.length || files.length > MAX_STOP_FILES) return null;
+    const { kindOfFile, recentChanges, usualCompanions, usualLines, testsUsual } = await import('../query/companions.mjs');
+    if (!files.some(f => kindOfFile(f.path) === 'code') || onlyLooked(input.transcript_path)) return null;
+    // this runs at the end of every turn: a change that is as it was at the last one has been looked at
+    const at = (p) => { try { return fs.statSync(path.join(root, p)).mtimeMs; } catch { return 0; } };
+    const mark = crypto.createHash('sha1').update(`${base}\n${[...present].sort().map(p => `${p} ${at(p)}`).join('\n')}`).digest('hex');
+    if (state.st.looked === mark) return null;
+    state.st.looked = mark;
+    state.save();
+    const { documentsOf, documentLines, describes } = await import('../query/documents.mjs');
+    const told = new Set(state.st.told ?? []);
+    const history = recentChanges(root, { from: base });
+    const exists = (p) => fs.existsSync(path.join(root, p));
+    const tracked = String(gitSync(root, ['ls-files', '-z', '--', '*.md', '*.mdx', '*.markdown']).stdout ?? '').split('\0').filter(p => p && !present.has(p));
+    const docs = documentsOf(root, files, { base, history, documents: tracked, message: String(input.last_assistant_message ?? '') }).filter(d => !told.has(d.path));
+    // (a document that describes behaviour is weighed by what it says too: documentsOf)
+    let tests = [...present].some(p => kindOfFile(p) === 'test') ? null : testsUsual(files, history, exists);
+    if (tests && told.has(TESTS + tests.with)) tests = null;
+    const usual = usualCompanions(files, history, exists).filter(c => !present.has(c.path) && !told.has(c.path) && !describes(c.path) && !(tests && c.kind === 'test'));
+    let broken = [];
     const ix = await acquire();
-    if (!ix) return null;
-    const { intel } = ix;
-    try {
-        const st = intel.stats();
-        const line = `graph-indexer has a live index of this repository (${st.files} files, ${st.symbols} symbols). Its MCP tools answer with exact locations: explore (the code relevant to a task, its callers, the definitions it uses and its tests, in one call), find_references (exact uses, even when other code shares the name), change_impact (what a change affects and which tests to run), check_changes (what an edit broke, and the closest tests), call_graph, read_code (symbols or ranges by name, with where each name they use is defined), search_text, search_code and outline.`;
-        // the managed block of `init` already carries the rules; otherwise add them
-        const carried = ['CLAUDE.md', 'AGENTS.md'].some(f => (readRepoFile(root, f) ?? '').includes('<!-- graph-indexer:start -->'));
-        const text = rules || !carried ? `${line}\n${RULES}` : line;
-        if (!map) return { text };
-        let made = null;
-        // a map that could not be made leaves the line above as it is
-        try { made = (await import('../mcp/tools.mjs')).repositoryMap(intel, MAP_TOKENS); } catch { /* no map */ }
-        return { text, map: made };
-    } finally { ix.release(); }
+    if (ix) {
+        try {
+            const { checkChanges } = await import('../query/check.mjs');
+            const report = await checkChanges(ix.intel, { base, files: files.map(f => f.path), tests: !!tests, closest: !!tests });
+            broken = problemLines(report).filter(l => !told.has(unnumbered(l)));
+            if (tests) tests.tests = [...new Set([...(report.closest ?? []).slice(0, 2), ...tests.tests])].slice(0, 3);
+        } catch { /* the rest still says something */ } finally { ix.release(); }
+    }
+    const facts = [];
+    const list = (head, lines) => { if (lines.length) facts.push(head, ...lines.map(l => `- ${l}`)); };
+    list('Still broken by the change:', broken);
+    if (tests) list('Tests:', [`changed in ${tests.together} of the last ${tests.of} commits that changed ${tests.how === 'file' ? tests.with : `code ${tests.how === 'repo' || tests.with === '.' ? 'here' : `in ${tests.with}/`}`} (the latest: ${tests.sha.slice(0, 9)}), and none is in this change.${tests.tests.length ? ` The closest: ${tests.tests.join(', ')}` : ''}`]);
+    list('Usually changed along with what changed in this session, and not changed now:', usualLines(usual));
+    list('Documentation that describes what changed, in case it is now out of date or incomplete (file, line and heading):', documentLines(docs));
+    if (tests || usual.length) facts.push(`(Counted over commits of at most ${MAX_FILES} files.)`);
+    if (!facts.length && told.has(ASKED)) return null;
+    state.st.told = [...told, ASKED, ...(tests ? [TESTS + tests.with] : []), ...broken.map(unnumbered), ...usual.map(c => c.path), ...docs.map(d => d.path)].slice(-400);
+    state.save();
+    const committed = base !== String(gitSync(root, ['rev-parse', '--verify', '-q', 'HEAD'], { timeout: 1500 }).stdout ?? '').trim();
+    const fresh = files.some(f => f.untracked) ? ' and the new files' : '';
+    return ['graph-indexer, before you finish. Go over the change as a maintainer of this repository would:',
+        `1. The request, sentence by sentence, against \`git diff ${committed ? base.slice(0, 9) : 'HEAD'}\`${fresh}: is anything missing, or done otherwise than asked?`,
+        `2. What has to follow the change: tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed.${facts.length ? ' The history and the index of this repository point to:' : ''}`,
+        ...facts,
+        `Do what belongs to this change${facts.length ? ', the way the repository does it (`git show` of a commit named has an example)' : ''}, and leave alone what does not. Say in a document only what the code now does. Then end with the summary of the whole change.`].join('\n');
 }
+const ASKED = '\0asked', TESTS = '\0tests ';
+/** A line about a place without its numbers: the same problem, wherever other edits move it. */
+const unnumbered = (l) => l.replace(/\d+/g, '#');
 
 /**
  * One hook call: what the hook prints (in the calling host's format), or null. `acquire()` gives
@@ -423,13 +474,19 @@ export async function handleHook(event, input, { root, acquire }) {
             state.save();
             if (changed.length) text = await afterEdit(root, input, acquire, changed);
         }
-    } else if (event === 'session-start' || event === 'subagent-start') {
-        name ??= event === 'session-start' ? 'SessionStart' : 'SubagentStart';
-        // the map goes to the session itself; what a subagent gains from one has not been measured
-        const s = await sessionLine(root, { rules: event === 'subagent-start', map: event === 'session-start' && input.graph_indexer_map !== false, acquire });
-        if (!s) return null;
-        const head = safeText(s.text).slice(0, MAX_SESSION);
-        return format(name, s.map ? `${head}\n\n${s.map}` : head, input, MAX_SESSION + 2 + MAP_TOKENS * 4);
+    } else if (event === 'stop') {
+        const context = await beforeStop(root, input, acquire);
+        return format(name ?? 'Stop', context, input, MAX_STOP);
+    } else if (event === 'session-start') {
+        // nothing is said: where the session starts from is noted, what `stop` tells its change from. One that is compacted
+        // goes on from where it was; one that is resumed starts again, others may have worked in between
+        const state = sessionState(input);
+        if (input.source === 'compact' && state.st.start) return null;
+        const { noteStart } = await import('./session.mjs');
+        state.st.start = noteStart(root);
+        if (input.source !== 'resume') { state.st.told = []; delete state.st.looked; }
+        state.save();
+        return null;
     }
     return format(name, text, input, MAX_CONTEXT);
 }
@@ -455,16 +512,15 @@ function spawnResident(root, event) {
 }
 
 export async function runHook(event, { repo = null, version = null } = {}) {
-    const deadlineMs = event === 'post-tool' ? 4000 : 3000;
+    const deadlineMs = event === 'stop' ? 20_000 : event === 'post-tool' ? 4000 : 3000;
     const timer = setTimeout(() => process.exit(0), deadlineMs); // fail open: never hold the agent up
     try {
         const input = await readStdin();
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
         const root = findRepoRoot(repo || input.cwd || process.cwd());
-        if (process.env.GRAPH_INDEXER_MAP === '0') input.graph_indexer_map = false; // read here: a resident process has its own environment
         const { askResident, residentRequired } = await import('./resident.mjs');
-        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
+        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 15_000 : 2000 });
         let out = null;
         if (reply) out = reply.out;
         else if (!residentRequired()) {

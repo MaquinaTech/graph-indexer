@@ -29,6 +29,7 @@
 import { unsafeName } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
 import { codeSpecForPath as specForPath, isConstructor } from '../parse/languages.mjs'; // documentation is not checked
 import { prepareLanguage, extractFile, parseSource } from '../parse/extract.mjs';
 import { paramArity, paramKeywords, callAt, callArgc, callKeywords, fits, describeArity } from '../parse/arity.mjs';
@@ -37,6 +38,7 @@ import { escapeRegExp } from '../util/regex.mjs';
 import { readRepoFile, isRevision } from '../util/paths.mjs';
 import { MAX_FILE_BYTES, diskName, ignoredAmong } from '../index/discover.mjs';
 import { gitSync, diffHeaderPath } from '../util/git.mjs';
+import { kindOfFile, recentChanges, together } from './companions.mjs';
 
 const CALLABLE = new Set(['function', 'method', 'constructor']);
 // languages where a call may pass fewer arguments than the definition declares (the rest are
@@ -59,7 +61,7 @@ function git(root, args) {
 }
 
 /** Changed files vs base with their changed (new-side) line ranges; untracked files count whole. */
-function changedFiles(root, base) {
+export function changedFiles(root, base) {
     const out = new Map();
     const diff = git(root, ['diff', '--relative', '-U0', '--no-color', '--no-renames', base, '--']);
     if (diff === null) return null;
@@ -103,7 +105,7 @@ function changedFiles(root, base) {
         tracked ??= new Map((git(root, ['ls-files', '-z']) ?? '').split('\0').filter(Boolean).map(t => [t.toLowerCase(), t]));
         const was = tracked.get(f.toLowerCase());
         if (was && was !== f && diskName(root, was) === f) res.set(f, { ranges: [], status: 'M', was });
-        else res.set(f, { ranges: [[1, 1e9]], status: 'A' });
+        else res.set(f, { ranges: [[1, 1e9]], status: 'A', untracked: true });
     }
     return res;
 }
@@ -131,6 +133,20 @@ function defNodeAt(tree, s) {
         if (n.endPosition.row === s.endLine - 1) best = n;
     }
     return best;
+}
+
+/**
+ * Whether TypeScript the grammar stumbles on is right all the same (``db<{ a: string }[]>`select` `` is): Node's own reader says. null:
+ * another language, or JSX, which it does not read.
+ */
+function readsFine(rel, src) {
+    if (!/\.[cm]?ts$/.test(rel) || typeof stripTypeScriptTypes !== 'function') return null;
+    const warn = process.emitWarning;
+    process.emitWarning = () => {}; // "experimental": noise on an MCP server's stderr
+    try { stripTypeScriptTypes(src); return true; } catch (e) {
+        if (e?.code === 'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX') return true; // an enum, a namespace: valid, only not strippable
+        return e?.code === 'ERR_INVALID_TYPESCRIPT_SYNTAX' ? false : null;
+    } finally { process.emitWarning = warn; }
 }
 
 /** New syntax errors: ERROR / MISSING nodes whose line text was not already broken in the base. */
@@ -188,6 +204,37 @@ function unionFits(argc, arities) {
     const list = arities.filter(Boolean);
     if (!list.length) return true;
     return list.some(r => fits(argc, r));
+}
+
+// a test file past commits changed along with the changed ones: from two of them, and one in seven
+const WITH_TEST = { commits: 2, share: 0.15 };
+
+/**
+ * The test files of a change, the closest first: the ones it edits, then by how many calls stand
+ * between a test and the changed code. After them, the ones no reference leads to: a test that names a changed file
+ * (`readFileSync('web/app.js')`, a script it starts), and one that past commits changed along with the changed files (a
+ * browser test of a page, a check of the whole program).
+ */
+function closestFirst(intel, reached, { base, targets, nodes, fileLevel, changed }) {
+    const far = new Map(reached.map(t => [t, 3.5]));
+    const near = (p, d) => { if (!far.has(p) || d < far.get(p)) far.set(p, d); };
+    const known = new Set(reached);
+    for (const [id, info] of nodes) { const x = intel.sym(id); if (x?.is_test && known.has(x.path)) near(x.path, info.depth); }
+    for (const [p, info] of fileLevel) if (known.has(p)) near(p, info.depth);
+    for (const p of intel.conventionTests(targets)) near(p, 1.5);
+    // (`main.js` says nothing without its directory)
+    const names = targets.filter(f => !known.has(f)).map(f => (GENERIC_STEMS.has(path.posix.basename(f).replace(/\.[^.]+$/, '')) ? f.split('/').slice(-2).join('/') : path.posix.basename(f)));
+    if (names.length) {
+        const re = new RegExp(`(?<![\\w.-])(${names.map(escapeRegExp).join('|')})(?![\\w-])`);
+        for (const { path: p } of intel.store.all('SELECT path FROM files WHERE is_test = 1')) if (!known.has(p) && re.test(readRepoFile(intel.root, p, 2_000_000) ?? '')) near(p, 2.5);
+    }
+    const files = [...changed].map(([p, info]) => ({ path: p, status: info.status })).filter(f => kindOfFile(f.path) !== 'test');
+    for (const [p, rules] of together(files, recentChanges(intel.root, { from: base }))) {
+        const best = Math.max(0, ...rules.filter(r => r.key[0] === 'f' && r.n >= WITH_TEST.commits).map(r => r.n / r.of));
+        if (best >= WITH_TEST.share && intel.store.get('SELECT is_test FROM files WHERE path = ?', p)?.is_test) near(p, 4 - best);
+    }
+    for (const p of targets) if (known.has(p)) near(p, 0);
+    return [...far.keys()].sort((a, b) => far.get(a) - far.get(b) || (a < b ? -1 : 1));
 }
 
 const GENERIC_STEMS = new Set(['__init__', 'index', 'main', 'mod', 'lib', 'core', 'base', 'utils', 'util', 'helpers', 'common', 'types']);
@@ -359,7 +406,8 @@ function throughClass(intel, { recv, recv_type: recvType }) {
     return (Map.prototype.get.call(intel.ix.table.byName, last) ?? []).some(id => TYPE_KINDS.has(intel.ix.table.sym(id)?.kind));
 }
 
-export async function checkChanges(intel, { base = 'HEAD', files = null, tests = true, byName = false } = {}) {
+/** `closest`: also `report.closest`, the test files of the change, the likeliest to notice it first. */
+export async function checkChanges(intel, { base = 'HEAD', files = null, tests = true, byName = false, closest = false } = {}) {
     const root = intel.root;
     if (!isRevision(base)) return { error: `Not a git revision: ${base}` };
     lastGitError = '';
@@ -418,7 +466,8 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         }
         if (cur) {
             const baseErr = baseA ? errorTexts(baseA.tree, baseSrc.split(/\r?\n/)) : new Set();
-            for (const e of syntaxErrors(cur.tree, cur.lines, baseErr)) report.syntax.push({ path: rel, ...e });
+            const found = syntaxErrors(cur.tree, cur.lines, baseErr);
+            if (found.length && readsFine(rel, cur.src) !== true) for (const e of found) report.syntax.push({ path: rel, ...e });
         }
         if (!baseA) continue;
         const baseTree = baseA.tree;
@@ -648,6 +697,7 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         for (const f of inheritorFiles) if (intel.store.get('SELECT is_test FROM files WHERE path = ?', f)?.is_test) tests.add(f);
         for (const rel of targets) if (intel.store.get('SELECT is_test FROM files WHERE path = ?', rel)?.is_test) tests.add(rel);
         report.tests = [...tests].sort();
+        if (closest) report.closest = closestFirst(intel, report.tests, { base, targets, nodes, fileLevel, changed });
         report.commands = testCommands(root, report.tests.slice(0, 40));
         // opt-in: the test files that name a changed module in a string (measured: more of the tests
         // a fix breaks are found, fewer test files are avoided, and nothing gained outside sqlglot)

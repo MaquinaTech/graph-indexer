@@ -36,3 +36,13 @@ export function writeFile(root, rel, content) {
 }
 
 export function rmrf(p) { fs.rmSync(p, { recursive: true, force: true }); }
+
+/** Commit everything in a repository made by makeRepo. */
+export function commitAll(root, message) {
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
+    for (const a of [['add', '-A'], ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', message]]) {
+        const r = spawnSync('git', a, { cwd: root, encoding: 'utf8', env });
+        if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.error?.message ?? r.stderr}`);
+    }
+    return spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', env }).stdout.trim();
+}

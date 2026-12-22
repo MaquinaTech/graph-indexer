@@ -1,6 +1,6 @@
 /**
  * The agent's working loop: structural grep, the edit checker, the hooks that run them inside the
- * agent, and `init --hooks`.
+ * agent, and `init`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -120,55 +120,22 @@ test('shell lines: reads after `cd DIR;`, heredoc bodies skipped', { skip: proce
     assert.deepEqual(shellReads('grep -n "a;b" f.py && nl -ba f.py | sed -n 1,9p'), [['f.py', 1, 9]]);
 });
 
-test('hook subagent-start: the index line and the lookup rules', () => {
-    const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: LOCAL });
-    const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
-    assert.match(text, /live index of this repository/);
-    assert.match(text, /several tool calls in one message/);
-    assert.match(text, /find_references/);
-});
-
-test('hook session-start: the map of every file after the index line, when they all fit', async () => {
-    const small = makeRepo({
-        'src/auth/jwt.ts': 'export function verifyToken(t: string) { return checkSignature(t); }\nfunction checkSignature(t: string) { return t.length > 0; }\n',
-        'src/http/retry.ts': `import { verifyToken } from '../auth/jwt';\nexport function withRetry(t: string) { return verifyToken(t); }\n`,
-        'src/http/retry.test.ts': `import { withRetry } from './retry';\ntest('retries', () => withRetry('a'));\n`,
-    });
-    // more paths than a map holds: no map (a map by directory did not save turns), `outline` has it
-    const large = makeRepo(Object.fromEntries(Array.from({ length: 220 }, (_, i) => [`packages/module-${String(i).padStart(3, '0')}/src/handlers/request-handler-${i}.js`, `export function handle${i}(x) { return x + ${i}; }\n`])));
-    const start = (cwd, event = 'session-start', env = LOCAL) => {
-        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd }), encoding: 'utf8', env });
-        return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
-    };
-    try {
-        for (const r of [small, large]) { const it = new CodeIntel({ root: r }); await it.open(); it.close(); }
-        const out = start(small);
-        assert.equal(out.hookEventName, 'SessionStart');
-        const [head, map] = out.additionalContext.split('\n\n');
-        assert.match(head, /^graph-indexer has a live index of this repository \(3 files/);
-        assert.equal(map, [
-            'Repository map: every file that holds code, with its main definitions (1 test file is left out)',
-            'src/auth/jwt.ts: verifyToken, checkSignature',
-            'src/http/retry.ts: withRetry',
-        ].join('\n'));
-        // not for a subagent, and not when it is switched off (the session's own environment, whoever answers the hook)
-        assert.doesNotMatch(start(small, 'subagent-start').additionalContext, /Repository map/);
-        const off = start(small, 'session-start', { ...LOCAL, GRAPH_INDEXER_MAP: '0' }).additionalContext;
-        assert.match(off, /live index of this repository/);
-        assert.doesNotMatch(off, /Repository map/);
-        const big = start(large).additionalContext;
-        assert.match(big, /live index of this repository \(220 files/);
-        assert.doesNotMatch(big, /Repository map/);
-        assert.ok(out.additionalContext.length < 10_000 && big.length < 10_000, 'what a host keeps of a hook');
-    } finally { rmrf(small); rmrf(large); }
+test('hooks at the start of a session or a subagent say nothing', () => {
+    for (const [event, name] of [['session-start', 'SessionStart'], ['subagent-start', 'SubagentStart']]) {
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: `quiet-${process.pid}`, hook_event_name: name }), encoding: 'utf8', env: LOCAL });
+        assert.deepEqual([r.status, r.stdout], [0, '']);
+    }
 });
 
 test('hook: --repo names the repository even when the session runs in another directory', () => {
-    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-session-'));
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-session-')), dir = makeRepo({ 'a.ts': 'export function f(a: number) { return a; }\n', 'b.ts': "import { f } from './a';\nexport const x = f(1);\n" });
     try {
-        const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start', '--repo', root], { input: JSON.stringify({ cwd: elsewhere, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: LOCAL });
-        assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /live index of this repository/);
-    } finally { fs.rmSync(elsewhere, { recursive: true, force: true }); }
+        spawnSync(process.execPath, [BIN, 'index', '--repo', dir], { env: LOCAL });
+        fs.writeFileSync(path.join(dir, 'a.ts'), 'export function f(a: number, b: number) { return a + b; }\n');
+        const hook = (...more) => spawnSync(process.execPath, [BIN, 'hook', 'post-tool', ...more], { input: JSON.stringify({ cwd: elsewhere, session_id: `elsewhere-${process.pid}`, tool_name: 'Edit', tool_input: { file_path: path.join(dir, 'a.ts') } }), encoding: 'utf8', env: LOCAL }).stdout;
+        assert.equal(hook(), '');
+        assert.match(JSON.parse(hook('--repo', dir)).hookSpecificOutput.additionalContext, /f now takes 2 argument/);
+    } finally { rmrf(elsewhere); rmrf(dir); }
 });
 
 test('grep patterns are read from shell commands', () => {
@@ -177,18 +144,42 @@ test('grep patterns are read from shell commands', () => {
     assert.equal(grepPattern('ls -la'), null);
 });
 
-test('init --hooks merges Claude Code hooks idempotently and keeps foreign ones', () => {
-    const dir = makeRepo({ '.claude/settings.json': '{"hooks":{"PostToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo mine"}]}]}}\n' });
+test('init merges the Claude Code hooks idempotently, keeps foreign ones and takes out those of earlier versions', () => {
+    const entry = (command, matcher) => ({ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command }] });
+    const dir = makeRepo({ '.claude/settings.json': JSON.stringify({ hooks: {
+        PostToolUse: [entry('echo mine', 'Bash'), entry('npx -y --prefix / graph-indexer@3 hook post-tool', 'Edit|Read')],
+        SubagentStart: [entry('npx -y --prefix / graph-indexer@3 hook subagent-start')], Stop: [entry('echo my stop')], Odd: 'left alone' } }) + '\n' });
+    const other = makeRepo({ 'a.js': 'export const a = 1;\n' });
     try {
         // a PATH without an installed graph-indexer, so the hooks run it through npx on any machine
         const env = { ...process.env, PATH: ['/usr/bin', '/bin'].join(path.delimiter) };
-        for (let i = 0; i < 2; i++) spawnSync(process.execPath, [BIN, 'init', '--repo', dir, '--hooks', '--agents', 'claude'], { encoding: 'utf8', env });
-        const cfg = JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8'));
-        const post = cfg.hooks.PostToolUse.flatMap(e => e.hooks.map(h => h.command));
-        assert.equal(post.filter(c => c === 'echo mine').length, 1);
-        assert.equal(post.filter(c => /graph-indexer@3 hook post-tool$/.test(c)).length, 1);
-        assert.ok(cfg.hooks.SubagentStart[0].hooks[0].command.endsWith('hook subagent-start'));
-    } finally { rmrf(dir); }
+        const init = (d, ...more) => { const r = spawnSync(process.execPath, [BIN, 'init', '--repo', d, '--agents', 'claude', '--no-demo', ...more], { encoding: 'utf8', env }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+        const hooks = () => JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).hooks;
+        const commands = (event) => (hooks()[event] ?? []).flatMap(e => e.hooks.map(h => h.command));
+        init(dir);
+        const first = JSON.stringify(hooks());
+        assert.match(init(dir, '--hooks'), /hooks: already in/);
+        assert.equal(JSON.stringify(hooks()), first);
+        assert.deepEqual(commands('PostToolUse'), ['echo mine']);
+        assert.equal(hooks().SubagentStart, undefined);
+        assert.equal(hooks().Odd, 'left alone');
+        assert.match(commands('SessionStart').join('\n'), /^\S*npx.* graph-indexer@3 hook session-start$/);
+        assert.equal(commands('Stop').length, 2);
+        assert.match(commands('Stop')[1], /graph-indexer@3 hook stop$/);
+        init(other, '--no-hooks');
+        assert.ok(!fs.existsSync(path.join(other, '.claude/settings.json')));
+        // what init cannot read it does not write over, and an odd entry stays as it is
+        const file = path.join(other, '.claude/settings.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        for (const odd of ['{ "permissions": { "deny": ["Read(.env)"] },\n}\n', '{ /* mine */ "model": "opus" }\n', '[]\n', '{ "hooks": [] }\n', '{ "hooks": { "Stop": "x" } }\n']) {
+            fs.writeFileSync(file, odd);
+            assert.match(init(other), /settings\.json .*, so it was left as is; add under "hooks": \{"SessionStart"/);
+            assert.equal(fs.readFileSync(file, 'utf8'), odd);
+        }
+        fs.writeFileSync(file, '{ "hooks": { "PostToolUse": [{ "matcher": "Bash" }, { "matcher": "Edit", "hooks": { "a": 1 } }] } }');
+        init(other);
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).hooks.PostToolUse, [{ matcher: 'Bash' }, { matcher: 'Edit', hooks: { a: 1 } }]);
+    } finally { rmrf(dir); rmrf(other); }
 });
 
 test("init: Claude Code goes on reading the project's AGENTS.md, and one linked to the other is written once", () => {
@@ -290,7 +281,7 @@ test('init: OpenCode/Kilo Code, Junie and Zed configuration in their formats; De
         assert.equal(zed.tab_size, 2);
         assert.deepEqual(zed.context_servers['graph-indexer'], { command: npx, args: ['-y', '--prefix', PREFIX, 'graph-indexer@3', 'serve'], env: {} });
         assert.match(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), /graph-indexer:start/);
-        assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).hooks.PostToolUse, 'Devin runs the Claude Code hooks');
+        assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).hooks.Stop, 'Devin runs the Claude Code hooks');
         assert.match(r.stdout, /Devin: reads AGENTS\.md and the Claude Code hooks/);
         const plugin = fs.readFileSync(path.join(dir, '.kilo/plugin/graph-indexer.js'), 'utf8');
         assert.match(plugin, /export const GraphIndexer = async/);

@@ -6,6 +6,36 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ## [Unreleased]
 
+### Added
+- **A review at the end of each change.** When Claude Code is about to finish a session that changed code, a hook
+  asks it to go over the change as a maintainer would, once, and names what this repository expects with such a
+  change and it lacks: tests, where changes to that code come with them ("changed in 27 of the last 30 commits that
+  changed src/cart.js, and none is in this change", with the closest test files); the files that past commits changed
+  along with the ones changed (the other languages of a catalog, a changelog, a registry of fixes), each with its
+  count and a commit to look at; the documents that describe what changed, at the passage to read; and calls
+  the change left broken. It takes only the session's own work: not what was edited before it, nor the commits a
+  checkout or a pull brought. Each file is named once, a turn that ends on a question is let go, and nothing is said
+  when nothing changed. `init` installs it (`--no-hooks` leaves it out). On 82 real commits of 14 unseen repositories, read
+  blind, Claude Code (Haiku 5.5) made the more complete change with it in 40 and without it in 15, at 1.4 times the cost
+  ([the whole result](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions), with the bar it
+  did not meet).
+- `bench/eval-companions.mjs` replays those rules on the history of any repository, and `bench/changes` has the protocol, the scripts
+  and every row of the test above.
+
+### Changed
+- **Nothing is said while the agent works.** `init` no longer writes the hooks that spoke after each search, read and
+  edit, nor the one that handed each session a map and rules, and it takes them out of `.claude/settings.json` when
+  it runs again. The instructions block, the server's instructions and the tools that are always loaded now
+  send questions about structure to the index and leave the writing of a change to the agent's own reading: told
+  to start a task from the index, agents wrote changes that two blind readers found less right, and with what 3.3.0
+  installed they covered every file of the real commit in 57 % of the tasks, against 66 % with no tool. `explore` is no
+  longer always loaded.
+- `init` writes the Claude Code hooks without being asked; `--hooks` still adds the OpenCode / Kilo Code plugin. A
+  `.claude/settings.json` that is not plain JSON is left as it is, and what to add to it is printed.
+- `check_changes` no longer calls a syntax error the TypeScript that only the grammar cannot read
+  (``db<{ a: string }[]>`select …` ``): Node's own parser has the last word there.
+- The tests a file has by its name (`foo.ts`, `foo.test.ts`) are looked for among languages that can test it.
+
 ### Fixed
 - **`init` no longer hides a project's `AGENTS.md` from Claude Code.** Since 2.1.277 Claude Code reads `AGENTS.md`
   where there is no `CLAUDE.md`; `init` created a `CLAUDE.md` with its own block, and from then on the

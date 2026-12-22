@@ -80,22 +80,19 @@ test("the Claude Code plugin's hook client finds the same socket and relays thro
     fs.mkdirSync(path.join(long, '.git'), { recursive: true });
     try {
         for (const r of [root, long]) assert.equal(pluginClient.socketPath(r), socketPath(r));
-        const handle = async (req) => (req.op === 'hook' ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `seen ${req.event} ${req.input.tool_name}${req.input.graph_indexer_map === false ? ' no map' : ''}` } }) : null);
+        const handle = async (req) => (req.op === 'hook' ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `seen ${req.event} ${req.input.tool_name}` } }) : null);
         const res = await startResident({ root, version: 'some-other-version', handle });
         const client = path.join(path.dirname(BIN), '..', 'integrations', 'claude-code-local', 'hooks', 'gi-hook.mjs');
-        const run = (env) => new Promise((resolve) => {
-            const c = spawn(process.execPath, [client, 'post-tool'], { stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...env } });
+        const run = (event) => new Promise((resolve) => {
+            const c = spawn(process.execPath, [client, event], { stdio: ['pipe', 'pipe', 'ignore'] });
             let text = '';
             c.stdout.on('data', (d) => { text += d; });
             c.on('close', () => resolve(text));
             c.stdin.end(JSON.stringify({ cwd: path.join(root), tool_name: 'Read' }));
         });
-        const out = await run({ GRAPH_INDEXER_MAP: '' });
-        // the resident has its own environment: the client's GRAPH_INDEXER_MAP=0 travels in the payload
-        const off = await run({ GRAPH_INDEXER_MAP: '0' });
+        const out = await run('stop');
         res.close();
-        assert.equal(JSON.parse(out).hookSpecificOutput.additionalContext, 'seen post-tool Read');
-        assert.equal(JSON.parse(off).hookSpecificOutput.additionalContext, 'seen post-tool Read no map');
+        assert.equal(JSON.parse(out).hookSpecificOutput.additionalContext, 'seen stop Read');
     } finally { rmrf(root); }
 });
 
