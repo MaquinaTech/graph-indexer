@@ -74,7 +74,7 @@ VIEWS.ripple = (() => {
     }
 
     function enter(model) {
-        if (model.error) { showEmpty(`Could not compute the impact: ${model.error}`); return; }
+        if (model.error) { m = null; nodes = []; rings = null; showEmpty(`Could not compute the impact: ${model.error}`); return; }
         prep(model);
         hover = null; lastHud = '';
         const t = m.totals;
@@ -93,16 +93,21 @@ VIEWS.ripple = (() => {
 
     function updateHud(t) {
         const tot = m.totals, rw = wave(t);
-        const reached = nodes.filter(n => n.k !== 'testfile' && n.k !== 'blind' && rw >= n.r).length;
+        const drawn = nodes.filter(n => n.k !== 'testfile' && n.k !== 'blind');
+        const reached = drawn.filter(n => rw >= n.r).length;
         const key = `${reached}`;
         if (key === lastHud) return; lastHud = key;
-        const all = tot.callers + tot.overrides + tot.inheritors + tot.modules;
-        hudEls.num.textContent = fmt(Math.min(reached, all));
+        // the number is the tool's own count of affected symbols (the drawing holds only some of them): the wave counts up to it,
+        // and a count the analysis stopped short of ends in "+"
+        const all = m.affected ?? (tot.callers + tot.overrides + tot.inheritors + tot.modules);
+        hudEls.num.textContent = reached >= drawn.length ? fmt(all) + (m.truncated ? '+' : '') : fmt(reached);
         hudEls.unit.textContent = `affected symbols`;
         const parts = [`${m.depth} level${m.depth === 1 ? '' : 's'} of callers`];
         if (tot.overrides) parts.push(plural(tot.overrides, 'override'));
         if (tot.inheritors) parts.push(plural(tot.inheritors, 'subclass', 'subclasses'));
         parts.push(plural(tot.tests, 'test file'));
+        const notDrawn = all - drawn.length;
+        if (notDrawn > 0) parts.push(`${fmt(notDrawn)} not drawn`);
         hudEls.sub.replaceChildren(parts.join(' · '), '   ', pill(m.risk === 'high' ? 'high-risk' : m.risk, `${m.risk} risk`), blindParts());
     }
 
@@ -116,6 +121,7 @@ VIEWS.ripple = (() => {
     function chain(n) { const out = []; while (n && n !== center) { out.push(n); n = n.parent; } return out; }
 
     function render(t) {
+        if (!m || !rings) return;
         begin2d();
         const c = ctx, rw = wave(t);
         const hl = hover ? new Set([hover, ...chain(hover)]) : null;
@@ -274,8 +280,11 @@ VIEWS.ripple = (() => {
         const out = [el('h3', null, m.label)];
         if (m.symbol) out.push(el('div', { class: 'loc' }, loc(m.symbol.path, m.symbol.line)));
         const tot = m.totals;
-        out.push(kv([['callers', `${tot.callers}${m.truncated ? '+' : ''} within ${m.depth} levels`], ['overrides', String(tot.overrides)], ['subclasses', String(tot.inheritors)], ['module-level', String(tot.modules)], ['tests', plural(tot.tests, 'file')], ['risk', m.risk]]));
-        if (m.truncated) out.push(el('div', { class: 'note warn' }, `${fmt(m.overflow)} more dependents were counted but not drawn: narrow the change to see them all.`));
+        out.push(kv([['callers', `${tot.callers}${m.truncated ? '+' : ''} within ${m.depth} levels`], ['overrides', String(tot.overrides)], ['subclasses', String(tot.inheritors)], ['module-level', String(tot.modules)], ['tests', plural(tot.tests, 'file')], ['risk', m.riskText ?? m.risk]]));
+        if (m.truncated) out.push(el('div', { class: 'note warn' }, `${fmt(m.overflow)} more dependents lie beyond the analysis limit and are not counted: narrow the change to see them all.`));
+        const left = (m.omitted?.nodes ?? 0) + (m.omitted?.inheritors ?? 0) + (m.omitted?.modules ?? 0);
+        if (left) out.push(el('div', { class: 'note' }, `${fmt(left)} of the counted symbols are not drawn.`));
+        if (m.notFound?.length) out.push(el('div', { class: 'note warn' }, `No symbol found for: ${m.notFound.join(', ')}`));
         for (const lv of m.levels) {
             if (!lv.nodes.length) continue;
             out.push(el('h4', null, lv.depth === 1 ? 'Direct callers' : `${lv.depth} calls away`));
@@ -294,5 +303,5 @@ VIEWS.ripple = (() => {
         return out;
     }
 
-    return { enter, leave, frame, render, resize() { if (m && nodes) layout(); }, move, down, key, leaveStage() { if (hover) { hover = null; invalidate(); } }, replay() { lastHud = ''; } };
+    return { enter, leave, frame, render, resize() { if (m && nodes && rings) layout(); }, move, down, key, leaveStage() { if (hover) { hover = null; invalidate(); } }, replay() { lastHud = ''; } };
 })();

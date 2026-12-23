@@ -9,8 +9,12 @@ VIEWS.reveal = (() => {
         def2: { name: 'another definition with this name', color: COL.violet },
         other: { name: 'bound to another definition', color: COL.dim },
         unbound: { name: 'call the index could not bind, not plausible', color: COL.dim },
+        external: { name: 'call into a library or builtin', color: COL.dim },
         text: { name: 'comment, string or documentation', color: COL.dim },
     };
+
+    // a use is as sure as the word the text answer gives it (a call through a parent type is "high", not exact)
+    const weak = (x) => x.confidence === 'likely' || x.confidence === 'possible';
 
     function prep(model) {
         m = model;
@@ -192,7 +196,7 @@ VIEWS.reveal = (() => {
             const hv = hover && (hover === it || hover.g === it.g);
             const dxv = dx0 - p.x, dyv = dy0 - p.y, d = Math.hypot(dxv, dyv) || 1;
             const bend = ((it.i % 2) ? 1 : -1) * 0.1 * d, qx = (p.x + dx0) / 2 - dyv / d * bend, qy = (p.y + dy0) / 2 + dxv / d * bend;
-            const miss = it.cat === 'missed' || it.x.conf < 0.7;
+            const miss = it.cat === 'missed' || weak(it.x);
             c.beginPath();
             const steps = 14;
             for (let s = 0; s <= steps * ep; s++) { const u = s / steps; const x = (1 - u) * (1 - u) * p.x + 2 * (1 - u) * u * qx + u * u * dx0, y = (1 - u) * (1 - u) * p.y + 2 * (1 - u) * u * qy + u * u * dy0; s ? c.lineTo(x, y) : c.moveTo(x, y); }
@@ -208,7 +212,7 @@ VIEWS.reveal = (() => {
             c.globalCompositeOperation = 'lighter';
             let k = 0;
             for (const [it, p, ep] of edges) {
-                if (it.cat !== 'ref' || ep < 1 || it.x.conf < 0.7) continue;
+                if (it.cat !== 'ref' || ep < 1 || weak(it.x)) continue;
                 if (++k > 90) break;
                 const u = ((t * 0.32 + (it.i * 0.6180339) % 1) % 1), q = it.q;
                 const x = (1 - u) * (1 - u) * p.x + 2 * (1 - u) * u * q[0] + u * u * dx0, y = (1 - u) * (1 - u) * p.y + 2 * (1 - u) * u * q[1] + u * u * dy0;
@@ -229,10 +233,10 @@ VIEWS.reveal = (() => {
                 const f = p.fly;
                 size = lerp(field.cell, it.size || 9, f);
                 round = lerp(2, size / 2, f);
-                const target = it.cat === 'def' ? '#ffffff' : (it.cat === 'missed' || it.x.conf < 0.7) ? COL.amber : COL.accent;
+                const target = it.cat === 'def' ? '#ffffff' : (it.cat === 'missed' || weak(it.x)) ? COL.amber : COL.accent;
                 if (cls > 0.6) {
-                    if (it.cat === 'ref' && it.x.conf >= 0.7 && it.x.conf < 0.9) { stroke = COL.accent; fillA = 0.3; }
-                    if (it.cat === 'missed' || (it.cat === 'ref' && it.x.conf < 0.7)) { stroke = COL.amber; fillA = it.cat === 'missed' ? 0.12 : 0.25; dash = [2.5, 2.2]; }
+                    if (it.cat === 'ref' && it.x.confidence === 'high') { stroke = COL.accent; fillA = 0.3; }
+                    if (it.cat === 'missed' || (it.cat === 'ref' && weak(it.x))) { stroke = COL.amber; fillA = it.cat === 'missed' ? 0.12 : 0.25; dash = [2.5, 2.2]; }
                 }
                 color = mix('#c3cad6', target, easeOut(cls));
                 a *= lerp(0.55, 1, cls);
@@ -334,9 +338,11 @@ VIEWS.reveal = (() => {
         if (x.target) rows.push(['bound to', x.target]);
         if (x.test) rows.push(['file', 'test']);
         if (rows.length) out.push(kv(rows));
-        if (x.confidence) out.push(el('p', null, pill(x.confidence, x.confidence), ' ', x.conf >= 0.9 ? 'bound by scope, import or receiver type' : x.conf >= 0.7 ? 'bound with a small doubt (a call through a parent type, say)' : 'a guess the index marks as uncertain'));
+        if (x.confidence) out.push(el('p', null, pill(x.confidence, x.confidence), ' ', x.confidence === 'exact' ? 'bound by scope, import or receiver type' : x.confidence === 'high' ? 'bound with a small doubt (a call through a parent type, say)' : 'a guess the index marks as uncertain'));
         if (it.cat === 'missed') out.push(el('div', { class: 'note warn' }, `Same name, but the receiver's type is unknown to the index. It is in a file that mentions ${m.possiblyMissed.types.slice(0, 3).join(', ') || 'this definition'}, so it may be a call to this definition: check it by hand.`));
         if (it.cat === 'other' || it.cat === 'def2') out.push(el('div', { class: 'note' }, 'The index binds this to a different definition with the same name.'));
+        if (it.cat === 'external') out.push(el('div', { class: 'note' }, 'A call the index proved is to a library or a builtin, not to code in this repository.'));
+        if (x.n > 1) out.push(el('p', null, `${x.n} uses of this definition on this line.`));
         if (it.cat === 'text') out.push(el('div', { class: 'note' }, 'Not code the index binds: a comment, a string or documentation.'));
         out.push(el('p', null, el('a', { class: 'btn', href: '#', onclick: (e) => { e.preventDefault(); select(null); } }, 'Back to overview')));
         return out;
@@ -345,20 +351,24 @@ VIEWS.reveal = (() => {
     function panelOverview() {
         const gr = m.graph, g = m.grep, out = [el('h3', null, m.symbol.qname), el('div', { class: 'loc' }, loc(m.symbol.path, m.symbol.line)), el('p', null, `${m.symbol.kind}${m.symbol.sig ? ` · ${m.symbol.sig}` : ''}`)];
         out.push(el('h4', null, 'What grep returned'));
-        const cats = ['ref', 'missed', 'def2', 'other', 'unbound', 'text'];
+        const cats = ['ref', 'missed', 'def2', 'other', 'unbound', 'external', 'text'];
         const list = [];
         const total = (c) => byCat[c] || 0;
         for (const c of cats) { if (!total(c)) continue; const dashed = c === 'missed'; list.push(row(c === 'ref' ? COL.accent : c === 'missed' ? COL.amber : c === 'def2' ? COL.violet : COL.dim, CAT[c].name, total(c) + (m.omittedMatches && c !== 'ref' && c !== 'missed' && c !== 'def2' ? '+' : ''), () => { const first = items.find(it => it.cat === c); if (first) select(first); }, dashed)); }
         out.push(kv([['grep', g.skipped ? 'not run (large repository)' : `${fmt(g.lines)} lines in ${plural(g.files, 'file')}${g.truncated ? ' (first ' + fmt(items.length) + ' drawn)' : ''}`], ['index', `${plural(gr.refs, 'use')} in ${plural(gr.files, 'file')}: ${gr.exact} exact${gr.high ? `, ${gr.high} high` : ''}${gr.uncertain ? `, ${gr.uncertain} uncertain` : ''}`]]));
         out.push(...list);
-        if (m.omittedMatches) out.push(el('p', { style: 'font-size:11.5px;color:var(--dim)' }, `${fmt(m.omittedMatches)} more grep lines are counted but not drawn.`));
+        if (m.omittedMatches) out.push(el('p', { style: 'font-size:11.5px;color:var(--dim)' }, `${fmt(m.omittedMatches)} more matches are counted but not drawn.`));
         if (m.possiblyMissed.total) {
             out.push(el('h4', null, 'Possibly missed'));
             out.push(el('div', { class: 'note warn' }, m.possiblyMissed.plausible
                 ? `${m.possiblyMissed.plausible} call${m.possiblyMissed.plausible === 1 ? '' : 's'} named ${m.symbol.name} on a receiver of unknown type, in files that mention ${m.possiblyMissed.types.slice(0, 3).join(', ') || 'it'}. The index cannot say whether they reach this definition.`
                 : `${m.possiblyMissed.total} unbound ${m.symbol.name}(…) call${m.possiblyMissed.total === 1 ? '' : 's'}; none is in a file that mentions ${m.possiblyMissed.types.slice(0, 3).join(', ') || 'it'}, so none is likely to be a call to it.`));
             for (const s of m.possiblyMissed.sites.slice(0, 8)) out.push(row(COL.amber, `${basename(s.path)}:${s.line}${s.recv ? `  ${s.recv}.${m.symbol.name}` : ''}`, null, () => { const it = items.find(i => i.cat === 'missed' && i.x.path === s.path && i.x.line === s.line); if (it) select(it); }, true));
-        } else if (gr.complete) out.push(el('div', { class: 'note ok' }, `Complete: every ${m.symbol.name}(…) call in the indexed files is bound to this definition; none is left unresolved.`));
+        } else if (gr.complete) out.push(el('div', { class: 'note ok' }, gr.complete));
+        if (m.elsewhere.length) {
+            out.push(el('h4', null, 'Same name, bound to other definitions'));
+            for (const e of m.elsewhere) out.push(row(COL.violet, `${e.qname}  ${basename(e.path)}`, plural(e.n, 'use')));
+        }
         if (m.otherDefinitions.total) {
             out.push(el('h4', null, `Other definitions named ${m.symbol.name}`));
             for (const d of m.otherDefinitions.items) out.push(row(COL.violet, `${d.qname}  ${basename(d.path)}:${d.line}`, plural(d.refs, 'use')));

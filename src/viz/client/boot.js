@@ -39,6 +39,7 @@ if (APP) {
         if (!msg || msg.jsonrpc !== '2.0') return;
         if (msg.id != null && !msg.method) { const p = pendingReq.get(msg.id); if (p) { pendingReq.delete(msg.id); msg.error ? p.rej(msg.error) : p.res(msg.result); } return; }
         if (msg.method === 'ui/notifications/tool-result') adopt(msg.params);
+        else if (msg.method === 'ui/notifications/tool-cancelled') { if (!available().length) showEmpty('The tool call was cancelled: there is no result to draw.'); }
         else if (msg.method === 'ui/notifications/host-context-changed') { /* the view keeps its own dark theme */ }
         else if (msg.method === 'ui/resource-teardown' && msg.id != null) send({ id: msg.id, result: {} });
         else if (msg.method === 'ping' && msg.id != null) send({ id: msg.id, result: {} });

@@ -93,13 +93,16 @@ function reveal(m, maxNodes) {
     for (const [file, rows] of byFile) {
         c.open(label(file, 60));
         for (const r of rows) {
-            const sure = r.conf >= 0.7;
-            const id = c.node(`${label(`L${r.line}${r.encl ? ` ${r.encl}` : ''}`, 56)}<br/>${label(r.confidence ?? '', 12)}`, sure ? 'sure' : 'maybe');
+            // as sure as the word the text answer gives the use
+            const sure = r.confidence === 'exact' || r.confidence === 'high';
+            const id = c.node(`${label(`L${r.line}${r.encl ? ` ${r.encl}` : ''}`, 56)}<br/>${label(`${r.confidence ?? ''}${r.n > 1 ? `, ${r.n} uses` : ''}`, 24)}`, sure ? 'sure' : 'maybe');
             c.edge(id, d, { dashed: !sure });
         }
         c.close();
     }
-    if (m.graph.refs > shownRefs.length) c.edge(c.node(`+${m.graph.refs - shownRefs.length} more uses`, 'sure', 'round'), d);
+    // uses, not lines: a line with two uses is one node
+    const drawnUses = shownRefs.reduce((n, r) => n + (r.n ?? 1), 0);
+    if (m.graph.refs > drawnUses) c.edge(c.node(`+${m.graph.refs - drawnUses} more uses`, 'sure', 'round'), d);
     if (shownMissed.length) {
         const g = c.open('possibly missed (receiver type unknown)');
         void g;
@@ -119,6 +122,14 @@ function ripple(m, maxNodes) {
     for (const x of m.roots) ids.set(x.id, r);
     let shown = 0, cut = 0;
     const room = () => shown < maxNodes - 2;
+    // overrides first: the callers of one are drawn calling it, not the base
+    for (const n of m.overrides) {
+        if (!room()) { cut++; continue; }
+        const id = c.node(`${label(n.qname, 50)}<br/>${label(loc(n.path, n.line), 50)}`, 'over', 'round');
+        ids.set(n.id, id);
+        c.edge(r, id, { text: 'override' });
+        shown++;
+    }
     for (const lv of m.levels) {
         for (const n of lv.nodes) {
             if (!room()) { cut++; continue; }
@@ -130,10 +141,15 @@ function ripple(m, maxNodes) {
             shown++;
         }
     }
-    for (const n of m.overrides) {
+    for (const x of m.inheritors ?? []) {
         if (!room()) { cut++; continue; }
-        const id = c.node(`${label(n.qname, 50)}<br/>${label(loc(n.path, n.line), 50)}`, 'over', 'round');
-        c.edge(r, id, { text: 'override' });
+        c.edge(r, c.node(`${label(x.qname, 50)}<br/>${label(loc(x.path, x.line), 50)}`, 'over', 'round'), { text: 'subclass' });
+        shown++;
+    }
+    for (const x of m.moduleUses ?? []) {
+        if (!room()) { cut++; continue; }
+        const sure = x.conf >= 0.7;
+        c.edge(c.node(`${label(`module level of ${x.path}`, 56)}<br/>${label(loc(x.path, x.line), 50)}`, sure ? 'sure' : 'maybe'), r, { dashed: !sure });
         shown++;
     }
     for (const t of m.tests) {
@@ -148,7 +164,10 @@ function ripple(m, maxNodes) {
         c.edge(id, r, { dashed: true, text: '?' });
         shown++;
     }
-    const more = cut + (m.truncated ? m.overflow : 0);
+    if (m.notFound?.length) c.edge(c.node(label(`not found: ${m.notFound.join(', ')}`, 70), 'bad'), r, { dashed: true });
+    // everything the chart leaves out: what it cut, what the model did not carry, what the analysis did not follow
+    const o = m.omitted ?? {};
+    const more = cut + (m.truncated ? m.overflow : 0) + (o.nodes ?? 0) + (o.inheritors ?? 0) + (o.modules ?? 0) + Math.max(0, (m.testsTotal ?? 0) - m.tests.length);
     if (more) c.edge(c.node(`+${more} more`, null, 'round'), r, { dashed: true });
     return c.toString();
 }

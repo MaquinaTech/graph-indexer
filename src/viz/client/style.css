@@ -24,7 +24,7 @@ input[type=search]{font:inherit;color:var(--text);background:var(--bg2);border:1
 input[type=search]::placeholder{color:var(--dim)}
 main{position:relative;flex:1;min-height:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#stage{outline:none}
+#stage,#list,#empty{outline:none}
 #hud{position:absolute;left:20px;top:16px;pointer-events:none;max-width:calc(100% - 400px)}
 #hud .cap{color:var(--mut);font-size:11px;letter-spacing:.09em;text-transform:uppercase;margin-bottom:6px}
 #hud .big{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
@@ -60,7 +60,7 @@ body[data-view=check] #legend{display:none}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line2);color:var(--mut)}
 .pill.exact{color:var(--accent2);border-color:rgba(123,165,255,.45)} .pill.high{color:var(--accent2);border-color:rgba(123,165,255,.3);border-style:dashed}
 .pill.likely,.pill.possible,.pill.maybe{color:var(--amber);border-color:rgba(242,184,75,.5);border-style:dashed}
-.pill.error{color:var(--red);border-color:rgba(255,107,107,.5)} .pill.review{color:var(--accent2)} .pill.low{color:var(--green);border-color:rgba(110,231,168,.4)} .pill.medium{color:var(--amber);border-color:rgba(242,184,75,.5)} .pill.high-risk{color:var(--red);border-color:rgba(255,107,107,.5)}
+.pill.error{color:var(--red);border-color:rgba(255,107,107,.5)} .pill.review{color:var(--accent2)} .pill.low{color:var(--green);border-color:rgba(110,231,168,.4)} .pill.medium,.pill.unknown{color:var(--amber);border-color:rgba(242,184,75,.5)} .pill.high-risk{color:var(--red);border-color:rgba(255,107,107,.5)}
 .note{color:var(--mut);font-size:12px;border-left:2px solid var(--line2);padding-left:10px;margin:8px 0}
 .note.warn{border-color:var(--amber)} .note.ok{border-color:var(--green)}
 #tip{position:absolute;pointer-events:none;z-index:6;max-width:420px;padding:7px 10px;background:rgba(10,11,14,.94);border:1px solid var(--line2);border-radius:8px;font:12px/1.45 var(--mono);box-shadow:0 8px 30px rgba(0,0,0,.5);display:none}

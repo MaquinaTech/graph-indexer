@@ -156,7 +156,7 @@ function setView(name, idx = 0, { keepTime = false } = {}) {
     if (S.panelW === 0 && panel.classList.contains('hidden')) { /* views decide */ }
     S.view.enter(model);
     resize();
-    stage.focus({ preventScroll: true });
+    focusShown();
     invalidate();
     if (!APP) { try { history.replaceState(null, '', `#view=${name}${idx ? `&i=${idx}` : ''}${HASH.has('static') ? '&static' : ''}${FIXED_T != null ? `&t=${FIXED_T}` : ''}`); } catch { /* sandboxed */ } }
 }
@@ -185,13 +185,18 @@ stage.addEventListener('pointercancel', (e) => { S.view?.cancel?.(e); });
 stage.addEventListener('pointerleave', () => { hideTip(); S.view?.leaveStage?.(); });
 stage.addEventListener('wheel', (e) => { if (S.view?.wheel) { e.preventDefault(); const p = pt(e); S.view.wheel(p.x, p.y, e); } }, { passive: false });
 stage.addEventListener('contextmenu', (e) => { if (cur.name === 'atlas') e.preventDefault(); });
-stage.addEventListener('keydown', (e) => {
+// the keys work wherever the focus is: on the canvas, or on the list or the message that replace it
+function onKey(e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'r' || e.key === 'R') { replay(); return; }
     const av = available();
     if (e.key >= '1' && e.key <= String(av.length)) { setView(av[Number(e.key) - 1]); return; }
     S.view?.key?.(e);
-});
+}
+for (const e of [stage, listEl, emptyEl]) e.addEventListener('keydown', onKey);
+listEl.tabIndex = -1; emptyEl.tabIndex = -1;
+/** Keeps the keyboard on whatever is showing: hiding the canvas must not leave the focus on nothing. */
+function focusShown() { (stage.style.display !== 'none' ? stage : listEl.style.display !== 'none' ? listEl : emptyEl).focus({ preventScroll: true }); }
 
 function replay() { S.t0 = performance.now(); S.view?.replay?.(); invalidate(); }
 $('#replay').addEventListener('click', replay);
@@ -257,4 +262,4 @@ function exportPng() {
 }
 $('#export').addEventListener('click', exportPng);
 
-function showEmpty(msg) { stage.style.display = 'none'; glc.style.display = 'none'; emptyEl.style.display = 'flex'; emptyEl.replaceChildren(el('div', null, msg)); hidePanel(); setHud(); setLegend([]); }
+function showEmpty(msg) { stage.style.display = 'none'; glc.style.display = 'none'; emptyEl.style.display = 'flex'; emptyEl.replaceChildren(el('div', null, msg)); hidePanel(); setHud(); setLegend([]); focusShown(); }
