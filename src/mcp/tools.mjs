@@ -1509,8 +1509,11 @@ async function toolRename(intel, { symbol, new_name: newName, apply = false, min
     for (const m of r.mentions.slice(0, 12)) left.push(`  ${m.path}:${m.line}  the name, where the index binds nothing (a value, a namespace or method reference?)  │ ${clip(m.text, 100)}`);
     if (r.mentions.length > 12) left.push(`  … ${r.mentions.length - 12} more such mentions`);
     if (r.mentionsCut) left.push(`  the name was looked for in the first 400 of the ${r.mentionsCut} files that use the definition, not the rest`);
+    // calls of the name the index could not bind, beyond those listed above: how many, so that the list does not read as all of them
+    if (r.unbound.other) left.push(`  ${plural(r.unbound.other, 'more call')} of that name on a receiver whose type the index does not know, in files that do not name ${r.sym.owner ?? 'its type'}`);
     if (left.length) out.push(`not edited — check these by hand:`, ...left);
     else out.push('Every use of the name the index or the text shows in the files that use it was bound and is in the edits.');
+    if (r.bare.total) out.push(`${plural(r.bare.total, 'line')} of those files hold${r.bare.total === 1 ? 's' : ''} the word ${r.old} on its own, read as a variable of that name and left alone: ${r.bare.first.join(', ')}${r.bare.total > 3 ? ', …' : ''}`);
     if (r.byShape) out.push(`An object literal passed where ${r.sym.owner ?? 'the type'} is expected, without naming it, is not seen here: the type checker finds those.`);
     if (r.applied) out.push(`Next: ${tn('check_changes')} verifies the result.`);
     return out.join('\n');
@@ -1545,11 +1548,11 @@ export function formatCheck(r, { base = 'HEAD', files = null } = {}) {
     }
     for (const m of r.removed) {
         problems += m.total + m.imports.length;
-        if (m.unexported) out.push(`✗ ${m.qname} of ${m.path} is no longer exported but still imported:`);
+        if (m.unexported) out.push(`✗ ${m.qname} of ${m.path} is no longer exported but still ${m.imports.every(i => i.used) ? 'used' : 'imported'}:`);
         else out.push(`✗ ${m.qname} (${m.kind}, ${m.path}) was removed or renamed but is still used (${m.total}${m.imports.length ? ` + ${plural(m.imports.length, 'import')}` : ''}):`);
         for (const u of m.uses) out.push(`    ${u.path}:${u.line}${u.src_qname ? `  in ${u.src_qname}` : ''}${u.recv ? `  (${u.recv}.${m.qname.split('.').pop()})` : ''}`);
         if (m.total > m.uses.length) out.push(`    … ${m.total - m.uses.length} more`);
-        for (const i of m.imports.slice(0, 6)) out.push(`    imported at ${i.path}:${i.line}`);
+        for (const i of m.imports.slice(0, 6)) out.push(`    ${i.used ? 'used' : 'imported'} at ${i.path}:${i.line}`);
     }
     for (const m of (r.maybeRemoved ?? []).slice(0, 4)) {
         out.push(`• ${m.qname} (${m.path}) was removed or renamed; ${plural(m.total, 'call')} of that name on a receiver whose type the index does not know may be to it:`);

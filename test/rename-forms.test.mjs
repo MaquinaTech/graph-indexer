@@ -252,3 +252,85 @@ test('a method that a type from outside may require says so', async () => {
     });
     assert.match(go, /standard library/, go);
 });
+
+test('a component an index file hands on under a name of its own: who imports it from there keeps that name', async () => {
+    for (const barrel of ["import Btn from './Btn';\nexport { Btn };", "export { default as Btn } from './Btn';"]) {
+        const text = await renamed({
+            'Btn.ts': ['function Btn() { return 1; }', 'export default Btn;'],
+            'index.ts': barrel,
+            'app.ts': ["import { Btn } from './index';", 'Btn();'],
+        }, 'Btn.ts:Btn', 'Button', { 'Btn.ts': ['function Button() { return 1; }', 'export default Button;'] });
+        assert.match(text, /index\.ts:\d+ {2}gives it the name Btn itself/);
+        assert.doesNotMatch(text, /Every use of the name/);
+    }
+});
+
+test('a type and a value of one name in a file are one name', async () => {
+    for (const a of [(n) => [`export const ${n} = { id: 1 };`, `export type ${n} = typeof ${n};`], (n) => [`export class ${n} { w = 1 }`, `export interface ${n} { v: number }`]]) {
+        await renamed({ 'a.ts': a('User'), 'b.ts': ["import { User } from './a';", 'export const u: User = User as any;'] }, 'a.ts:User', 'Account',
+            { 'a.ts': a('Account'), 'b.ts': ["import { Account } from './a';", 'export const u: Account = Account as any;'] });
+    }
+});
+
+test('a member taken by destructuring at the top of a file is a use of it', async () => {
+    await renamed({
+        'a.ts': ['export class Svc { go() { return 1; } }', 'export const svc = new Svc();'],
+        'b.ts': ["import { svc } from './a';", 'const { go } = svc;', 'go();'],
+    }, 'Svc.go', 'walk', { 'a.ts': ['export class Svc { walk() { return 1; } }', 'export const svc = new Svc();'], 'b.ts': ["import { svc } from './a';", 'const { walk: go } = svc;', 'go();'] });
+    // …and the constant it makes is renamed by itself
+    await renamed({
+        'a.ts': ['export class Svc { go() { return 1; } }', 'export const svc = new Svc();'],
+        'b.ts': ["import { svc } from './a';", 'const { go } = svc;', 'go();'],
+    }, 'b.ts:go', 'walk', { 'b.ts': ["import { svc } from './a';", 'const { go: walk } = svc;', 'walk();'] });
+});
+
+test('Python and Rust: a module called like its function keeps its name', async () => {
+    const py = ['def load():', '    return 1'], to = ['def fetch_it():', '    return 1'];
+    await renamed({ 'load.py': py, 'run.py': ['from load import load', 'load()'] }, 'load.py:load', 'fetch_it', { 'load.py': to, 'run.py': ['from load import fetch_it', 'fetch_it()'] });
+    await renamed({ 'load.py': py, 'run.py': ['import load', 'load.load()'] }, 'load.py:load', 'fetch_it', { 'load.py': to, 'run.py': ['import load', 'load.fetch_it()'] });
+    await renamed({ 'pkg/__init__.py': '', 'pkg/load.py': py, 'run.py': ['from pkg import load', 'import pkg.load', 'load.load()', 'pkg.load.load()'] }, 'pkg/load.py:load', 'fetch_it',
+        { 'pkg/load.py': to, 'run.py': ['from pkg import load', 'import pkg.load', 'load.fetch_it()', 'pkg.load.fetch_it()'] });
+    // (the package gives the function under that name: it is the function)
+    await renamed({ 'pkg/__init__.py': 'from .load import load', 'pkg/load.py': py, 'run.py': ['from pkg import load', 'load()'] }, 'pkg/load.py:load', 'fetch_it',
+        { 'pkg/__init__.py': 'from .load import fetch_it', 'pkg/load.py': to, 'run.py': ['from pkg import fetch_it', 'fetch_it()'] });
+    await renamed({
+        'main.rs': ['mod parse;', 'use parse::parse;', 'use crate::parse::{parse as p2, X};', 'fn main() { parse(); p2(); crate::parse::parse(); let _ = X; }'],
+        'parse.rs': ['pub fn parse() {}', 'pub const X: u8 = 1;', '#[cfg(test)]', 'mod tests {', '    use super::parse;', '    fn t() { parse(); }', '}'],
+    }, 'parse.rs:parse', 'read', {
+        'main.rs': ['mod parse;', 'use parse::read;', 'use crate::parse::{read as p2, X};', 'fn main() { read(); p2(); crate::parse::read(); let _ = X; }'],
+        'parse.rs': ['pub fn read() {}', 'pub const X: u8 = 1;', '#[cfg(test)]', 'mod tests {', '    use super::read;', '    fn t() { read(); }', '}'],
+    });
+});
+
+test('Kotlin and C#: a parameter, a local or the label of an argument is not the property of its name', async () => {
+    await renamed({ 'A.kt': ['package a', 'val port = 1', 'fun conn(port: Int) = mk(port)', 'fun mk(port: Int) = port', 'fun z() = mk(port = 3)', 'fun w(ports: List<Int>) = ports.forEach { port -> mk(port) }',
+        'fun v() { val port = 4; mk(port) }', 'fun o() = mk(port)'] }, 'port', 'num', { 'A.kt': ['package a', 'val num = 1', 'fun conn(port: Int) = mk(port)', 'fun mk(port: Int) = port', 'fun z() = mk(port = 3)',
+        'fun w(ports: List<Int>) = ports.forEach { port -> mk(port) }', 'fun v() { val port = 4; mk(port) }', 'fun o() = mk(num)'] });
+    await renamed({ 'A.cs': ['class P {', '  int port;', '  int One(int port) => Four(port);', '  int Two() => Four(port: 4);', '  int Three() { var port = 3; return Four(port); }', '  int Four(int x) => x;', '  int Ok() => Four(port);', '}'] },
+        'P.port', 'num', { 'A.cs': ['class P {', '  int num;', '  int One(int port) => Four(port);', '  int Two() => Four(port: 4);', '  int Three() { var port = 3; return Four(port); }', '  int Four(int x) => x;', '  int Ok() => Four(num);', '}'] });
+});
+
+test('an interface met through the superclass: its method and the one inherited are renamed together', async () => {
+    const files = (n) => ({ 'Store.java': `interface Store { int ${n}(String k); }`, 'Mem.java': `class Mem { public int ${n}(String k) { return 1; } }`, 'Impl.java': 'class Impl extends Mem implements Store { }' });
+    for (const s of ['Store.get', 'Mem.get']) assert.match(await renamed(files('get'), s, 'fetch', files('fetch')), /one method in Impl/);
+});
+
+test('what a rename leaves is said: a JSX attribute, a namespace handed on, names the language calls, a fixture', async () => {
+    const jsx = await renamed({ 'a.tsx': ['export interface P { label: string }', 'export function Btn(p: P) { return <div>{p.label}</div>; }'], 'b.tsx': ["import { Btn } from './a';", 'export const T = () => <Btn label="a" />;'] },
+        'P.label', 'text', { 'a.tsx': ['export interface P { text: string }', 'export function Btn(p: P) { return <div>{p.text}</div>; }'] });
+    assert.match(jsx, /b\.tsx:2/); assert.doesNotMatch(jsx, /Every use of the name/);
+    const ns = await renamed({ 'a.ts': 'export function load() { return 1; }', 'c.ts': "export * as api from './a';", 'd.ts': ["import { api } from './c';", 'export const j = api.load;'] }, 'load', 'fetchIt', { 'a.ts': 'export function fetchIt() { return 1; }' });
+    assert.match(ns, /d\.ts:2/);
+    assert.match(await renamed({ 'a.py': ['class A:', '    def __len__(self):', '        return 3'] }, 'A.__len__', 'size', { 'a.py': ['class A:', '    def size(self):', '        return 3'] }), /Python itself calls/);
+    assert.match(await renamed({ 'A.java': 'class A { @Override public void onStart() { } }' }, 'A.onStart', 'begin', { 'A.java': 'class A { @Override public void begin() { } }' }), /marked `@Override`/);
+    assert.match(await renamed({ 'conftest.py': ['import pytest', '@pytest.fixture', 'def client():', '    return 1'], 'test_a.py': ['def test_x(client):', '    assert client'] }, 'client', 'cl',
+        { 'conftest.py': ['import pytest', '@pytest.fixture', 'def cl():', '    return 1'] }), /test_a\.py:1 {2}asks for the fixture/);
+    // a word on its own is a variable, and is counted
+    assert.match(await renamed({ 'a.ts': ['export class S { size = 1; }', 'export const f = (s: S) => { const size = 2; return size + s.size; };'] }, 'S.size', 'len', { 'a.ts': ['export class S { len = 1; }', 'export const f = (s: S) => { const size = 2; return size + s.len; };'] }),
+        /1 line of those files holds the word size on its own/);
+});
+
+test('PHP: a property is renamed where it is declared', async () => {
+    const text = await renamed({ 'main.php': ['<?php', 'class P {', '  public $port = 1;', '  function two() { return $this->port; }', '}'] }, 'P.port', 'num', { 'main.php': ['<?php', 'class P {', '  public $num = 1;', '  function two() { return $this->port; }', '}'] });
+    assert.match(text, /main\.php:4/);
+});

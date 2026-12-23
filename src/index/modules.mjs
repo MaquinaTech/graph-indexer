@@ -650,6 +650,7 @@ export class ModuleResolver {
             if (this.files.has(d + '/lib.rs') || this.files.has(d + '/main.rs') || this.#rustRootIn(d)) return d;
             d = path.posix.dirname(d);
         }
+        if (this.files.has('lib.rs') || this.files.has('main.rs')) return '.';
         return 'src';
     }
 

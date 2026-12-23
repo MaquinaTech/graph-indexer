@@ -32,9 +32,14 @@ const QUERY = `
 (property_declaration type: ${T('name')}) @ref.type
 (type_argument_list ${T('name')}) @ref.type
 (typeof_expression type: ${T('name')}) @ref.type
-(argument (identifier) @name) @ref.value
+(argument . (identifier) @name .) @ref.value
+(argument name: (identifier) (identifier) @name) @ref.value
 
 [(lambda_expression) (anonymous_method_expression)] @scope
+(parameter name: (identifier) @local)
+(implicit_parameter) @local
+(local_declaration_statement (variable_declaration (variable_declarator name: (identifier) @local)))
+(foreach_statement left: (identifier) @local)
 (return_statement (_) @ret)
 (using_directive) @import
 
@@ -51,6 +56,14 @@ const BUILTIN = new Set(['string', 'String', 'int', 'long', 'bool', 'double', 'f
     'void', 'dynamic', 'List', 'Dictionary', 'IEnumerable', 'IList', 'ICollection', 'Task', 'Guid', 'DateTime',
     'TimeSpan', 'Exception', 'Func', 'Action', 'IReadOnlyList', 'IReadOnlyCollection', 'HashSet', 'Nullable',
     'CancellationToken', 'Array', 'Type', 'byte', 'char', 'short', 'uint', 'ulong']);
+
+/** Where a name holds: the whole method or lambda (a parameter), the loop, or the rest of the block (`var x = …`). */
+function localRange(node) {
+    if (node.type === 'implicit_parameter' || node.parent?.type === 'parameter') return true;
+    let b = node.parent;
+    while (b && !['block', 'foreach_statement', 'switch_section', 'global_statement'].includes(b.type)) b = b.parent;
+    return b ? [node.startIndex, b.endIndex] : true;
+}
 
 function usingImport(node) {
     const text = node.text.replace(/^global\s+/, '').replace(/^using\s+(static\s+)?/, '').replace(/;\s*$/, '').trim();
@@ -82,6 +95,8 @@ export const csharp = {
     family: 'dotnet',
     query: QUERY,
     implicitThis: true,
+    localArgs: true, // an argument named like a parameter or a local is that
+    localRange,
     selfNames: ['this'],
     externalReceivers: new Set(['Console', 'Math', 'String', 'Task', 'Enumerable', 'Guid', 'DateTime', 'Convert',
         'Assert', 'Mock', 'JsonSerializer', 'File', 'Path', 'Directory', 'Environment', 'Debug', 'Trace', '_logger', 'logger', 'Logger']),

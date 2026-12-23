@@ -488,3 +488,44 @@ test('a name taken out of `export default { … }` with its definition: the uses
         assert.deepEqual(r.removed.map(x => [x.qname, x.uses.map(u => `${u.path}:${u.line}`), x.imports.length]), [['isBrowser', ['use.js:2'], 0]]);
     } finally { intel.close(); rmrf(root); }
 });
+
+/** The problems (`removed` by name with where, or the call sites that no longer fit) after an edit. */
+async function problems(files, edit) {
+    const root = makeRepo(files), intel = new CodeIntel({ root });
+    try {
+        await intel.open();
+        for (const [p, text] of Object.entries(edit)) writeFile(root, p, text);
+        const r = await checkChanges(intel, {});
+        return [...r.removed.flatMap(x => [...x.uses, ...x.imports].map(u => `${x.qname} ${u.path}:${u.line}`)), ...r.arity.flatMap(a => a.sites.map(s => `${a.target} ${s.path}:${s.line}`))];
+    } finally { intel.close(); rmrf(root); }
+}
+
+test('an index file, a package or a module that stops handing on a name leaves its importers without it', async () => {
+    const a = 'export const x = 1; export function f() {}\n', c = "import { x, f } from './index';\nf(); x;\n";
+    for (const index of ["export { x } from './a';\n", "export { x, f as g } from './a';\n"]) assert.deepEqual(await problems({ 'a.ts': a, 'index.ts': "export { x, f } from './a';\n", 'c.ts': c }, { 'index.ts': index }), ['f c.ts:1']);
+    assert.deepEqual(await problems({ 'a.ts': a, 'index.ts': "export * from './a';\n", 'c.ts': c }, { 'index.ts': 'export const y = 1;\n' }), ['x c.ts:1', 'f c.ts:1']);
+    assert.deepEqual(await problems({ 'a.ts': a, 'c.ts': "import * as a from './a';\na.f(); a.x;\n" }, { 'a.ts': 'export const x = 1; function f() {}\n' }), ['f c.ts:2']);
+    assert.deepEqual(await problems({ 'a.js': 'function load() {}\nfunction dump() {}\nmodule.exports = { load, dump };\n', 'main.js': "const { load, dump } = require('./a');\nload(); dump();\n" }, { 'a.js': 'function load() { dump(); }\nfunction dump() {}\nmodule.exports = { load };\n' }), ['dump main.js:1']);
+    assert.deepEqual(await problems({ 'p/__init__.py': 'from .io import load, dump\n', 'p/io.py': 'def load(x): return x\ndef dump(x): return x\n', 'run.py': 'from p import load, dump\nload(1)\n' }, { 'p/__init__.py': 'from .io import load\n' }), ['dump run.py:1']);
+    assert.deepEqual(await problems({ 'main.rs': 'mod a;\nmod b;\nfn main() { b::go(); }\n', 'a/mod.rs': 'mod io;\npub use io::{load, dump};\n', 'a/io.rs': 'pub fn load() {}\npub fn dump() {}\n', 'b.rs': 'use crate::a::{load, dump};\npub fn go() { load(); dump(); }\n' }, { 'a/mod.rs': 'mod io;\npub use io::load;\n' }), ['dump b.rs:1']);
+    // (a submodule needs no line in the package, and a star that leads outside may still give anything)
+    assert.deepEqual(await problems({ 'p/__init__.py': 'from . import io\n', 'p/io.py': 'def load(x): return x\n', 'run.py': 'from p import io\nio.load(1)\n' }, { 'p/__init__.py': '' }), []);
+    assert.deepEqual(await problems({ 'a.ts': a, 'index.ts': "export { x, f } from './a';\n", 'c.ts': c }, { 'index.ts': "export * from 'elsewhere';\n" }), []);
+});
+
+test('a file split in two: right when the old one hands everything on, reported when it only imports the name back', async () => {
+    const whole = { 'a.ts': 'export function load(x: number) { return x; }\nexport default function main() { return load(1); }\n', 'b.ts': "import main, { load } from './a';\nload(1); main();\n" };
+    assert.deepEqual(await problems(whole, { 'all.ts': whole['a.ts'], 'a.ts': "export * from './all';\nexport { default } from './all';\n" }), []);
+    assert.deepEqual(await problems(whole, { 'load.ts': 'export function load(x: number) { return x; }\n', 'a.ts': "import { load } from './load';\nexport default function main() { return load(1); }\n" }), ['load b.ts:1']);
+    // a default export is imported by any name, and a comment about one is none
+    assert.deepEqual(await problems(whole, { 'a.ts': whole['a.ts'].replace('main', 'start') }), []);
+    assert.deepEqual(await problems(whole, { 'a.ts': 'export function load(x: number) { return x; }\n// no export default any more\n' }), ['main b.ts:2', 'the default export b.ts:1']);
+    assert.deepEqual(await problems({ 'a.ts': 'export const api = { load() { return 1; } };\n', 'b.ts': "import { api } from './a';\napi.load();\n" }, { 'a.ts': 'function load() { return 1; }\nexport const api = { load };\n' }), []);
+});
+
+test('the first constructor of a class, and one a subclass inherits: what `new` passes is checked', async () => {
+    const ts = (ctor) => `export class Svc {\n  ${ctor}\n  go() {}\n}\nexport class Sub extends Svc {}\n`, use = "import { Svc, Sub } from './a';\nnew Svc();\nnew Sub();\n";
+    for (const before of ['', 'constructor() {}']) assert.deepEqual(await problems({ 'a.ts': ts(before), 'b.ts': use }, { 'a.ts': ts('constructor(n: number) {}') }), ['Svc.constructor b.ts:2', 'Svc.constructor b.ts:3']);
+    assert.deepEqual(await problems({ 'a.ts': ts(''), 'b.ts': use }, { 'a.ts': ts('constructor(n = 1) {}') }), []);
+    assert.deepEqual(await problems({ 'a.py': 'class A:\n    def go(self): pass\n', 'run.py': 'from a import A\nA().go()\n' }, { 'a.py': 'class A:\n    def __init__(self, n): pass\n    def go(self): pass\n' }), ['A.__init__ run.py:2']);
+});

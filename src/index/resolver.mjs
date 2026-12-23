@@ -1727,6 +1727,30 @@ export class Resolver {
         return null;
     }
 
+    /** Rust: the definition a `use` written in a module in place leads to (`mod tests { use super::load; }`), by the names the import holds; null elsewhere. */
+    usedInPlace(fileId, imp) {
+        const file = this.t.file(fileId);
+        const mod = (this.t.fileSyms.get(fileId) ?? []).map(id => this.t.sym(id)).filter(s => s?.kind === 'module' && s.startLine <= imp.line && imp.line <= s.endLine).sort((a, b) => b.startLine - a.startLine)[0];
+        return (mod && imp.source ? this.#usedFrom(imp.imported, 'value', mod, imp.source.split('::'), file)?.id : null) ?? null;
+    }
+
+    /**
+     * Python: is what an import binds a module, whatever that module declares under its own name? `import load`, and `from pkg import load`
+     * with a `pkg/load.py` where the package itself gives no `load`; not `from load import load`.
+     */
+    #isPythonModule(imp) {
+        if (imp.wildcard) return false;
+        if (imp.imported === '*') return true;
+        const p = this.t.file(imp.targetFileId)?.path ?? '', itself = new RegExp(`(^|/)${imp.imported}(/__init__)?\\.py$`).test(p) && (imp.source ?? '').split('.').pop() !== imp.imported;
+        const dir = itself ? path.posix.dirname(p.replace(/\/__init__\.py$/, '')) : imp.targetDir ?? (p.endsWith('/__init__.py') ? path.posix.dirname(p) : null);
+        if (dir == null || !this.#pythonFile(dir, imp.imported)) return false;
+        const pkg = this.t.fileByPath.get(path.posix.join(dir, '__init__.py'));
+        return !pkg || !this.exportedFrom(pkg.id, imp.imported).length;
+    }
+
+    /** The Python module `name` in a directory: `name.py`, or the package `name/`. */
+    #pythonFile(dir, name) { return this.t.fileByPath.get(path.posix.join(dir, `${name}.py`)) ?? this.t.fileByPath.get(path.posix.join(dir, name, '__init__.py')) ?? null; }
+
     /** What `name` is at the end of the path `segs` of a `use` in `mod`, a Rust module written in place: `super`, `self` and the modules in it start there, not at the file's. */
     #usedFrom(name, kind, mod, segs, file) {
         const inside = (m, seg) => (m ? this.t.childrenNamed(m.id, seg) : this.t.symsNamed(file.id, seg)).map(id => this.t.sym(id)).find(s => s?.kind === 'module' && (m || s.parentId == null));
@@ -2196,6 +2220,7 @@ export class Resolver {
         if (imp) {
             const target = imp.imported && imp.imported !== '*' && imp.imported !== 'default' ? imp.imported : name;
             let ids = [];
+            if (file.lang === 'python' && this.#isPythonModule(imp)) return { id: null, conf: 0, ncand: 0 };
             if (imp.targetFileId != null) {
                 if (familyOf(file.lang) === 'ecma') {
                     ids = this.#moduleValue(imp);
@@ -2511,6 +2536,12 @@ export class Resolver {
         if (imp) {
             const rest = recv === imp.local ? [] : recv.slice(imp.local.length + 1).split('.').filter(Boolean);
             let ids = [];
+            // (Python: `pkg.load` with a `pkg/load.py` is that module, not the function of its name in it)
+            if (file.lang === 'python' && !rest.length && imp.imported === '*' && !imp.wildcard) {
+                if (imp.source?.startsWith(`${recv}.${name}.`) || imp.source === `${recv}.${name}`) return { id: null, conf: 0, ncand: 0 };
+                const p = this.t.file(imp.targetFileId)?.path;
+                if (p?.endsWith('/__init__.py') && this.#pythonFile(path.posix.dirname(p), name) && !this.exportedFrom(imp.targetFileId, name).length) return { id: null, conf: 0, ncand: 0 };
+            }
             const importedName = imp.imported && imp.imported !== '*' && imp.imported !== 'default' ? imp.imported : null;
             if (importedName && rest.length === 0) {
                 // `import { Foo } from './foo'; Foo.bar()` → static member of Foo, or module object's member

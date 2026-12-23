@@ -21,7 +21,8 @@ const QUERY = `
 (user_type (type_identifier) @name) @ref.type
 (annotation (user_type (type_identifier) @name)) @ref.decorator
 (annotation (constructor_invocation (user_type (type_identifier) @name))) @ref.decorator
-(value_argument (simple_identifier) @name) @ref.value
+(value_argument . (simple_identifier) @name .) @ref.value
+(value_argument (simple_identifier) "=" (simple_identifier) @name) @ref.value
 (callable_reference . "::" (simple_identifier) @name) @ref.value
 (callable_reference (type_identifier) @recv (simple_identifier) @name) @ref.read
 
@@ -30,6 +31,10 @@ const QUERY = `
 (property_declaration (variable_declaration (simple_identifier) @bind.name (user_type) @bind.type)) @bind
 (property_declaration (variable_declaration (simple_identifier) @bind.name) (call_expression . (simple_identifier) @bind.call)) @bind
 (parameter (simple_identifier) @bind.name (user_type) @bind.type) @bind
+(parameter (simple_identifier) @local)
+(statements (property_declaration (variable_declaration (simple_identifier) @local)))
+(lambda_parameters (variable_declaration (simple_identifier) @local))
+(for_statement (variable_declaration (simple_identifier) @local))
 (class_parameter (simple_identifier) @field.name (user_type) @field.type) @field
 (class_body (property_declaration (variable_declaration (simple_identifier) @field.name (user_type) @field.type)) @field)
 (class_body (property_declaration (variable_declaration (simple_identifier) @field.name) (call_expression . (simple_identifier) @field.call)) @field)
@@ -50,6 +55,15 @@ function parseImport(node) {
     return [{ source: parts.join('.'), imported: name, local: alias ? alias[1] : name }];
 }
 
+/** Where a name holds: the whole function or lambda (a parameter), the loop, or the rest of the block (`val x = …`). */
+function localRange(node) {
+    const p = node.parent;
+    if (p?.type === 'parameter') return true;
+    let b = p;
+    while (b && !['statements', 'lambda_literal', 'for_statement'].includes(b.type)) b = b.parent;
+    return !b || b.type === 'lambda_literal' ? true : [node.startIndex, b.endIndex];
+}
+
 function modifiers(node) { return node.namedChildren.find(c => c.type === 'modifiers')?.text ?? ''; }
 
 function fileInfo(root) {
@@ -65,6 +79,8 @@ export const kotlin = {
     family: 'jvm',
     query: QUERY,
     implicitThis: true,
+    localArgs: true, // an argument named like a parameter or a local is that
+    localRange,
     selfNames: ['this'],
     externalReceivers: new Set(['Log', 'Timber', 'System', 'Math', 'println']),
     wellKnown: (name, from, { imports }) => (from != null ? LIBRARIES.test(from)

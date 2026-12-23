@@ -47,6 +47,7 @@ const LOOSE_ARITY = new Set(['javascript']);
 const RECEIVER_BY_HAND = new Set(['python', 'rust']);
 // decorators and annotations that leave a function's parameters as written
 const KEEPS_SIGNATURE = /^(staticmethod|classmethod|abstractmethod|abstractclassmethod|abstractstaticmethod|overload|override|final|cache|lru_cache|cached|wraps|contextmanager|asynccontextmanager|deprecated|no_type_check|singledispatch|singledispatchmethod|Override|Deprecated|SuppressWarnings|SafeVarargs|Nullable|NonNull|NotNull)$/;
+const ECMA = new Set(['javascript', 'typescript', 'tsx', 'vue', 'svelte']);
 const squash = (sig) => String(sig ?? '').replace(/\s+/g, ' ').trim();
 /** Does the source bind `name` in a destructuring declaration (`const { a, name } = x`, `let [name] = y`)? */
 const destructured = (src, name) => new RegExp(`\\b(?:const|let|var)\\s*[{\\[][^=;]*(?<![\\w$.])${escapeRegExp(name)}(?![\\w$])[^=;]*[}\\]]\\s*=`).test(src);
@@ -120,10 +121,25 @@ async function analyse(spec, source, rel, tree = null) {
         s.arity = paramArity(node, { method: s.kind === 'method' || s.kind === 'constructor', lang: spec.id, isStatic: s.isStatic, decorators: s.decorators ?? [] });
         s.keywords = paramKeywords(node, { lang: spec.id, decorators: s.decorators ?? [] });
     }
-    return { tree, symbols: ex.symbols, given: ex.imports.filter(i => i.source == null && i.reexport), locals: new Set(ex.imports.map(i => i.local).filter(Boolean)) };
+    return { tree, symbols: ex.symbols, imports: ex.imports, given: ex.imports.filter(i => i.source == null && i.reexport), locals: new Set(ex.imports.map(i => i.local).filter(Boolean)) };
 }
 
 /** The outermost node spanning exactly the symbol's range (the definition, not its name token). */
+/** Is `name` a key of the object literal that the definition `owner` is now (`api = { load }`)? */
+function holdsKey(cur, owner, name) {
+    const now = cur.symbols.find(s => s.qname === owner.qname && !['class', 'interface'].includes(s.kind));
+    const text = now ? cur.lines.slice(now.startLine - 1, now.endLine).join('\n') : '';
+    return new RegExp(`[{,]\\s*${escapeRegExp(name)}\\s*[,:}]`).test(text);
+}
+
+/** Does a JavaScript or TypeScript file hand out a value of its own (`export default`, `export { x as default }`, `export { default } from`, `module.exports`)? */
+function handsDefault(tree) {
+    return tree.rootNode.namedChildren.some(n => {
+        if (n.type !== 'export_statement') return n.type !== 'comment' && /\bmodule\.exports\b|\bexports\.default\b/.test(n.text);
+        return n.children.some(c => c.type === 'default') || n.namedChildren.some(c => c.type === 'export_clause' && c.namedChildren.some(sp => (sp.childForFieldName?.('alias') ?? sp.childForFieldName?.('name'))?.text === 'default'));
+    });
+}
+
 function defNodeAt(tree, s) {
     let n = tree.rootNode.descendantForPosition({ row: s.startLine - 1, column: s.startCol });
     let best = null;
@@ -421,6 +437,15 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         return v;
     };
     const unparsable = new Set();
+    /** The subclasses of a class that take its constructor as theirs. */
+    const heirs = (id, out = []) => {
+        for (const { src_id: sub } of intel.subtypes(id)) {
+            const s = intel.sym(sub);
+            if (!s || out.includes(sub) || out.length > 200 || intel.store.all('SELECT name, kind FROM symbols WHERE parent_id = ?', sub).some(m => isConstructor({ ...m, lang: s.lang }))) continue;
+            out.push(sub); heirs(sub, out);
+        }
+        return out;
+    };
     const analysed = async (rel) => {
         if (symCache.has(rel)) return symCache.get(rel);
         const t = await parsed(rel);
@@ -433,7 +458,15 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     const changedSigs = [];   // { cur (index row), arities: new overload arities, was: old description }
     const changedText = [];   // same argument count, another signature text
     const removedSyms = [];   // extracted base symbols
-    const unexported = [];    // { path, names, wasDefault }: what a changed file no longer hands out
+    const unexported = [];    // { path, names, wasDefault, gave, unlisted }: what a changed file no longer hands out
+    /** Did the file give `name`, which it does not declare, before the change (by an import it hands on, or by a star)? null when it still may, by a star that leads outside. */
+    const handedOn = (rel, spec, was, cur) => {
+        const id = intel.store.get('SELECT id FROM files WHERE path = ?', rel)?.id, ecma = !['python', 'rust'].includes(spec.id);
+        const star = (i) => (ecma ? i.reexport === '*' : i.wildcard);
+        const target = (i) => { const t = i.source == null ? null : intel.ix.modules.resolveImport(spec.id, rel, i); return t?.file ? intel.store.get('SELECT id FROM files WHERE path = ?', t.file)?.id ?? null : null; };
+        if (id == null || cur.imports.some(i => star(i) && target(i) == null) || cur.symbols.some(s => s.name === '__getattr__')) return () => false;
+        return (name) => was.imports.some(i => (i.source != null && (ecma ? i.reexport : i.local) === name) || (star(i) && target(i) != null && intel.ix.resolver.exportedFrom(target(i), name).length > 0));
+    };
     // a file that moved is compared with what it was under its old path
     const goneNow = [...changed].filter(([, info]) => info.status === 'D').map(([p]) => p);
     const cameFrom = new Map(goneNow.length && targets.some(f => changed.get(f).status === 'A') ? [...movedTo(root, base, goneNow, changed)].map(([from, to]) => [to, from]) : []), movedAway = new Set(cameFrom.values());
@@ -467,13 +500,14 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         const before = new Map();
         for (const s of baseA.symbols) (before.get(keyOf(s)) ?? before.set(keyOf(s), []).get(keyOf(s))).push(s);
         const stillNamed = new Set((cur?.symbols ?? []).map(s => s.qname));
-        if (cur && ['javascript', 'typescript', 'tsx', 'vue', 'svelte'].includes(spec.id)) {
-            const handedOut = (src) => /\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b|\bexports\.default\b/.test(src);
+        if (cur && ECMA.has(spec.id)) {
             // (by its own name: one that only an object it exports holds, `export default { load }`, was never imported by name)
             const byName = (s) => s.exported === 1 || new RegExp(`\\bexport\\s*\\{[^}]*\\b${escapeRegExp(s.name)}\\b`).test(baseSrc);
             const names = new Set(baseA.symbols.filter(s => s.parentIdx < 0 && s.exported && byName(s) && stillNamed.has(s.qname)).map(s => s.name));
-            unexported.push({ path: rel, names, wasDefault: handedOut(baseSrc) && !handedOut(cur.src) });
-        }
+            // …and what it handed on from elsewhere or listed (`export { f } from './a'`, `module.exports = { f }`)
+            const lists = new Set(cur.imports.map(i => i.reexport));
+            unexported.push({ path: rel, names, wasDefault: handsDefault(baseA.tree) && !handsDefault(cur.tree), gave: handedOn(rel, spec, baseA, cur), unlisted: new Set(baseA.given.map(i => i.reexport).filter(n => !lists.has(n) && !cur.symbols.some(s => s.parentIdx < 0 && s.name === n && s.exported === 1))) });
+        } else if (cur && (spec.id === 'python' || spec.id === 'rust')) unexported.push({ path: rel, names: new Set(), wasDefault: false, gave: handedOn(rel, spec, baseA, cur), unlisted: new Set() });
         for (const [k, olds] of before) {
             const news = now.get(k);
             const o = olds[0];
@@ -486,7 +520,11 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
                 if (stillNamed.has(o.qname)) continue;
                 // the file still binds the name, by an import (the definition moved and is imported
                 // back) or by destructuring (`const { toString } = Object.prototype`)
-                if (o.parentIdx < 0 && cur && (cur.locals.has(o.name) || destructured(cur.src, o.name))) continue;
+                // (in JavaScript and TypeScript what it imports is its own: who imported the name from here is left without it)
+                const kept = cur && cur.locals.has(o.name) && !(ECMA.has(spec.id) && o.exported === 1 && !intel.ix.resolver.exportedFrom(intel.store.get('SELECT id FROM files WHERE path = ?', rel)?.id, o.name).length);
+                if (o.parentIdx < 0 && cur && (kept || destructured(cur.src, o.name))) continue;
+                // (`{ load() {} }` made `{ load }`: the object still has it)
+                if (o.kind === 'method' && o.parentIdx >= 0 && cur && ECMA.has(spec.id) && holdsKey(cur, baseA.symbols[o.parentIdx], o.name)) continue;
                 // (a definition of the same name elsewhere says nothing: one that moved has its uses
                 // bound to where it is now, and they are not found below; one that merely shares
                 // the name leaves the uses of this one bound to nothing)
@@ -502,6 +540,13 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
             if ((was !== is && news.some(s => s.arity)) || goneKw.length) changedSigs.push({ qname: o.qname, kind: o.kind, path: rel, was, is, arities: news.map(s => s.arity), oldArities: olds.map(s => s.arity), keywords: kwNow, goneKw, name: o.name, loose: LOOSE_ARITY.has(spec.id), sameCount: was === is });
             else if (CALLABLE.has(o.kind) && olds.length === 1 && news.length === 1 && o.sig && news[0].sig && squash(o.sig) !== squash(news[0].sig)) changedText.push({ qname: o.qname, kind: o.kind, path: rel, was: squash(o.sig), is: squash(news[0].sig), name: o.name });
         }
+        // a class that had no constructor of its own and has one now: what `new` passed was right for the one it inherited, or for none
+        for (const [k, news] of now) {
+            const n = news[0], owner = n.parentIdx >= 0 ? cur.symbols[n.parentIdx] : null;
+            if (!owner || before.has(k) || !news.some(s => s.arity) || !isConstructor({ name: n.name, kind: n.kind, lang: spec.id })) continue;
+            if (!baseA.symbols.some(s => s.qname === owner.qname && s.kind === owner.kind)) continue;
+            changedSigs.push({ qname: n.qname, kind: n.kind, path: rel, was: 'no constructor of its own', is: arityText(news), arities: news.map(s => s.arity), oldArities: [{ min: 0, max: Infinity }], keywords: news.map(s => s.keywords), goneKw: [], name: n.name, loose: LOOSE_ARITY.has(spec.id), sameCount: false });
+        }
         baseTree.delete();
     }
 
@@ -514,7 +559,8 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         if (!rows.length) continue;
         const ids = rows.map(r => r.id);
         // a constructor is called through its class
-        if (isConstructor({ name: c.name, kind: c.kind, lang: specForPath(c.path)?.id }) && rows[0].parent_id != null) ids.push(rows[0].parent_id);
+        // (and through each subclass that has none of its own)
+        if (isConstructor({ name: c.name, kind: c.kind, lang: specForPath(c.path)?.id }) && rows[0].parent_id != null) ids.push(rows[0].parent_id, ...heirs(rows[0].parent_id));
         const calls = intel.store.all(`SELECT r.line, r.col, r.kind, r.conf, r.recv, r.recv_type, f.path, src.qname AS src_qname FROM refs r JOIN files f ON f.id = r.file_id LEFT JOIN symbols src ON src.id = r.src_id
             WHERE r.dst_id IN (${ids.map(() => '?').join(',')}) AND r.kind IN ('call','new') AND r.conf >= 0.7 ORDER BY f.is_test, f.path, r.line`, ...ids);
         const bad = [], untouched = [];
@@ -648,7 +694,7 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         // imports of a removed top-level name
         // (not the ones the file still serves: it re-exports the name from where the definition went)
         const imports = s.parentIdx < 0 ? intel.store.all(`SELECT f.path, i.line, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id JOIN files t ON t.id = i.target_file_id
-            WHERE t.path = ? AND (i.imported = ? OR i.local = ?)`, s.path, s.name, s.name).filter(i => !intel.ix.resolver.exportedFrom(i.target_file_id, s.name).length) : [];
+            WHERE t.path = ? AND i.imported = ?`, s.path, s.name).filter(i => !intel.ix.resolver.exportedFrom(i.target_file_id, s.name).length) : [];
         // (`import a.load`: by its package, where nothing else there has the name)
         const pkg = s.parentIdx < 0 ? intel.store.get('SELECT package, lang FROM files WHERE path = ?', s.path) : null;
         if (pkg?.package && !intel.store.get('SELECT 1 FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ? AND s.parent_id IS NULL AND f.package = ? AND f.lang = ?', s.name, pkg.package, pkg.lang)) {
@@ -670,12 +716,20 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     }
 
     // ── names a file declares still and no longer exports, and a default export taken away ──
-    for (const { path: p, names, wasDefault } of unexported) {
+    for (const { path: p, names, wasDefault, gave, unlisted } of unexported) {
         const file = intel.store.get('SELECT id FROM files WHERE path = ?', p);
         if (!file) continue;
         const by = new Map();
-        for (const i of intel.store.all('SELECT f.path, i.line, i.imported, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ? AND i.source IS NOT NULL ORDER BY f.path, i.line', file.id)) {
-            if (i.imported === 'default' ? !wasDefault : !names.has(i.imported) || intel.ix.resolver.exportedFrom(file.id, i.imported).length) continue;
+        for (const i of intel.store.all('SELECT i.file_id, f.path, i.line, i.source, i.imported, i.local, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ? AND i.source IS NOT NULL ORDER BY f.path, i.line', file.id)) {
+            const lost = (n) => unlisted.has(n) || ((names.has(n) || gave(n)) && !intel.ix.resolver.exportedFrom(file.id, n).length && !intel.ix.modules.resolveImport(specForPath(p).id, i.path, { source: `${i.source}.${n}`, imported: '*' })?.file?.match(new RegExp(`/${escapeRegExp(n)}(/__init__)?\\.py$`)));
+            // the module as an object (`import * as a from './a'; a.f()`): each name it was asked for
+            if (i.imported === '*') {
+                if (i.local) for (const r of intel.store.all(`SELECT name, line FROM refs WHERE file_id = ? AND recv = ? AND dst_id IS NULL UNION SELECT name, line FROM refs_unbound WHERE file_id = ? AND recv = ? ORDER BY line`, i.file_id, i.local, i.file_id, i.local)) {
+                    if (lost(r.name)) (by.get(r.name) ?? by.set(r.name, []).get(r.name)).push({ ...i, line: r.line, used: true });
+                }
+                continue;
+            }
+            if (i.imported == null || (i.imported === 'default' ? !wasDefault : !lost(i.imported))) continue;
             (by.get(i.imported) ?? by.set(i.imported, []).get(i.imported)).push(i);
         }
         for (const [name, imports] of by) if (!report.removed.some(r => r.path === p && r.qname === name)) report.removed.push({ qname: name === 'default' ? 'the default export' : name, kind: 'export', path: p, uses: [], total: 0, imports, unexported: true });

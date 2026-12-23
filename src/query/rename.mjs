@@ -129,6 +129,7 @@ function family(intel, sym) {
         for (const id of intel.overloads(s)) if (!ids.has(id)) { const o = intel.sym(id); if (o) { ids.set(id, { sym: o, how: 'overload' }); queue.push(o); } }
         // Rust: a trait's method and its `fn` in each `impl Trait for X` are one name
         for (const m of intel.traitFamily?.(s) ?? []) if (!ids.has(m.id)) { ids.set(m.id, { sym: m, how: m.parent_id != null && intel.sym(m.parent_id)?.kind === 'trait' ? 'the trait method it implements' : 'implements the same trait method' }); queue.push(m); }
+        for (const m of merged(intel, s)) if (!ids.has(m.id)) { ids.set(m.id, { sym: m, how: 'declared under the same name' }); queue.push(m); }
         for (const m of twins(intel, s)) if (!ids.has(m.id)) { ids.set(m.id, { sym: m, how: s.lang === 'go' ? 'the same function, for another platform' : 'its declaration or definition in another file' }); queue.push(m); }
         if (!MEMBER.has(s.kind) || s.is_static) continue;
         const { up, down } = intel.methodFamily(s);
@@ -137,8 +138,28 @@ function family(intel, sym) {
         for (const list of [up, down]) for (let k = list.length - 1; k >= 0; k--) if (other(list[k])) list.splice(k, 1);
         for (const m of up) if (!ids.has(m.id)) { ids.set(m.id, { sym: m, how: 'declared in a supertype' }); queue.push(m); }
         for (const m of down) if (!ids.has(m.id)) { ids.set(m.id, { sym: m, how: 'overrides it' }); queue.push(m); }
+        for (const { sym: m, by } of joined(intel, s)) if (!ids.has(m.id) && !other(m)) { ids.set(m.id, { sym: m, how: `one method in ${by}` }); queue.push(m); }
     }
     return ids;
+}
+
+/** TypeScript: what a file declares under one name is one name: a type and a value (`const User = …; type User = …`), a function and its namespace. */
+function merged(intel, s) {
+    if (!ECMA.has(s.lang) || !isTopLevel(s)) return [];
+    return intel.store.all('SELECT id FROM symbols WHERE file_id = ? AND name = ? AND parent_id IS NULL AND id != ?', s.file_id, s.name, s.id).map(r => intel.sym(r.id));
+}
+
+/** The members a subtype makes one of: `class Impl extends Mem implements Store {}` has `Store.get` satisfied by `Mem.get`, which knows nothing of `Store`. */
+function joined(intel, s) {
+    const type = intel.ix.resolver.enclosingType(s.id);
+    if (type?.id == null) return [];
+    const out = [], seen = new Set([type.id]), queue = [type.id];
+    while (queue.length && seen.size < 400) for (const { src_id: t } of intel.subtypes(queue.shift())) {
+        if (seen.has(t)) continue;
+        seen.add(t); queue.push(t);
+        for (const id of intel.ix.resolver.mro(t)) if (id !== t && id !== type.id) for (const m of intel.store.all('SELECT id FROM symbols WHERE parent_id = ? AND name = ? AND kind = ? AND is_static = 0', id, s.name, s.kind)) out.push({ sym: intel.sym(m.id), by: intel.sym(t).name });
+    }
+    return out;
 }
 
 /** The same definition written in another file: a C or C++ prototype in a header the source file includes, a Go function declared once per platform. */
@@ -160,10 +181,26 @@ function namesakes(intel, s) {
 }
 
 // methods Go's standard library calls through its own interfaces: nothing in the code says that a type is meant for one
-const GO_INTERFACES = words('Error String GoString Format Read Write Close Seek ReadAt WriteAt ReadFrom WriteTo ReadByte WriteByte ReadRune WriteString Len Less Swap Push Pop ServeHTTP RoundTrip Unwrap Is As MarshalJSON UnmarshalJSON MarshalText UnmarshalText MarshalBinary UnmarshalBinary MarshalYAML UnmarshalYAML Scan Value Lock Unlock Set Network Deadline Done Err');
+const GO_INTERFACES = words('Error String GoString Format Read Write Close Seek ReadAt WriteAt ReadFrom WriteTo ReadByte WriteByte ReadRune WriteString Len Less Swap Push Pop ServeHTTP Header WriteHeader Hijack Flush Open Stat ReadDir ReadFile Handle Enabled WithAttrs WithGroup LogValue Accept RoundTrip Unwrap Is As MarshalJSON UnmarshalJSON MarshalText UnmarshalText MarshalBinary UnmarshalBinary MarshalYAML UnmarshalYAML Scan Value Lock Unlock Set Network Deadline Done Err');
+
+/** Names the language itself calls: `__len__`, `toString()`, what is marked as an override of something the repository does not declare. */
+function calledByLanguage(intel, s) {
+    if (s.name === 'main' && s.kind === 'function' && ['c', 'cpp', 'go', 'rust', 'kotlin'].includes(s.lang)) return 'a program starts at `main`: that name has to stay';
+    if (!MEMBER.has(s.kind)) return s.lang === 'python' && /^__\w+__$/.test(s.name) ? `Python itself reads \`${s.name}\`: that name has to stay` : null;
+    if ((s.lang === 'python' || s.lang === 'php') && /^__\w+/.test(s.name) && (s.lang === 'php' || s.name.endsWith('__'))) return `${s.lang === 'php' ? 'PHP' : 'Python'} itself calls \`${s.name}\`: that name has to stay`;
+    if (ECMA.has(s.lang) && /^(toString|toJSON|valueOf|toLocaleString)$/.test(s.name)) return `JavaScript itself calls \`${s.name}\`: that name has to stay`;
+    if (s.lang === 'java' && /^(toString|equals|hashCode)$/.test(s.name)) return `Java itself calls \`${s.name}\`: that name has to stay`;
+    if (!['java', 'kotlin', 'csharp', 'scala', 'swift'].includes(s.lang) || s.kind !== 'method' && s.kind !== 'property') return null;
+    const head = (intel.fileLines(s.path) ?? []).slice(s.start_line - 1, s.name_line).join('\n');
+    const mark = /(?:^|\s)(@Override|override|operator)\b/.exec(head.slice(0, head.lastIndexOf(s.name)))?.[1];
+    return mark && !intel.methodFamily(s).up.length ? `it is marked \`${mark}\` and nothing in the repository declares it: a library or the language does, and that name has to stay` : null;
+}
 
 /** The types outside the repository that may be what requires a method: those its class says it extends or implements and the index does not have. */
 function outsideContracts(intel, s) {
+    return declaredOutside(intel, s) ?? calledByLanguage(intel, s);
+}
+function declaredOutside(intel, s) {
     if (s.kind !== 'method' || s.is_static) return null;
     if (s.lang === 'go') return GO_INTERFACES.has(s.name) ? `the standard library calls a method \`${s.name}\` through an interface of its own (fmt, io, sort, net/http…)` : null;
     const type = intel.ix.resolver.enclosingType(s.id), parse = (x) => { try { return JSON.parse(x ?? '[]') ?? []; } catch { return []; } };
@@ -186,11 +223,11 @@ function inString(line, at) {
 }
 
 /** Column of `name` on a line at or nearest to `col`, as a whole word; -1 when it is not there. */
-function nameAt(line, name, col) {
+function nameAt(line, name, col, php = false) {
     if (line == null) return -1;
-    const word = (i) => i >= 0 && line.startsWith(name, i) && !/[\w$]/.test(line[i - 1] ?? '') && !/[\w$]/.test(line[i + name.length] ?? '');
+    const word = (i) => i >= 0 && line.startsWith(name, i) && !(php ? /\w/ : /[\w$]/).test(line[i - 1] ?? '') && !/[\w$]/.test(line[i + name.length] ?? '');
     if (word(col)) return col;
-    const re = new RegExp(`(?<![\\w$])${escapeRegExp(name)}(?![\\w$])`, 'g');
+    const re = new RegExp(`(?<![\\w${php ? '' : '$'}])${escapeRegExp(name)}(?![\\w$])`, 'g');
     const hits = [...line.matchAll(re)].map(m => m.index);
     return hits.length === 1 ? hits[0] : -1;
 }
@@ -258,8 +295,32 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     };
     // …which may be the old name itself: `import old from './file'` names the default export as the importer likes
     const itsOwnName = (p) => ECMA.has(codeSpecForPath(p)?.id) && importedBy(p).some(r => r.local === old && r.imported !== old) && !importedBy(p).some(r => r.local === old && r.imported === old);
+    // …or the name an index file gives it (`export { default as old } from './file'`), which whoever imports it from there writes
+    const fileRecs = new Map(), given = new Map();
+    const recsOf = (id) => fileRecs.get(id) ?? fileRecs.set(id, intel.store.all('SELECT f.path, i.line, i.source, i.imported, i.local, i.reexport, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE i.file_id = ?', id)).get(id);
+    const givenBy = (id) => {
+        if (given.has(id)) return given.get(id);
+        given.set(id, null);
+        const recs = recsOf(id), onward = (r) => (r.imported !== old ? r : r.target_file_id != null ? givenBy(r.target_file_id) : null);
+        let by = null;
+        const listed = recs.find(r => r.reexport === old && r.imported);
+        const own = () => intel.store.get('SELECT 1 FROM symbols WHERE file_id = ? AND name = ? AND parent_id IS NULL', id, old);
+        if (listed) by = listed.source != null || listed.imported !== old ? onward(listed) : own() ? null : ((r) => r && onward(r))(recs.find(r => r.source != null && r.local === old)) ?? null;
+        else if (!own()) { const star = recs.find(r => r.reexport === '*' && r.target_file_id != null && intel.ix.resolver.exportedFrom(r.target_file_id, old).length); by = star ? givenBy(star.target_file_id) : null; }
+        given.set(id, by);
+        return by;
+    };
+    const givenIn = new Map(), givers = new Map(); // a file → does it import the name from such an index file?
+    const importsGiven = (p) => {
+        if (!givenIn.has(p)) {
+            const by = !ECMA.has(codeSpecForPath(p)?.id) ? null : intel.store.all('SELECT i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE f.path = ? AND i.local = ? AND i.imported = ? AND i.target_file_id IS NOT NULL', p, old, old).map(r => givenBy(r.target_file_id)).find(Boolean);
+            givenIn.set(p, !!by);
+            if (by) givers.set(`${by.path}:${by.line}`, by);
+        }
+        return givenIn.get(p);
+    };
     const add = (p, line, col, what, extra = {}) => {
-        const at = nameAt(lineOf(p, line), old, col);
+        const at = nameAt(lineOf(p, line), old, col, sym.lang === 'php' && MEMBER.has(sym.kind)); // (`public $port`)
         if (at < 0 && underAlias(p, lineOf(p, line), col)) return;
         if (at < 0) { const why = `the index expected \`${old}\` here and the file has something else`; skipped.push({ path: p, line, why }); unverified.push({ path: p, line, why }); return; }
         const key = `${p}:${line}:${at}`;
@@ -303,7 +364,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     }
 
     // definitions
-    for (const { sym: s, how } of fam.values()) add(s.path, s.name_line, s.name_col, how);
+    for (const { sym: s, how } of fam.values()) add(s.path, s.name_line, s.name_col, how, { declares: true });
     // …with what is named after a class: `Node(int v)`, `~Node()`, `void Node::go()`
     for (const { sym: s } of fam.values()) for (const m of namesakes(intel, s)) {
         const text = lineOf(m.path, m.name_line) ?? '';
@@ -335,7 +396,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     const rows = intel.store.all(`SELECT r.line, r.col, r.kind, r.conf, r.recv, r.src_id, r.dst_id, f.path, f.is_test FROM refs r JOIN files f ON f.id = r.file_id
         WHERE r.dst_id IN (${marks}) AND (r.recv_type IS NULL OR r.recv_type != '~structural') ORDER BY f.is_test, f.path, r.line, r.col`, ...ids);
     for (const r of rows) {
-        if (r.recv == null && !MEMBER.has(fam.get(r.dst_id).sym.kind) && itsOwnName(r.path)) continue;
+        if (r.recv == null && !MEMBER.has(fam.get(r.dst_id).sym.kind) && (itsOwnName(r.path) || importsGiven(r.path))) continue;
         if (r.conf >= minConf) add(r.path, r.line, r.col, r.kind, { src: r.src_id, recv: r.recv, member: MEMBER.has(fam.get(r.dst_id).sym.kind) });
         else skipped.push({ path: r.path, line: r.line, why: `bound with ${confidenceLabel(r.conf)} confidence${r.recv ? ` (receiver \`${r.recv}\`)` : ''}`, text: lineOf(r.path, r.line)?.trim() });
     }
@@ -352,10 +413,11 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
             return [s.id, [pkg, ...(s.qname.endsWith(old) ? s.qname.slice(0, -old.length).split('.') : [])].filter(Boolean).join(sep)];
         }));
         const leadsTo = (imp) => [...fam.values()].map(f => f.sym).filter(s => {
+            if (imp.lang === 'rust' && s.lang === 'rust' && resolver.usedInPlace(imp.file_id, imp) === s.id) return true;
             if (s.lang === 'rust' && s.parent_id != null && imp.target_file_id === s.file_id) return ('::' + imp.source).endsWith('::' + places.get(s.id));
             return imp.target_file_id == null && imp.target_dir == null && s.lang === imp.lang && places.get(s.id) && imp.source === places.get(s.id) && !(isTopLevel(s) ? false : MEMBER.has(s.kind) && !s.is_static && s.lang === 'java');
         });
-        const imps = intel.store.all(`SELECT f.path, f.lang, i.line, i.source, i.imported, i.local, i.reexport, i.target_file_id, i.target_dir FROM imports i JOIN files f ON f.id = i.file_id
+        const imps = intel.store.all(`SELECT i.file_id, f.path, f.lang, i.line, i.source, i.imported, i.local, i.reexport, i.target_file_id, i.target_dir FROM imports i JOIN files f ON f.id = i.file_id
             WHERE i.imported = ? AND i.source IS NOT NULL ORDER BY f.path, i.line`, old);
         for (const imp of imps) {
             const there = imp.target_file_id != null ? resolver.exportedFrom(imp.target_file_id, old) : [];
@@ -365,6 +427,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
                 else foreign.push(imp);
                 continue;
             }
+            if (imp.target_file_id != null && ECMA.has(imp.lang)) { const by = givenBy(imp.target_file_id); if (by) { givers.set(`${by.path}:${by.line}`, by); elsewhere.add(`${imp.path}:${imp.line}`); continue; } }
             // one import for two overloads of which one keeps the name (Java `import static p.U.max`)
             const kept = mine.length ? intel.store.get(`SELECT start_line FROM symbols WHERE qname = ? AND file_id = ? AND id NOT IN (${ids.map(() => '?').join(',')})`, mine[0].qname, mine[0].file_id, ...ids) : null;
             if (kept) { skipped.push({ path: imp.path, line: imp.line, why: `imports ${old} for the other definition of ${mine[0].qname} too (line ${kept.start_line} of ${mine[0].path}), which keeps its name`, text: lineOf(imp.path, imp.line)?.trim() }); continue; }
@@ -380,7 +443,12 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
             }
             // (a path that ends in the name, `import a.load`: its last step)
             const re = new RegExp(mine.length ? `(?<![\\w$])${escapeRegExp(old)}(?![\\w$]|\\s*(?:\\.|::|\\\\))` : `(?<![\\w$.])${escapeRegExp(old)}(?![\\w$])`, 'g');
-            for (let k = imp.line; k <= end; k++) for (const m of (lines[k - 1] ?? '').matchAll(re)) {
+            const found = [];
+            for (let k = imp.line; k <= end; k++) for (const m of (lines[k - 1] ?? '').matchAll(re)) found.push({ k, m, step: /^\s*::/.test(lines[k - 1].slice(m.index + old.length)) });
+            // the module may be called like what is imported from it (`from load import load`, `use parse::parse`): the file keeps its name
+            const last = imp.lang === 'rust' && found.some(x => !x.step), from = python ? /^\s*from\s.*?\simport\b/.exec(lines[imp.line - 1] ?? '')?.[0].length ?? 0 : 0;
+            for (const { k, m, step } of found) {
+                if (last && step || k === imp.line && m.index < from) continue;
                 // the module path may hold the same word (`import { parse } from './parse'`): it names a file
                 if (inString(lines[k - 1], m.index)) continue;
                 const key = `${imp.path}:${k}:${m.index}`;
@@ -410,7 +478,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
                 // else the value. In an import (`const { old } = require(…)`) and in the CommonJS export list both follow
                 const both = e.names || isCjsExportList(n.parent);
                 if (/^shorthand_property_identifier(_pattern)?$/.test(n.type) && !both) {
-                    if (e.member || n.type.endsWith('_pattern')) e.repl = `${newName}: ${old}`;
+                    if (e.member || (n.type.endsWith('_pattern') && !e.declares)) e.repl = `${newName}: ${old}`;
                     else { e.repl = `${old}: ${newName}`; keys.push(`${p}:${e.line}`); }
                 } else if (n.parent?.type === 'pair' && n.parent.childForFieldName('value')?.id === n.id && n.parent.childForFieldName('key')?.text === old) keys.push(`${p}:${e.line}`);
                 // Rust: `Sq { side }`, `let Sq { ref mut side } = s`
@@ -463,6 +531,12 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     }
     // a type from outside may be what gives the method its name
     for (const { sym: s } of fam.values()) { const why = outsideContracts(intel, s); if (why) skipped.push({ path: s.path, line: s.name_line, why }); }
+    // a pytest fixture is asked for by the name of a parameter
+    for (const { sym: s } of fam.values()) if (s.lang === 'python' && s.kind === 'function' && (intel.fileLines(s.path) ?? []).slice(Math.max(0, s.start_line - 6), s.name_line).some(l => /^\s*@.*\bfixture\b/.test(l))) {
+        for (const f of intel.store.all(`SELECT s.sig, s.start_line, f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.lang = 'python' AND s.kind IN ('function', 'method') AND s.sig LIKE ? ORDER BY f.path, s.start_line`, `%${old}%`)) {
+            if (new RegExp(`[(,]\\s*${escapeRegExp(old)}\\s*[,:)=]`).test(f.sig)) skipped.push({ path: f.path, line: f.start_line, why: `asks for the fixture by its parameter \`${old}\``, text: lineOf(f.path, f.start_line)?.trim() });
+        }
+    }
     // Python and TypeScript: a class passed as a type that only describes its shape has to keep the names it asks for
     for (const { sym: s } of fam.values()) if (MEMBER.has(s.kind)) for (const { id } of intel.store.all('SELECT id FROM symbols WHERE name = ? AND id != ? AND parent_id IS NOT NULL', old, s.id)) {
         if (fam.has(id)) continue;
@@ -471,6 +545,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     }
     // a call taken for a library's, in a file that uses the type
     if (MEMBER.has(sym.kind)) for (const r of intel.outsideNamed(sym, null).near) if (!edits.has(`${r.path}:${r.line}:${r.col}`)) skipped.push({ path: r.path, line: r.line, why: 'read as a call of something outside the repository', text: lineOf(r.path, r.line)?.trim() });
+    for (const g of givers.values()) skipped.push({ path: g.path, line: g.line, why: `gives it the name ${old} itself; who imports it from there keeps writing ${old}`, text: lineOf(g.path, g.line)?.trim() });
     for (const i of foreign) if (!skipped.some(x => x.path === i.path && x.line === i.line)) skipped.push({ path: i.path, line: i.line, why: `imports ${old} from ${i.source}, which the index does not find here`, text: lineOf(i.path, i.line)?.trim() });
 
     // what a rename has to look at by hand
@@ -549,12 +624,18 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     // `ns.old` through a namespace import, a method reference `T::old`): not edited, listed
     const mentions = [];
     let mentionsCut = 0;
+    const bare = [];   // where the word stands alone, as a variable of that name would
     {
         const files = new Set([...edits.values()].map(e => e.path));
         const famSyms = [...fam.values()].map(f => f.sym);
         const fileIds = [...new Set(famSyms.map(s => s.file_id))], parentIds = [...new Set(famSyms.map(s => s.parent_id).filter(x => x != null))];
         const qs = (a) => a.map(() => '?').join(',');
         for (const r of intel.store.all(`SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id IN (${qs(fileIds)})`, ...fileIds)) files.add(r.path);
+        // (and what reaches it through a file that hands it on: `export * as api from './a'`)
+        for (let hand = fileIds, depth = 0, met = new Set(fileIds); hand.length && depth < 6 && ECMA.has(sym.lang); depth++) {
+            hand = intel.store.all(`SELECT DISTINCT i.file_id AS id FROM imports i WHERE i.reexport IS NOT NULL AND i.target_file_id IN (${qs(hand)})`, ...hand).map(r => r.id).filter(id => !met.has(id) && met.add(id)).slice(0, 400);
+            if (hand.length) for (const r of intel.store.all(`SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id IN (${qs(hand)})`, ...hand)) files.add(r.path);
+        }
         const dirs = [...new Set(famSyms.filter(s => s.lang === 'go').map(s => path.posix.dirname(s.path)))];
         if (dirs.length) for (const r of intel.store.all(`SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_dir IN (${qs(dirs)})`, ...dirs)) files.add(r.path);
         if (parentIds.length) for (const r of intel.store.all(`SELECT DISTINCT f.path FROM refs r JOIN files f ON f.id = r.file_id WHERE r.dst_id IN (${qs(parentIds)})`, ...parentIds)) files.add(r.path);
@@ -576,6 +657,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
         // how much the text looks like the member: `.old`, `old:`, `old(…) {` do; `old` between commas may be a shorthand; a bare word is a variable
         const looks = !MEMBER.has(sym.kind) || !ECMA.has(codeSpecForPath(sym.path)?.id) ? () => 0 : (l, at) => {
             const before = l.slice(0, at).trimEnd(), after = l.slice(at + old.length).trimStart();
+            if (/^=["'{`]/.test(l.slice(at + old.length)) && /\s$|^$/.test(l.slice(0, at)) && !/\b(const|let|var)$/.test(before)) return 0; // (`<Btn label="a" />`)
             if (/\.$/.test(before) || (/^\??:/.test(after) && !/[(?]$/.test(before)) || (/^[(<]/.test(after) && /(^|[{,;}])$/.test(before))) return 0;
             return /(^|[{,])$/.test(before) && /^([,}=]|$)/.test(after) ? 1 : 2;
         };
@@ -593,6 +675,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
                 const hits = [...l.matchAll(oldRe)].filter(m => !edits.has(`${p}:${k + 1}:${m.index}`) && !inString(l, m.index) && !memberCall(l, m.index) && !seen.at.has(`${k + 1}:${m.index}`) && !seen.imports.has(k + 1));
                 const rank = Math.min(2, ...hits.map(m => looks(l, m.index)));
                 if (hits.length && rank < 2) mentions.push({ path: p, line: k + 1, text: l.trim(), rank });
+                else if (hits.length) bare.push(`${p}:${k + 1}`);
             }
         }
         mentions.sort((a, b) => a.rank - b.rank);
@@ -603,15 +686,15 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     for (const e of list) (byFile.get(e.path) ?? byFile.set(e.path, []).get(e.path)).push(e);
     const preview = list.map(e => {
         const text = lineOf(e.path, e.line) ?? '';
-        const { src, repl, lead, recv, member, names, ...rest } = e;
+        const { src, repl, lead, recv, member, names, declares, ...rest } = e;
         return { ...rest, before: text.trim(), after: written(text, e, old, newName).trim() };
     });
 
     const out = {
         sym, old, newName, family: [...fam.values()].map(f => ({ qname: f.sym.qname, path: f.sym.path, line: f.sym.start_line, how: f.how })),
         edits: preview, files: byFile.size, skipped, conflicts, applied: false, written: 0, notWritten: null,
-        unbound: { total: unbound.total, plausible: unbound.plausible.slice(0, 20), typeNames: unbound.typeNames },
-        strings, unreadable, mentions, mentionsCut,
+        unbound: { total: unbound.total, other: Math.max(0, unbound.total - unbound.plausible.length), plausible: unbound.plausible.slice(0, 20), typeNames: unbound.typeNames },
+        strings, unreadable, mentions, mentionsCut, bare: { total: bare.length, first: bare.slice(0, 3) },
         // TypeScript checks an object literal against the type expected where it stands, which the index does not work out
         byShape: ECMA.has(codeSpecForPath(sym.path)?.id) && [...fam.values()].some(({ sym: s }) => MEMBER.has(s.kind) && ['interface', 'type'].includes(intel.sym(s.parent_id)?.kind)),
     };

@@ -1285,7 +1285,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         return false;
     };
     // (what a class body assigns is an attribute, not a local, even where it is in scope: spec.classScope)
-    const classScope = (k) => spec.classScope && scopes[k].sym >= 0 && CLASS_KINDS.has(symbols[scopes[k].sym].kind);
+    const classScope = (k) => (spec.classScope || spec.localRange) && scopes[k].sym >= 0 && CLASS_KINDS.has(symbols[scopes[k].sym].kind);
     /** Declared in a function's scope (not at the top level of the file) before `pos`. */
     const isDeclaredLocally = (ctx, name, pos) => {
         for (let k = ctx.scope; k >= 0; k = scopes[k].parent) if ((localTypes.get(k + ':' + name)?.end ?? Infinity) <= pos && !classScope(k)) return true;
@@ -1769,7 +1769,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     for (const r of rawRefs) {
         // a definition's own name; except `self.x = …` of a new attribute (Python), which may run a
         // base class's property setter: kept as a read through the bases only (`~base`)
-        const ownAttr = defNameIds.has(r.nameNode.id);
+        // (`const { go } = svc` at the top of a file declares `go` and reads `svc.go`)
+        const ownAttr = defNameIds.has(r.nameNode.id) && !(r.kind === 'read' && r.nameNode.type === 'shorthand_property_identifier_pattern');
         if (ownAttr && !(spec.hoistMemberFields && r.kind === 'read' && r.recvNode?.text === 'self')) continue;
         let name = r.nameNode.text;
         if (spec.normalizeRefName) name = spec.normalizeRefName(name, r);
@@ -1841,7 +1842,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         // `localNames`: the same for any local, untyped parameters included (Python: `def send(self,
         // request): … request` is the parameter, never a function named `request` elsewhere)
         if (!recv && kind === 'type' && isTypeParameter(name, r.nameNode.startIndex)) continue;
-        if (!recv && (kind === 'value' ? spec.packageValues || spec.localValues || spec.localNames : kind === 'call' && (spec.packageValues || spec.localNames)) && isDeclaredLocally(ctx, name, r.nameNode.startIndex)) continue;
+        if (!recv && (kind === 'value' ? spec.packageValues || spec.localValues || spec.localArgs || spec.localNames : kind === 'call' && (spec.packageValues || spec.localNames)) && isDeclaredLocally(ctx, name, r.nameNode.startIndex)) continue;
         const pos = r.nameNode.startPosition;
         const encl = ctx.sym;
         let recvType = !recv && spec.blockDefinitions ? definitionsAt(name, r.nameNode.startIndex) : ownAttr ? '~base' : withGiven(inferReceiverType(recv, { ...ctx, pos: r.nameNode.startIndex }), r.recvNode && recv.endsWith('()') ? classGiven(r.recvNode, spec) : null);
