@@ -460,12 +460,18 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     const removedSyms = [];   // extracted base symbols
     const unexported = [];    // { path, names, wasDefault, gave, unlisted }: what a changed file no longer hands out
     /** Did the file give `name`, which it does not declare, before the change (by an import it hands on, or by a star)? null when it still may, by a star that leads outside. */
-    const handedOn = (rel, spec, was, cur) => {
+    const handedOn = (rel, spec, was, cur, wasLines) => {
         const id = intel.store.get('SELECT id FROM files WHERE path = ?', rel)?.id, ecma = !['python', 'rust'].includes(spec.id);
         const star = (i) => (ecma ? i.reexport === '*' : i.wildcard);
         const target = (i) => { const t = i.source == null ? null : intel.ix.modules.resolveImport(spec.id, rel, i); return t?.file ? intel.store.get('SELECT id FROM files WHERE path = ?', t.file)?.id ?? null : null; };
         if (id == null || cur.imports.some(i => star(i) && target(i) == null) || cur.symbols.some(s => s.name === '__getattr__')) return () => false;
-        return (name) => was.imports.some(i => (i.source != null && (ecma ? i.reexport : i.local) === name) || (star(i) && target(i) != null && intel.ix.resolver.exportedFrom(target(i), name).length > 0));
+        const brings = (i, name) => i.source != null && (ecma ? i.reexport : i.local) === name;
+        const inside = (a, i) => a.symbols.some(s => (s.kind === 'function' || s.kind === 'method') && s.startLine <= i.line && i.line <= s.endLine);
+        const open = (lines, i) => /^\s*pub\b/.test(lines[i.line - 1] ?? '');
+        // an import the index cannot follow (`use self::fmt::Write`) still gives its name when it is the one there was, no less visible than it was
+        const stays = (name) => cur.imports.some(i => brings(i, name) && [null, id].includes(target(i)) && was.imports.some(w =>
+            brings(w, name) && w.source === i.source && w.imported === i.imported && (inside(was, w) || !inside(cur, i)) && (open(cur.lines, i) || !open(wasLines, w))));
+        return (name) => !stays(name) && was.imports.some(i => brings(i, name) || (star(i) && target(i) != null && intel.ix.resolver.exportedFrom(target(i), name).length > 0));
     };
     // a file that moved is compared with what it was under its old path
     const goneNow = [...changed].filter(([, info]) => info.status === 'D').map(([p]) => p);
@@ -506,8 +512,8 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
             const names = new Set(baseA.symbols.filter(s => s.parentIdx < 0 && s.exported && byName(s) && stillNamed.has(s.qname)).map(s => s.name));
             // …and what it handed on from elsewhere or listed (`export { f } from './a'`, `module.exports = { f }`)
             const lists = new Set(cur.imports.map(i => i.reexport));
-            unexported.push({ path: rel, names, wasDefault: handsDefault(baseA.tree) && !handsDefault(cur.tree), gave: handedOn(rel, spec, baseA, cur), unlisted: new Set(baseA.given.map(i => i.reexport).filter(n => !lists.has(n) && !cur.symbols.some(s => s.parentIdx < 0 && s.name === n && s.exported === 1))) });
-        } else if (cur && (spec.id === 'python' || spec.id === 'rust')) unexported.push({ path: rel, names: new Set(), wasDefault: false, gave: handedOn(rel, spec, baseA, cur), unlisted: new Set() });
+            unexported.push({ path: rel, names, wasDefault: handsDefault(baseA.tree) && !handsDefault(cur.tree), gave: handedOn(rel, spec, baseA, cur, baseSrc.split(/\r?\n/)), unlisted: new Set(baseA.given.map(i => i.reexport).filter(n => !lists.has(n) && !cur.symbols.some(s => s.parentIdx < 0 && s.name === n && s.exported === 1))) });
+        } else if (cur && (spec.id === 'python' || spec.id === 'rust')) unexported.push({ path: rel, names: new Set(), wasDefault: false, gave: handedOn(rel, spec, baseA, cur, baseSrc.split(/\r?\n/)), unlisted: new Set() });
         for (const [k, olds] of before) {
             const news = now.get(k);
             const o = olds[0];

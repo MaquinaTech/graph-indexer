@@ -136,6 +136,31 @@ test('check_changes: a name no longer exported, a default export taken away', ()
     assert.doesNotMatch(r, /keep/, r);
 }));
 
+test('check_changes: a name the file still brings in is not lost, also when it comes from outside', () => withRepo({
+    'Cargo.toml': ['[package]', 'name = "x"', 'version = "0.1.0"'],
+    'src/lib.rs': ['mod ser;', 'mod io;'],
+    'src/io.rs': ['pub use self::imp::{Bytes, Error, Write};', 'use std::io as imp;'],
+    'src/ser.rs': ['use core::fmt::{self, Display};', 'use crate::io::{Bytes, Error};', 'pub fn text(v: u32) -> u32 { v }', 'pub fn put<T: Display>(v: &T) -> Option<Error> {', '    use self::fmt::Write;', '    None', '}'],
+}, async ({ ask, write }) => {
+    write('src/ser.rs', ['use core::fmt::{self, Display};', 'use crate::io::{Bytes, Error};', 'pub fn text(v: u32) -> u32 { v + 1 }', 'pub fn put<T: Display>(v: &T) -> Option<Error> {', '    use self::fmt::Write;', '    None', '}']);
+    write('src/io.rs', ['pub use self::imp::{Error, Write};', 'use std::io as imp;']);
+    const r = await ask('check_changes', {});
+    assert.doesNotMatch(r, /Write|Error of/, r);
+    assert.match(r, /Bytes of src\/io\.rs is no longer exported[\s\S]*src\/ser\.rs:2/, r); // (this one is gone)
+}));
+
+for (const [what, before, after] of [
+    ['a re-export pointed at a file without the name', { 'x.ts': ['export const load = (a: number) => a;'], 'y.ts': ['export const other = 1;'], 'a.ts': ["export { load } from './x';"], 'u.ts': ["import { load } from './a';", 'export const v = load(1);'] }, { 'a.ts': ["export { load } from './y';"] }],
+    ['a re-export pointed at no file', { 'x.ts': ['export const load = (a: number) => a;'], 'a.ts': ["export { load } from './x';"], 'u.ts': ["import { load } from './a';", 'export const v = load(1);'] }, { 'a.ts': ["export { load } from './nope';"] }],
+    ['an import from a module without the name', { 'p/__init__.py': [''], 'p/x.py': ['def load(a):', '    return a'], 'p/y.py': ['def other(a):', '    return a'], 'p/a.py': ['from .x import load'], 'p/u.py': ['from .a import load', 'print(load(2))'] }, { 'p/a.py': ['from .y import load'] }],
+    ['an import moved into a function', { 'p/__init__.py': [''], 'p/x.py': ['def load(a):', '    return a'], 'p/a.py': ['from .x import load', 'def g():', '    return load(1)'], 'p/u.py': ['from .a import load', 'print(load(2))'] }, { 'p/a.py': ['def g():', '    from .x import load', '    return load(1)'] }],
+    ['an outside import moved into a function', { 'p/__init__.py': [''], 'p/a.py': ['from json import load', 'def g():', '    return load(1)'], 'p/u.py': ['from .a import load', 'print(load(2))'] }, { 'p/a.py': ['def g():', '    from json import load', '    return load(1)'] }],
+    ['a pub use made private', { 'Cargo.toml': ['[package]', 'name = "x"', 'version = "0.1.0"'], 'src/lib.rs': ['mod b;', 'mod c;'], 'src/b.rs': ['pub use std::fmt::Load;', 'pub fn g() -> u32 { 1 }'], 'src/c.rs': ['use crate::b::Load;', 'pub fn h<T: Load>(t: T) -> u32 { 1 }'] }, { 'src/b.rs': ['use std::fmt::Load;', 'pub fn g() -> u32 { 1 }'] }],
+]) test(`check_changes: a name is lost also when an import still carries it: ${what}`, () => withRepo(before, async ({ ask, write }) => {
+    for (const [f, lines] of Object.entries(after)) write(f, lines);
+    assert.match(await ask('check_changes', {}), /load .*no longer exported/i);
+}));
+
 test('check_changes: every signature that changed is looked at', () => {
     const names = [...Array(20)].map((_, i) => `f${i}`);
     return withRepo({ 'a.ts': names.map(n => `export function ${n}(a: number) { return a; }`), ...Object.fromEntries(names.map(n => [`u${n}.ts`, [`import { ${n} } from './a';`, `export const g = () => ${n}(1);`]])) }, async ({ ask, write }) => {
