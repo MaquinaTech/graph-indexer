@@ -37,7 +37,7 @@ answer exactly: where something really is used, who calls it, what a change to i
 - **Answers are exact, not guesses.** `find_references` binds each use through scopes,
   imports and inferred receiver types, so it lists the callers of *this* `get` and not of every
   method named `get`. On ten repositories it had never seen, in five languages, 93% of its lists
-  are exactly the one the compiler gives; the best of the other code indexes gets 66%.
+  are exactly right, with the compiler as judge; the best of the other code indexes gets 67%.
 - **Answers are never stale.** The index re-syncs with the files on disk before every answer,
   including edits the agent made a second ago, so line numbers and call graphs are current. An
   index that was updated holds the facts of one built from scratch: replaying 870 real commits of
@@ -55,21 +55,21 @@ answer exactly: where something really is used, who calls it, what a change to i
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/arena-dark.svg">
-    <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/arena-light.svg" alt="Where is this used, answered exactly right, in percent of 2,250 questions on ten repositories: graph-indexer 93, codebase-memory-mcp 66, CodeGraph 59, grep 55, GitNexus 54, Graphify 49, code-review-graph 48; apart, Serena, which asks the language servers, 95" width="100%" />
+    <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/arena-light.svg" alt="Where is this used, answered exactly right, in percent of 2,250 questions on ten repositories: graph-indexer 93, codebase-memory-mcp 67, CodeGraph 59, grep 55, GitNexus 54, code-review-graph 52, Graphify 49" width="100%" />
   </picture>
 </p>
 
 - **The most exact of the code indexes measured.** 2,250 questions on ten repositories chosen by a written rule and
   never used to build it, put to the six most starred tools of this kind, each through its own MCP server. The compiler or type
-  checker of the language says what is right. graph-indexer is first of the indexes in all ten repositories.
-- **As exact as the language servers on functions and types, in a sixth of the time.** Serena asks gopls, rust-analyzer, pyright
-  and the like for each answer: 95.0% exactly right against 94.9%, 280 ms against 43 ms. graph-indexer needs none of them
-  installed. On constants and fields the language servers are still ahead ([94% against 89%](docs/LEADERBOARD.md)).
-- **Claude Code sessions a third cheaper, in less than half the time.** On 36 questions about uses and callers in those ten repositories
-  (Haiku 5.5, 288 sessions), a session with graph-indexer cost 0.65 of one without an index and 0.54 to 0.59 of one with CodeGraph or
+  checker of the language says what is right. graph-indexer is first of the indexes in all five languages.
+- **Close to the language servers, in a fraction of the time and with none of them installed.** Serena asks gopls, rust-analyzer, pyright
+  and the like for each answer and is still ahead: 94.6% exactly right against 92.8%, 280 ms against 36 ms. On functions and types they are level,
+  95.0% against 94.9%, with [Java in our favour and the other four in theirs](docs/LEADERBOARD.md).
+- **Claude Code sessions a third cheaper, in half the time.** On 36 questions about uses and callers in those ten repositories
+  (Haiku 5.5, 288 sessions), a session with graph-indexer cost 0.68 of one without an index and 0.56 to 0.62 of one with CodeGraph or
   codebase-memory-mcp. All four setups answered nearly everything right: [no difference in accuracy is shown](docs/AGENTIC-BENCHMARK.md#exact-uses-and-callers-five-languages-four-setups-q33-2026-12-23-40-questions-304-sessions).
 - **It finds the code a change needs.** Given only the subject of a past commit, it has a function that the commit changed among its
-  first five in 63% of 169 commits; a well-ranked grep, in 51%.
+  first five for 63% of 142 real commits; a well-ranked grep, for 51%.
 - **It lets a small local model do the job.** Qwen3.5-9B on a Mac mini answered 6 of 6 code questions exactly with graph-indexer 3.2
   and 4 of 6 without it, with 38% fewer tokens and a third less time.
 - **More complete changes, from a reminder.** Five fixed lines, given to Claude Code (Sonnet 5.6) when it is about to finish, settled 54%
@@ -202,7 +202,7 @@ risk: medium (9 dependents, 1 test files)
 **Search by meaning (optional).** `npx graph-indexer semantic install` downloads a 32 MB static code
 embedding model (potion-code-16M-v2, MIT, pinned and checksummed); with `GRAPH_INDEXER_SEMANTIC=1`
 search also ranks definitions by meaning, in plain JavaScript and without network access. It helps
-queries written in words (top-5 success 0.674 → 0.728) and not the localization of real commits,
+queries written in words (top-5 success 0.663 → 0.707) and not the localization of real commits,
 so it is off by default ([measurements](docs/BENCHMARKS.md#3-symbol-search)).
 
 Every reference carries a confidence: **exact/high** means it was bound through a scope,
@@ -222,16 +222,17 @@ what the compiler or type checker says is declared. An answer is *exactly right*
 
 | | all | functions, methods, types | constants, fields | median answer | median time |
 |---|---|---|---|---|---|
-| **graph-indexer 3.3.0** | **92.8%** | **94.9%** | **88.7%** | 264 tokens | 36 ms |
-| codebase-memory-mcp 0.13.0 | 66.4% | 77.3% | 44.4% | 96 tokens | 26 ms |
-| CodeGraph 1.6.7 | 59.3% | 76.4% | 25.1% | 63 tokens | <1 ms |
+| **graph-indexer 3.3.0** | **92.8%** | **94.9%** | **88.8%** | 264 tokens | 36 ms |
+| codebase-memory-mcp 0.13.0 | 67.1% | 77.5% | 46.1% | 96 tokens | 26 ms |
+| CodeGraph 1.6.7 | 59.3% | 76.4% | 25.2% | 63 tokens | <1 ms |
 | grep for the word | 54.7% | 62.3% | 39.5% | | |
-| GitNexus 1.6.12 | 54.0% | 68.7% | 24.4% | 174 tokens | 5 ms |
-| Graphify 0.9.132 | 49.3% | 67.2% | 13.5% | 171 tokens | 1 ms |
-| code-review-graph 2.4.0.1 | 48.4% | 66.3% | 12.8% | 905 tokens | 130 ms |
-| *Serena 2.1.0, which asks the language servers* | 94.6% | 95.0% | 93.7% | 341 tokens | 280 ms |
+| GitNexus 1.6.12 | 54.4% | 69.1% | 24.8% | 174 tokens | 5 ms |
+| code-review-graph 2.4.0.1 | 52.0% | 71.6% | 12.8% | 1134 tokens | 112 ms |
+| Graphify 0.9.132 | 49.4% | 67.3% | 13.6% | 171 tokens | 1 ms |
+| *Serena 2.1.0, which asks the language servers* | 94.6% | 95.0% | 93.9% | 341 tokens | 280 ms |
 
-Of the lines graph-indexer lists, 97.6% are uses, and it lists 94.9% of those there are. The others were asked with the most exact query we found they
+Of the lines graph-indexer lists, 97.6% are uses, and it lists 94.9% of those there are. In Python and Rust, a line it marks itself as reached through a base class counts neither way,
+because those judges do not follow such calls; only graph-indexer marks them, all in Python, and with every one counted as a mistake its 92.8% would be 89.2% (Python, 96.0% → 78.0%, with codebase-memory-mcp at 77.1%). The others were asked with the most exact query we found they
 can answer, not the first one an agent would try, and [everything needed to dispute a figure](docs/BENCHMARKS.md#the-arena-of-2026-12-23-seven-tools-ten-repositories)
 is published: the rule, the commits, the questions, how each answer is read, what was corrected after the first score and what is still unfair to whom.
 
@@ -239,29 +240,34 @@ is published: the rule, the commits, the questions, how each answer is read, wha
 
 The same ten repositories, now with an agent: Claude Code with Haiku 5.5 is asked where a symbol is used, or who calls it and who calls those callers, with each
 tool as its own installer leaves it. 36 questions, each asked twice in every setup; the compiler grades the list.
+Four more were drawn and are left out: two that the agent declined to answer because of a rule of the project, two with a wrong reference answer ([which, and the figures with them](docs/AGENTIC-BENCHMARK.md#exact-uses-and-callers-five-languages-four-setups-q33-2026-12-23-40-questions-304-sessions)).
 
-| | cost of a session | time | answered exactly | sessions that used the tool |
-|---|---|---|---|---|
-| **with graph-indexer 3.3.0** | **$0.0053** | **9.7 s** | 67 of 72 | **72 of 72** |
-| Claude Code alone | $0.0081 | 21.9 s | 61 of 72 | |
-| with codebase-memory-mcp 0.13.0 | $0.0088 | 22.1 s | 68 of 72 | 19 of 72 |
-| with CodeGraph 1.6.7 | $0.0098 | 23.5 s | 63 of 72 | 26 of 72 |
+| | tokens | cost | time | turns | answered exactly | used the tool |
+|---|---|---|---|---|---|---|
+| **with graph-indexer 3.3.0** | **120k** | **$0.0053** | **9.7 s** | **4.4** | 67 of 72 | **72 of 72** |
+| Claude Code alone | 191k | $0.0081 | 21.9 s | 5.7 | 61 of 72 | |
+| with codebase-memory-mcp 0.13.0 | 207k | $0.0088 | 22.1 s | 5.7 | 68 of 72 | 19 of 72 |
+| with CodeGraph 1.6.7 | 221k | $0.0098 | 23.5 s | 5.8 | 63 of 72 | 26 of 72 |
 
-The cost and the time are lower than each of the others' beyond chance (against Claude Code alone, 0.65 of the cost, 95% interval 0.58–0.73, and 0.45 of the time,
-0.37–0.53). The exact answers are not: the agent gets there with grep too, in more steps. On fixing issues and on finding which files to change, no tool measured has been
+Means of a session.
+
+The cost and the time are lower than each of the others' beyond chance (against Claude Code alone, question by question, 0.68 of the cost, 95% interval 0.61–0.76, and 0.48 of the time,
+0.41–0.56). The exact answers are not: the agent gets there with grep too, in more steps. On fixing issues and on finding which files to change, no tool measured has been
 shown to make the agent more accurate. Every round, with its tasks, its rules and what graph-indexer loses, is in
 [docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md#results).
 
 ### Finding the code a change needs
 
-169 focused commits of five repositories are replayed: the commit subject is the query, the files and functions it changed are the answer, and the index is
-rolled back to the parent commit first.
+169 focused commits of five repositories are replayed: the commit subject is the query, the files and functions it changed are the answer (142 of them changed a function), and the index is
+rolled back to the parent commit first. Three of the repositories were used to tune the ranking; on the two that were not, nestjs and axios, a changed function is among the first five for
+51% of the commits, and with grep for 33%.
 
 | | file Acc@1 | file Acc@5 | function Acc@5 | function MRR@10 |
 |---|---|---|---|---|
 | graph-indexer, `search_code` | 0.562 | **0.828** | 0.634 | 0.476 |
 | graph-indexer, asked as `explore` asks | **0.615** | **0.828** | **0.655** | **0.522** |
 | grep, files ranked by idf-weighted hits | 0.479 | 0.763 | 0.514 | 0.369 |
+| zvec-grep 0.3.0, semantic and text search, code only (November 2026) | 0.420 | 0.698 | 0.423 | 0.333 |
 | BM25 over the same index | 0.367 | 0.716 | 0.401 | 0.287 |
 
 By name or by what it does, on 377 hand-written queries over nine repositories in eight languages, the right symbol comes first for 0.687 and among the first five
@@ -270,7 +276,7 @@ for 0.830 ([docs](docs/BENCHMARKS.md#3-symbol-search), with zvec-grep's hybrid s
 ### After an edit
 
 `check_changes` is measured on real commits applied in part: the definition changed, its users elsewhere not yet. On 120 held-out commits of ten repositories, with 288
-files a developer had to follow a change into, 3.2 pointed into 62% of them, and called the developer's finished change broken in 2 commits. The rename behind
+files a developer had to follow a change into, 3.3.0 pointed into 63% of them. On the finished commits it reported a problem in 2: one a use that the commit did leave behind, one a false alarm. The rename behind
 `rename_symbol`, run alone on the 17 rename tasks of the agent benchmark and graded by the TypeScript compiler and the Go type checker, solves all 17
 ([docs](docs/BENCHMARKS.md#check-on-changes-left-half-done)).
 

@@ -207,8 +207,7 @@
             "arguments": {
               "pattern": "callers_of",
               "target": "{path}::{qname}",
-              "max_results": 500,
-              "resolution": "direct"
+              "max_results": 500
             }
           },
           {
@@ -216,8 +215,7 @@
             "arguments": {
               "pattern": "references_to",
               "target": "{path}::{qname}",
-              "max_results": 500,
-              "resolution": "direct"
+              "max_results": 500
             }
           },
           {
@@ -225,8 +223,7 @@
             "arguments": {
               "pattern": "inheritors_of",
               "target": "{path}::{qname}",
-              "max_results": 500,
-              "resolution": "direct"
+              "max_results": 500
             }
           }
         ],

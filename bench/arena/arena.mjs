@@ -15,7 +15,7 @@
  *   tools   the MCP tools a server exposes, to write its entry
  *
  *   node bench/arena/arena.mjs STEP [--repos NAMES] [--only NAMES] [--repositories FILE] [--systems FILE] [--work DIR] [--again]
- *   node bench/arena/arena.mjs score [--kinds function,type] [--language L] [--json OUT]
+ *   node bench/arena/arena.mjs score [--kinds function,type] [--language L] [--strict] [--json OUT]
  *   node bench/arena/arena.mjs tools --system NAME --repo DIR
  *
  * Judges and tools run in the benchmarks' sandbox (bench/agentic/sandbox.sb). How the figures are to be read, and how to add a
@@ -110,6 +110,7 @@ if (step === 'fetch') {
 } else if (step === 'score') {
     const kinds = opt('--kinds')?.split(',').flatMap(k => KINDS[k] ?? [k]);
     const systems = [...loadSystems(systemsFile, opt('--only') ?? ''), { name: 'grep' }].filter(s => s.name === 'grep' || repositories.some(r => fs.existsSync(path.join(work, 'answers', slug(s.name), `${r.name}.jsonl`))));
+    const strict = args.includes('--strict'); // counts as mistakes the rows an answer marks as reached through a base type, where the judge follows the definition alone
     const rows = []; // one per question and tool
     for (const r of repositories) {
         const t = readTruth(r), root = checkout(r), files = new Set(t.files), linesOf = reader(root);
@@ -118,7 +119,7 @@ if (step === 'fetch') {
         const answers = systems.map(s => s.name === 'grep' ? null : fs.existsSync(path.join(work, 'answers', slug(s.name), `${r.name}.jsonl`)) ? new Map(fs.readFileSync(path.join(work, 'answers', slug(s.name), `${r.name}.jsonl`), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(a => [a.q, a])) : undefined);
         for (const q of t.questions) {
             if (kinds && !kinds.includes(q.kind)) continue;
-            const gold = new Set(q.uses), silent = new Set(q.silent), word = wordOf(q.name);
+            const gold = new Set(q.uses.filter(x => files.has(x.slice(0, x.lastIndexOf(':'))))), silent = new Set(q.silent), word = wordOf(q.name);
             const scored = (x) => { const i = x.lastIndexOf(':'), f = x.slice(0, i), l = Number(x.slice(i + 1)); return gold.has(x) || (!(f === q.path && l === q.line) && !skipped(f, l) && !silent.has(x) && !(t.byName && !word.test(linesOf(f)[l - 1] ?? '')) && !onlyInComment(linesOf(f)[l - 1] ?? '', word, r.language)); };
             systems.forEach((s, k) => {
                 const a = answers[k];
@@ -128,7 +129,7 @@ if (step === 'fetch') {
                     : kept?.text ? readAnswer(s.references, kept.text, q, { root, files, linesOf, aroundOf }) : { at: new Set(), through: new Set() };
                 const wrong = spans.filter(l => l.length && l.every(scored) && !l.some(x => gold.has(x))).map(l => l[0]);
                 const claimed = new Set([...at, ...spans.flat().filter(x => gold.has(x)), ...wrong]);
-                const got = [...claimed].filter(x => scored(x) && !(t.follows === 'definition' && through.has(x) && !gold.has(x)));
+                const got = [...claimed].filter(x => scored(x) && !(t.follows === 'definition' && !strict && through.has(x) && !gold.has(x)));
                 const tp = got.filter(x => gold.has(x)).length, of = (set) => new Set([...set].map(x => x.slice(0, x.lastIndexOf(':')))), gf = of(gold), hf = of(got), ftp = [...hf].filter(f => gf.has(f)).length;
                 rows.push({ system: s.name, repo: r.name, language: t.language, q: `${q.path}:${q.line}:${q.qname}`, kind: q.kind, used: gold.size > 0, tp, fp: got.length - tp, fn: gold.size - tp, ftp, ffp: hf.size - ftp, ffn: gf.size - ftp, whole: !kept?.error && tp === gold.size && got.length === tp, failed: !!kept?.error, tokens: kept?.size == null ? null : Math.round(kept.size / CHARS_PER_TOKEN), ms: kept?.ms ?? null,
                     ...(args.includes('--lines') ? { missed: [...gold].filter(x => !claimed.has(x)), extra: got.filter(x => !gold.has(x)) } : {}) });

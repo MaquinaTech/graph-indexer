@@ -9,8 +9,8 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 The largest release since 3.0: answers checked against the compilers of five languages, a way to look at what the index knows, a check of
 each pull request, and one index file per version. Upgrading needs nothing: the index is built again by itself, once.
 
-Asked where 2,250 random symbols are used, in ten repositories never used to build it, its list is exactly the compiler's 92.8 % of the times; that of the best of the other five
-code indexes measured, 66.4 %. Serena, which asks the language servers for each answer, gets 94.6 %, and the same as graph-indexer on functions, methods and types
+Asked where 2,250 random symbols are used, in ten repositories never used to build it, its list is exactly right 92.8 % of the times, with the compiler as judge; that of the best of the other five
+code indexes measured, 67.1 %. Serena, which asks the language servers for each answer, gets 94.6 %, and the same as graph-indexer on functions, methods and types
 ([the arena](docs/BENCHMARKS.md#the-arena-of-2026-12-23-seven-tools-ten-repositories)). On fifteen repositories that were used to build it, 3.2.1 was exactly right for 88.2 % of functions,
 methods and types and 52.7 % of constants and fields; 3.3.0, for 94.3 % and 90.3 %.
 
@@ -83,7 +83,7 @@ methods and types and 52.7 % of constants and fields; 3.3.0, for 94.3 % and 90.3
   you added to its entries (`--read-only`, `env`, a disabled server), leaves files that are not plain JSON or UTF-8 alone, says "NOT DONE" and exits
   with 1 where it could not do something, and refuses the home directory. The block it writes into `CLAUDE.md` / `AGENTS.md` links to the project.
 - **Symbol search by name lost a little**: rank-1 0.700 → 0.687 and MRR 0.760 → 0.750 on 377 queries. Finding the code of a past commit from its subject gained more: a function that the commit changed
-  is among the first five in 0.634 of 169 commits, and was in 0.514.
+  is among the first five in 0.634 of the 142 commits that changed one, and was in 0.514.
 
 ### Fixed
 

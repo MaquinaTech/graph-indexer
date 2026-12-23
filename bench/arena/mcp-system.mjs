@@ -158,8 +158,11 @@ export async function ask(srv, refs, d, repo) {
     return { text: answers.map(a => a.all).join('\n'), size: answers.reduce((n, a) => n + a.read.length, 0) };
 }
 
-/** A line without its comment and the contents of its string literals (a rough cut, in the tools' favour). */
-const codeOnly = (l) => /^\s*(\*|\/\*|\/\/|#)/.test(l) ? '' : l.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\s(\/\/|#).*$/, '');
+/**
+ * A line without its comment: a rough cut, in the tools' favour. Strings stay, because a template, an f-string or a format
+ * string holds code; a name in one that is no use counts for nobody (only the lines the judge lists are given to a function's row).
+ */
+const codeOnly = (l) => /^\s*(\*|\/\*|\/\/|#)/.test(l) ? '' : l.replace(/\s(\/\/|#).*$/, '');
 
 /** Whether a line writes the name in a comment and nowhere else: some judges read comments and some do not, so none is asked. */
 export function onlyInComment(line, word, language) {

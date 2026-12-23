@@ -44,12 +44,12 @@ All, n = 2,250:
 | tool | exactly right (95 %) | precision | recall | F1 (95 %) | median answer | median time |
 |---|---|---|---|---|---|---|
 | Serena 2.1.0 | 94.6 % (93.7–95.5) | 0.983 | 0.975 | 0.979 (0.968–0.986) | 341 tokens | 280 ms |
-| graph-indexer 3.3.0 | 92.8 % (91.7–93.8) | 0.976 | 0.949 | 0.961 (0.943–0.975) | 264 tokens | 36 ms |
-| codebase-memory-mcp 0.13.0 | 66.4 % (64.3–68.3) | 0.880 | 0.638 | 0.729 (0.687–0.776) | 96 tokens | 26 ms |
-| CodeGraph 1.6.7 | 59.3 % (57.2–61.2) | 0.945 | 0.462 | 0.612 (0.566–0.666) | 63 tokens | <1 ms |
-| GitNexus 1.6.12 | 54.0 % (52.0–56.0) | 0.968 | 0.427 | 0.582 (0.537–0.638) | 174 tokens | 5 ms |
-| Graphify 0.9.132 | 49.3 % (47.2–51.3) | 0.990 | 0.357 | 0.520 (0.467–0.579) | 171 tokens | 1 ms |
-| code-review-graph 2.4.0.1 | 48.4 % (46.4–50.4) | 0.981 | 0.312 | 0.446 (0.403–0.498) | 905 tokens | 130 ms |
+| graph-indexer 3.3.0 | 92.8 % (91.8–93.9) | 0.976 | 0.949 | 0.961 (0.943–0.975) | 264 tokens | 36 ms |
+| codebase-memory-mcp 0.13.0 | 67.1 % (65.1–69.0) | 0.881 | 0.642 | 0.731 (0.690–0.778) | 96 tokens | 26 ms |
+| CodeGraph 1.6.7 | 59.3 % (57.2–61.3) | 0.945 | 0.462 | 0.612 (0.566–0.667) | 63 tokens | <1 ms |
+| GitNexus 1.6.12 | 54.4 % (52.4–56.4) | 0.969 | 0.430 | 0.585 (0.539–0.642) | 174 tokens | 5 ms |
+| code-review-graph 2.4.0.1 | 52.0 % (50.0–54.0) | 0.686 | 0.375 | 0.447 (0.402–0.507) | 1134 tokens | 112 ms |
+| Graphify 0.9.132 | 49.4 % (47.4–51.4) | 0.990 | 0.358 | 0.521 (0.468–0.580) | 171 tokens | 1 ms |
 | grep | 54.7 % (52.7–56.8) | 0.102 | 1.000 | 0.179 (0.155–0.218) |  |  |
 
 Functions, methods and types, n = 1,500:
@@ -58,28 +58,29 @@ Functions, methods and types, n = 1,500:
 |---|---|---|---|---|---|---|
 | Serena 2.1.0 | 95.0 % (93.9–96.0) | 0.986 | 0.980 | 0.982 (0.973–0.989) | 307 tokens | 280 ms |
 | graph-indexer 3.3.0 | 94.9 % (93.7–95.9) | 0.963 | 0.959 | 0.960 (0.936–0.983) | 243 tokens | 43 ms |
-| codebase-memory-mcp 0.13.0 | 77.3 % (75.2–79.4) | 0.902 | 0.776 | 0.830 (0.789–0.868) | 96 tokens | 26 ms |
+| codebase-memory-mcp 0.13.0 | 77.5 % (75.4–79.6) | 0.903 | 0.778 | 0.831 (0.790–0.869) | 96 tokens | 26 ms |
 | CodeGraph 1.6.7 | 76.4 % (74.2–78.4) | 0.967 | 0.698 | 0.807 (0.769–0.847) | 69 tokens | <1 ms |
-| GitNexus 1.6.12 | 68.7 % (66.5–71.1) | 0.969 | 0.578 | 0.713 (0.674–0.758) | 178 tokens | 5 ms |
-| Graphify 0.9.132 | 67.2 % (64.9–69.4) | 0.991 | 0.582 | 0.727 (0.680–0.769) | 227 tokens | 2 ms |
-| code-review-graph 2.4.0.1 | 66.3 % (64.0–68.5) | 0.988 | 0.509 | 0.631 (0.593–0.678) | 1237 tokens | 112 ms |
+| GitNexus 1.6.12 | 69.1 % (66.9–71.5) | 0.970 | 0.582 | 0.716 (0.676–0.762) | 178 tokens | 5 ms |
+| code-review-graph 2.4.0.1 | 71.6 % (69.3–73.7) | 0.689 | 0.607 | 0.603 (0.566–0.654) | 1375 tokens | 101 ms |
+| Graphify 0.9.132 | 67.3 % (65.0–69.6) | 0.991 | 0.584 | 0.728 (0.681–0.770) | 227 tokens | 2 ms |
 | grep | 62.3 % (59.9–64.8) | 0.187 | 1.000 | 0.295 (0.259–0.351) |  |  |
 
 Constants, variables and fields, n = 750:
 
 | tool | exactly right (95 %) | precision | recall | F1 (95 %) | median answer | median time |
 |---|---|---|---|---|---|---|
-| Serena 2.1.0 | 93.7 % (92.1–95.2) | 0.982 | 0.973 | 0.977 (0.933–0.986) | 438 tokens | 281 ms |
-| graph-indexer 3.3.0 | 88.7 % (86.4–90.8) | 0.997 | 0.920 | 0.954 (0.931–0.970) | 307 tokens | 14 ms |
-| codebase-memory-mcp 0.13.0 | 44.4 % (41.1–47.6) | 0.821 | 0.440 | 0.528 (0.476–0.581) | 96 tokens | 25 ms |
-| CodeGraph 1.6.7 | 25.1 % (22.3–27.9) | 0.743 | 0.092 | 0.153 (0.124–0.199) | 57 tokens | <1 ms |
-| GitNexus 1.6.12 | 24.4 % (21.7–27.2) | 0.953 | 0.213 | 0.327 (0.289–0.378) | 122 tokens | 5 ms |
-| Graphify 0.9.132 | 13.5 % (11.6–15.6) | 0.387 | 0.014 | 0.026 (0.014–0.040) | 30 tokens | 1 ms |
-| code-review-graph 2.4.0.1 | 12.8 % (10.9–14.8) | 0.160 | 0.002 | 0.004 (0.000–0.012) | 553 tokens | 205 ms |
+| Serena 2.1.0 | 93.9 % (92.3–95.3) | 0.982 | 0.974 | 0.977 (0.933–0.986) | 438 tokens | 281 ms |
+| graph-indexer 3.3.0 | 88.8 % (86.5–90.9) | 0.997 | 0.920 | 0.954 (0.931–0.970) | 307 tokens | 14 ms |
+| codebase-memory-mcp 0.13.0 | 46.1 % (42.8–49.3) | 0.826 | 0.452 | 0.538 (0.487–0.591) | 96 tokens | 25 ms |
+| CodeGraph 1.6.7 | 25.2 % (22.4–28.0) | 0.744 | 0.093 | 0.155 (0.125–0.200) | 57 tokens | <1 ms |
+| GitNexus 1.6.12 | 24.8 % (22.1–27.6) | 0.954 | 0.215 | 0.330 (0.292–0.381) | 122 tokens | 5 ms |
+| code-review-graph 2.4.0.1 | 12.8 % (10.9–14.8) | 0.155 | 0.002 | 0.004 (0.000–0.012) | 553 tokens | 185 ms |
+| Graphify 0.9.132 | 13.6 % (11.7–15.7) | 0.387 | 0.014 | 0.027 (0.015–0.041) | 30 tokens | 1 ms |
 | grep | 39.5 % (36.5–42.8) | 0.071 | 1.000 | 0.131 (0.107–0.174) |  |  |
 
 - **Serena is first overall**, by 1.8 points. It asks the language servers for each answer; graph-indexer and the other five read the code themselves.
-- **graph-indexer is first of the tools with an index of their own**, in all ten repositories, and level with Serena on functions, methods and types.
+- **graph-indexer is first of the tools with an index of their own**, in all five languages. On functions, methods and types it is level with Serena over the ten repositories, by way of Java: without the two Java ones Serena is ahead there too, 96.8 % against 94.9 %.
+- **One rule helps graph-indexer alone.** pyright and rust-analyzer do not follow a call that reaches a method through a base class, so in Python and Rust a line that an answer marks as such counts neither way, and only graph-indexer marks them. With each of them counted as a mistake it would be exactly right in 89.2 % (functions 91.7 %, values 84.4 %), still first of the indexes in the five languages, but not in yt-dlp (69.8 %). All 81 answers are in the two Python repositories (yt-dlp 64, stable-diffusion-webui 17), so there it decides: counted as mistakes, Python falls from 96.0 % to 78.0 %, with codebase-memory-mcp at 77.1 %, and on Python's functions, methods and types graph-indexer (81.7 %) is behind codebase-memory-mcp (87.3 %), code-review-graph (85.3 %), Graphify (84.3 %) and GitNexus (82.0 %).
 - **graph-indexer's answers are not the smallest nor the fastest**: codebase-memory-mcp, CodeGraph, GitNexus and Graphify answer with fewer tokens and in fewer milliseconds.
 - code-review-graph and Graphify hardly follow constants and fields (recall 0.002 and 0.014).
 
@@ -107,20 +108,20 @@ Cold index, every tool in a new copy of the repository and a new home, in the sa
 | GitNexus 1.6.12 | 59 | 537 | 164 | 65 | 523 | 420 | 67 | 227 | 120 | 109 | 2291 |
 | Serena 2.1.0 | 12 | 209 | 43 | 12 | 49 | 27 | 6 | 27 | 14 | 5 | 403 |
 
-- **graph-indexer is not the fastest to build**: codebase-memory-mcp and CodeGraph take 12 % and 10 % less over the ten. **Its index is the smallest over the ten**; Graphify's and Serena's are smaller in some of them.
+- **graph-indexer is not the fastest to build**: codebase-memory-mcp and CodeGraph take 14 % and 11 % less over the ten. **Its index is the smallest over the ten**; Graphify's and Serena's are smaller in some of them.
 - Serena's figure is its cache of symbols (`project index`); the language servers also read the project again when they start.
 
 ### Agent sessions, five languages (q33, 2026-12-23)
 
 Claude Code 2.1.357 with Haiku 5.5, each tool as its installer leaves it; 36 questions about uses and callers of callers on the ten repositories of the arena, twice each. "n" is 72 sessions per row.
-Ratios are graph-indexer's session over the row's, with 95 % intervals. Details, and the four questions left out: [AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md#exact-uses-and-callers-five-languages-four-setups-q33-2026-12-23-40-questions-304-sessions).
+Ratios are graph-indexer's session over the row's, paired by question (geometric means), with 95 % intervals. Details, and the four questions left out: [AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md#exact-uses-and-callers-five-languages-four-setups-q33-2026-12-23-40-questions-304-sessions).
 
 | setup | answered exactly | mean F1 | cost of a session | time | tokens | called the tool | graph-indexer's cost over it | graph-indexer's time over it |
 |---|---|---|---|---|---|---|---|---|
 | graph-indexer 3.3.0 | 67 | .995 | $0.0053 | 9.7 s | 120k | 72 | | |
-| codebase-memory-mcp 0.13.0 | **68** | .987 | $0.0088 | 22.1 s | 207k | 19 | 0.59 [0.54, 0.65] | 0.44 [0.38, 0.51] |
-| CodeGraph 1.6.7 | 63 | .984 | $0.0098 | 23.5 s | 221k | 26 | 0.54 [0.48, 0.60] | 0.41 [0.35, 0.49] |
-| Claude Code alone | 61 | .979 | $0.0081 | 21.9 s | 191k | | 0.65 [0.58, 0.73] | 0.45 [0.37, 0.53] |
+| codebase-memory-mcp 0.13.0 | **68** | .987 | $0.0088 | 22.1 s | 207k | 19 | 0.62 [0.57, 0.68] | 0.48 [0.41, 0.55] |
+| CodeGraph 1.6.7 | 63 | .984 | $0.0098 | 23.5 s | 221k | 26 | 0.56 [0.51, 0.62] | 0.45 [0.38, 0.53] |
+| Claude Code alone | 61 | .979 | $0.0081 | 21.9 s | 191k | | 0.68 [0.61, 0.76] | 0.48 [0.41, 0.56] |
 
 - **No difference in exact answers is shown** between graph-indexer and any of the other three.
 - Serena, first in exactness, was not in this round.

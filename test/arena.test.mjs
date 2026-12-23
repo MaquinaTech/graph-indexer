@@ -39,6 +39,12 @@ test('a row that names a function stands for the uses inside it', () => {
     assert.deepEqual(read({ ...refs, zeroBased: true }, 'a.ts|2|6').spans, [['a.ts:4', 'a.ts:6']]);
 });
 
+test('a use written inside a string is one of them: a template or an f-string holds code', () => {
+    const lines = { 'a.ts': ['function run() {', '    return `n: ${load()}`;', '    // load again', '}'] };
+    const { spans } = readAnswer({ rows: '^(?<file>[^|]+)\\|(?<start>\\d+)\\|(?<end>\\d+)$' }, 'a.ts|1|4', { name: 'load', path: 'b.ts', line: 1 }, { ...where, linesOf: (f) => lines[f] ?? [] });
+    assert.deepEqual(spans.map(s => [...s]), [['a.ts:2']]);
+});
+
 test('where one row stands for all the uses of a function, so does one outside every function', () => {
     const refs = { around: true, rows: '^(?<file>[^:]+):(?<line>\\d+)$' };
     assert.deepEqual(read(refs, 'a.ts:4'), { at: [], spans: [['a.ts:4', 'a.ts:6']] });

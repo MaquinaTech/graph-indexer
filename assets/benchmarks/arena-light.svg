@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 452" width="880" height="452" role="img" aria-label="Share of questions answered exactly right: graph-indexer 93 %, codebase-memory-mcp 66 %, CodeGraph 59 %, grep 55 %, GitNexus 54 %, Graphify 49 %, code-review-graph 48 %, Serena 95 %" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-<rect x="0.5" y="0.5" width="879" height="451" rx="12" fill="#ffffff" stroke="#e4e4e2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 380" width="880" height="380" role="img" aria-label="Share of questions answered exactly right: graph-indexer 93 %, codebase-memory-mcp 67 %, CodeGraph 59 %, grep 55 %, GitNexus 54 %, code-review-graph 52 %, Graphify 49 %" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="879" height="379" rx="12" fill="#ffffff" stroke="#e4e4e2"/>
 <text x="28" y="40" font-size="20" fill="#191919" font-weight="600" text-anchor="start">“Where is this used?”, answered exactly right</text>
-<text x="28" y="62" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">Every use and nothing else, in % of the questions. The compiler or type checker of each language is the judge.</text>
+<text x="28" y="62" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">Code indexes and grep: every use and nothing else, in % of the questions. The compiler or type checker of each language is the judge.</text>
 <text x="200" y="104" font-size="13" fill="#191919" font-weight="600" text-anchor="start">All ten repositories</text>
 <text x="470" y="104" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">TypeScript</text>
 <text x="548" y="104" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">Python</text>
@@ -9,49 +9,42 @@
 <text x="704" y="104" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">Java</text>
 <text x="782" y="104" font-size="13" fill="#5f5f5c" font-weight="400" text-anchor="start">Rust</text>
 <path d="M200 116v238" stroke="#d4d4d1"/>
-<path d="M200 388v34" stroke="#d4d4d1"/>
 <path d="M470 116v238" stroke="#d4d4d1"/>
-<path d="M470 388v34" stroke="#d4d4d1"/>
 <path d="M548 116v238" stroke="#d4d4d1"/>
-<path d="M548 388v34" stroke="#d4d4d1"/>
 <path d="M626 116v238" stroke="#d4d4d1"/>
-<path d="M626 388v34" stroke="#d4d4d1"/>
 <path d="M704 116v238" stroke="#d4d4d1"/>
-<path d="M704 388v34" stroke="#d4d4d1"/>
 <path d="M782 116v238" stroke="#d4d4d1"/>
-<path d="M782 388v34" stroke="#d4d4d1"/>
-<text x="28" y="380" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">No index of its own: asks the language servers, most of them the judges here or built on them</text>
 <text x="28" y="138" font-size="13" fill="#191919" font-weight="600" text-anchor="start">graph-indexer</text>
-<path d="M200 126h177.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-177.9z" fill="#257de0"/>
-<text x="389.88800000000003" y="138" font-size="14" fill="#191919" font-weight="600" text-anchor="start">93</text>
+<path d="M200 126h178.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-178.0z" fill="#257de0"/>
+<text x="389.9751111111111" y="138" font-size="14" fill="#191919" font-weight="600" text-anchor="start">93</text>
 <path d="M470 126h29.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-29.9z" fill="#257de0"/>
 <text x="509.94666666666666" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">89</text>
 <path d="M548 126h32.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-32.5z" fill="#257de0"/>
 <text x="590.48" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">96</text>
-<path d="M626 126h33.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.0z" fill="#257de0"/>
-<text x="668.9866666666667" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">97</text>
+<path d="M626 126h33.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.1z" fill="#257de0"/>
+<text x="669.0711111111111" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">98</text>
 <path d="M704 126h32.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-32.4z" fill="#257de0"/>
 <text x="746.3955555555556" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">96</text>
 <path d="M782 126h28.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-28.5z" fill="#257de0"/>
 <text x="820.5111111111111" y="138" font-size="12" fill="#191919" font-weight="600" text-anchor="start">86</text>
 <text x="28" y="172" font-size="13" fill="#191919" font-weight="400" text-anchor="start">codebase-memory-mcp</text>
-<path d="M200 160h126.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-126.1z" fill="#b4b3ad"/>
-<text x="338.0568888888889" y="172" font-size="14" fill="#191919" font-weight="400" text-anchor="start">66</text>
-<path d="M470 160h18.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.6z" fill="#b4b3ad"/>
-<text x="498.6311111111111" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">60</text>
+<path d="M200 160h127.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-127.5z" fill="#b4b3ad"/>
+<text x="339.4506666666666" y="172" font-size="14" fill="#191919" font-weight="400" text-anchor="start">67</text>
+<path d="M470 160h19.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.6z" fill="#b4b3ad"/>
+<text x="499.64444444444445" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
 <path d="M548 160h25.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-25.3z" fill="#b4b3ad"/>
 <text x="583.3022222222222" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">77</text>
-<path d="M626 160h19.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.6z" fill="#b4b3ad"/>
-<text x="655.56" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
+<path d="M626 160h19.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.8z" fill="#b4b3ad"/>
+<text x="655.8133333333334" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">63</text>
 <path d="M704 160h22.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-22.9z" fill="#b4b3ad"/>
 <text x="736.9377777777778" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">71</text>
-<path d="M782 160h19.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.6z" fill="#b4b3ad"/>
-<text x="811.6444444444444" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
+<path d="M782 160h19.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.7z" fill="#b4b3ad"/>
+<text x="811.7288888888888" y="172" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
 <text x="28" y="206" font-size="13" fill="#191919" font-weight="400" text-anchor="start">CodeGraph</text>
-<path d="M200 194h112.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-112.2z" fill="#b4b3ad"/>
-<text x="324.20622222222227" y="206" font-size="14" fill="#191919" font-weight="400" text-anchor="start">59</text>
-<path d="M470 194h19.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.4z" fill="#b4b3ad"/>
-<text x="499.3911111111111" y="206" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
+<path d="M200 194h112.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-112.3z" fill="#b4b3ad"/>
+<text x="324.29333333333335" y="206" font-size="14" fill="#191919" font-weight="400" text-anchor="start">59</text>
+<path d="M470 194h19.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.5z" fill="#b4b3ad"/>
+<text x="499.47555555555556" y="206" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">62</text>
 <path d="M548 194h23.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-23.2z" fill="#b4b3ad"/>
 <text x="581.1911111111111" y="206" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">72</text>
 <path d="M626 194h15.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-15.8z" fill="#b4b3ad"/>
@@ -74,55 +67,42 @@
 <path d="M782 228h17.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-17.8z" fill="#b4b3ad"/>
 <text x="809.7866666666666" y="240" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">57</text>
 <text x="28" y="274" font-size="13" fill="#191919" font-weight="400" text-anchor="start">GitNexus</text>
-<path d="M200 262h101.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-101.8z" fill="#b4b3ad"/>
-<text x="313.7528888888889" y="274" font-size="14" fill="#191919" font-weight="400" text-anchor="start">54</text>
-<path d="M470 262h18.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.0z" fill="#b4b3ad"/>
-<text x="498.04" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">58</text>
-<path d="M548 262h22.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-22.8z" fill="#b4b3ad"/>
-<text x="580.7688888888889" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">70</text>
+<path d="M200 262h102.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-102.5z" fill="#b4b3ad"/>
+<text x="314.5368888888889" y="274" font-size="14" fill="#191919" font-weight="400" text-anchor="start">54</text>
+<path d="M470 262h18.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.6z" fill="#b4b3ad"/>
+<text x="498.6311111111111" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">60</text>
+<path d="M548 262h22.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-22.9z" fill="#b4b3ad"/>
+<text x="580.9377777777778" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">71</text>
 <path d="M626 262h13.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-13.5z" fill="#b4b3ad"/>
 <text x="649.48" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">46</text>
 <path d="M704 262h18.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.5z" fill="#b4b3ad"/>
 <text x="732.4622222222222" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">59</text>
 <path d="M782 262h9.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.8z" fill="#b4b3ad"/>
 <text x="801.7644444444444" y="274" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">36</text>
-<text x="28" y="308" font-size="13" fill="#191919" font-weight="400" text-anchor="start">Graphify</text>
-<path d="M200 296h92.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-92.6z" fill="#b4b3ad"/>
-<text x="304.60622222222224" y="308" font-size="14" fill="#191919" font-weight="400" text-anchor="start">49</text>
-<path d="M470 296h11.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11.2z" fill="#b4b3ad"/>
-<text x="491.2" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">40</text>
-<path d="M548 296h23.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-23.4z" fill="#b4b3ad"/>
-<text x="581.4444444444445" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">72</text>
-<path d="M626 296h12.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-12.6z" fill="#b4b3ad"/>
-<text x="648.6355555555556" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">44</text>
-<path d="M704 296h15.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-15.4z" fill="#b4b3ad"/>
-<text x="729.4222222222222" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">51</text>
-<path d="M782 296h10.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-10.9z" fill="#b4b3ad"/>
-<text x="802.9466666666667" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">39</text>
-<text x="28" y="342" font-size="13" fill="#191919" font-weight="400" text-anchor="start">code-review-graph</text>
-<path d="M200 330h91.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-91.0z" fill="#b4b3ad"/>
-<text x="302.9511111111111" y="342" font-size="14" fill="#191919" font-weight="400" text-anchor="start">48</text>
-<path d="M470 330h18.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.1z" fill="#b4b3ad"/>
-<text x="498.12444444444446" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">58</text>
+<text x="28" y="308" font-size="13" fill="#191919" font-weight="400" text-anchor="start">code-review-graph</text>
+<path d="M200 296h97.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-97.9z" fill="#b4b3ad"/>
+<text x="309.91999999999996" y="308" font-size="14" fill="#191919" font-weight="400" text-anchor="start">52</text>
+<path d="M470 296h18.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-18.3z" fill="#b4b3ad"/>
+<text x="498.29333333333335" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">59</text>
+<path d="M548 296h23.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-23.7z" fill="#b4b3ad"/>
+<text x="581.6977777777778" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">73</text>
+<path d="M626 296h11.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11.7z" fill="#b4b3ad"/>
+<text x="647.7066666666667" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">41</text>
+<path d="M704 296h13.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-13.4z" fill="#b4b3ad"/>
+<text x="727.3955555555556" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">46</text>
+<path d="M782 296h11.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11.7z" fill="#b4b3ad"/>
+<text x="803.7066666666667" y="308" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">41</text>
+<text x="28" y="342" font-size="13" fill="#191919" font-weight="400" text-anchor="start">Graphify</text>
+<path d="M200 330h92.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-92.9z" fill="#b4b3ad"/>
+<text x="304.86755555555555" y="342" font-size="14" fill="#191919" font-weight="400" text-anchor="start">49</text>
+<path d="M470 330h11.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11.5z" fill="#b4b3ad"/>
+<text x="491.4533333333333" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">41</text>
 <path d="M548 330h23.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-23.4z" fill="#b4b3ad"/>
 <text x="581.4444444444445" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">72</text>
-<path d="M626 330h6.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-6.7z" fill="#b4b3ad"/>
-<text x="642.7244444444444" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">28</text>
-<path d="M704 330h14.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-14.3z" fill="#b4b3ad"/>
-<text x="728.3244444444445" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">48</text>
-<path d="M782 330h9.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.4z" fill="#b4b3ad"/>
-<text x="801.4266666666666" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">35</text>
-<text x="28" y="410" font-size="13" fill="#191919" font-weight="400" text-anchor="start">Serena</text>
-<path d="M200 398h181.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-181.4z" fill="#b4b3ad"/>
-<text x="393.37244444444445" y="410" font-size="14" fill="#191919" font-weight="400" text-anchor="start">95</text>
-<path d="M470 398h32.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-32.0z" fill="#b4b3ad"/>
-<text x="511.97333333333336" y="410" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">95</text>
-<path d="M548 398h33.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.8z" fill="#b4b3ad"/>
-<text x="591.8311111111111" y="410" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">100</text>
-<path d="M626 398h33.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.5z" fill="#b4b3ad"/>
-<text x="669.4933333333333" y="410" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">99</text>
-<path d="M704 398h28.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-28.1z" fill="#b4b3ad"/>
-<text x="742.0888888888888" y="410" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">84</text>
-<path d="M782 398h32.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-32.3z" fill="#b4b3ad"/>
-<text x="824.3111111111111" y="410" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">96</text>
+<path d="M626 330h12.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-12.6z" fill="#b4b3ad"/>
+<text x="648.6355555555556" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">44</text>
+<path d="M704 330h15.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-15.4z" fill="#b4b3ad"/>
+<text x="729.4222222222222" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">51</text>
+<path d="M782 330h10.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-10.9z" fill="#b4b3ad"/>
+<text x="802.9466666666667" y="342" font-size="12" fill="#5f5f5c" font-weight="400" text-anchor="start">39</text>
 </svg>

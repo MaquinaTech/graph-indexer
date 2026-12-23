@@ -510,7 +510,8 @@ one sentence of `call_graph`, below.
 
 **Four questions turned out not to measure anything.** In clash-verge-rev, the project's own `CLAUDE.md` asks Anthropic's models to stop any contribution task, and Haiku declined the two
 that say "I plan to change…" in 7 of 8 sessions. In termux-app and jadx, one question each has uses in test files the judge did not read, and every setup lost it for listing them.
-All four were found after the first run, were left out of the second, and are counted in the first table only.
+All four were found after the first run, were left out of the second, and are counted in the first table only. In one of
+them (clash-verge-rev) only one session did not decline, CodeGraph's, and it answered exactly.
 
 First run, the 40 questions as fixed (160 sessions):
 
@@ -532,9 +533,11 @@ Both runs, the 36 valid questions (288 sessions, 72 per setup):
 
 | graph-indexer against | only it exact | only the other | p (McNemar, Holm) | cost [95 %] | time [95 %] |
 |---|---|---|---|---|---|
-| Claude Code alone | 9 | 3 | .44 | ×0.65 [0.58, 0.73] | ×0.45 [0.37, 0.53] |
-| CodeGraph | 7 | 3 | .69 | ×0.54 [0.48, 0.60] | ×0.41 [0.35, 0.49] |
-| codebase-memory-mcp | 4 | 5 | 1 | ×0.59 [0.54, 0.65] | ×0.44 [0.38, 0.51] |
+| Claude Code alone | 9 | 3 | .44 | ×0.68 [0.61, 0.76] | ×0.48 [0.41, 0.56] |
+| CodeGraph | 7 | 3 | .69 | ×0.56 [0.51, 0.62] | ×0.45 [0.38, 0.53] |
+| codebase-memory-mcp | 4 | 5 | 1 | ×0.62 [0.57, 0.68] | ×0.48 [0.41, 0.55] |
+
+(Cost and time: ratio of paired geometric means, as the protocol says, with a bootstrap over the questions. In the first run alone the cost against Claude Code is ×0.70 and in the second ×0.67.)
 
 - **No difference in exact answers is shown.** With grep and a few reads Haiku answers most of these questions, so there is little to gain in accuracy. The p counts both runs of a question as separate; with each
   run alone it is no smaller than .38.
