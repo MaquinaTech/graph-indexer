@@ -1,6 +1,8 @@
 // ── Ripple: what changing a symbol reaches, in rings by distance ────────────────────────────────
 VIEWS.ripple = (() => {
-    let m, nodes, byId, center, rings, dup = new Set(), hover = null, hudEls, lastHud = '';
+    let m, nodes, byId, center, rings, dup = new Set(), hover = null, hudEls, lastHud = '', cam = null, base = null;
+    let dots = null, wires = null;   // the two lists the GPU holds
+    const TILT = 0.62;               // the rings lie on a table seen from in front
     const T = { start: 0.25, travel: 2.3 };
 
     function prep(model) {
@@ -57,52 +59,85 @@ VIEWS.ripple = (() => {
 
     function layout() {
         const w = S.w - S.panelW, h = S.h;
-        const narrow = S.w <= 760, top = narrow ? 184 : 186, bottom = h - Math.max(46, legendH()) - (narrow ? 34 : 0);   // the headline above, the legend below
-        center.x = w / 2; center.y = (top + bottom) / 2;
-        const maxR = Math.max(60, Math.min(w / 2 - (narrow ? 30 : 76), (bottom - top) / 2));
-        const R0 = Math.min(86, maxR * 0.4);
+        const narrow = S.w <= 760, top = narrow ? 210 : APP ? 130 : 184, bottom = h - Math.max(46, legendH()) - (narrow ? 34 : 0);   // the headline above, the legend below
+        const tilt = rings.tilt = w <= 760 ? 0.3 : TILT;
+        // the largest disc whose drawing, in perspective, fits the room
+        const ends = (R) => { const c = GFX.flat(w / 2, h / 2, tilt, 0, 0), a = GFX.project(c, 0, R, 0), b = GFX.project(c, 0, -R, 0), e = GFX.project(c, R, 0, 0); return a && b ? [h / 2 - a[1], b[1] - h / 2, e[0] - w / 2] : [1e9, 1e9, 1e9]; };
+        let maxR = Math.max(60, w / 2 - (narrow ? 30 : 96));
+        for (let i = 0; i < 40; i++) { const [a, b, e] = ends(maxR); if (a + b <= bottom - top - 24 && e <= w / 2 - (narrow ? 26 : 84)) break; maxR *= 0.95; }
+        const [up, dn] = ends(maxR);
+        center.x = w / 2; center.y = top + 14 + up + Math.max(0, (bottom - top - 24 - up - dn) / 2);
+        const R0 = Math.max(Math.min(118, maxR * 0.42), Math.min((rings.counts[1] || 0) * 1.7, maxR * (rings.max > 1 ? 0.7 : 1)));   // many direct callers take a wider ring
         const step = rings.max > 1 ? (maxR - R0) / (rings.max - 1) : 0;
         rings.r = (d) => R0 + (d - 1) * step; rings.step = step || 99;
         rings.outerR = rings.r(rings.max);
+        const lift = (r) => 34 * (1 - (r / rings.outerR) ** 2);   // a slight dome: the change at the top
+        rings.z = lift; center.r = 0; center.wx = center.wy = 0; center.z = lift(0);
         for (const n of nodes) {
             let r = rings.r(n.depth);
-            // a crowded ring staggers its nodes in two radii
-            const circ = Math.PI * 2 * r, per = circ / (rings.counts[n.depth] || 1);
-            if (per < 15) r += (n.i % 2 ? 1 : -1) * Math.min(12, step * 0.28);
-            n.r = r; n.x = center.x + Math.cos(n.a) * r; n.y = center.y + Math.sin(n.a) * r;
+            // a crowded ring staggers its nodes in several radii
+            const per = Math.PI * 2 * r / (rings.counts[n.depth] || 1);
+            if (per < 17) { const rows = per < 6 ? 5 : 3; r += (n.i % rows - (rows - 1) / 2) * Math.min(17, (step || 90) * 0.54 / (rows - 1)); }
+            n.r = r; n.wx = Math.cos(n.a) * r; n.wy = -Math.sin(n.a) * r; n.z = lift(r);
+            n.size = (n.k === 'caller' ? 5.4 : 4.8) * (nodes.length > 140 ? 0.8 : 1) + Math.min(3.4, Math.sqrt(n.kids.length) * 1.1);
         }
-        // where each label goes: outside its node, and moved up or down where another already is
-        const taken = [];
-        for (const n of nodes) {
+        base = GFX.flat(center.x, center.y, tilt, 0, 0);
+        // where each label goes: outside its node, moved up or down where another already is; farther rings only where there is room
+        const taken = taken2d().map(b => ({ from: b[0], to: b[0] + b[2], y: b[1] + b[3] / 2, h: b[3] / 2 })).concat({ from: center.x - 50, to: center.x + 50, y: center.y + 34, h: 26 }), all = nodes.length <= 64, blocks = (from, to, y) => taken.some(b => Math.abs(b.y - y + 4) < (b.h ?? 5) + 8 && from < b.to + 6 && b.from < to + 6);
+        for (const n of nodes) { [n.x, n.y] = GFX.project(base, n.wx, n.wy, n.z); if (all) taken.push({ from: n.x - 5, to: n.x + 5, y: n.y, h: 3 }); }
+        for (const n of [...nodes].sort((a, b) => a.depth - b.depth)) {
             const ca = Math.cos(n.a), sa = Math.sin(n.a);
             n.align = ca > 0.25 ? 'left' : ca < -0.25 ? 'right' : 'center';
-            n.lx = center.x + ca * (n.r + 12); n.ly = center.y + sa * (n.r + 12) + 4;
+            const lx = n.x + ca * 13; let ly = n.y + sa * 14 + 4;
             // no longer than the room up to the edge; the member alone where its whole name does not fit
-            const room = Math.min(34, Math.floor((n.align === 'left' ? w - n.lx : n.align === 'right' ? n.lx : 2 * Math.min(n.lx, w - n.lx)) / 6.7) - 1);
-            const short = n.name.length > room ? n.name.split(' · ')[0].split('.').pop() : n.name;
+            const room = Math.min(34, Math.floor((n.align === 'left' ? w - lx : n.align === 'right' ? lx : 2 * Math.min(lx, w - lx)) / 6.7) - 1);
+            const short = n.name.length > room && n.k !== 'testfile' && n.k !== 'blind' && n.k !== 'module' ? n.name.split(' · ')[0].split('.').pop() : n.name;
             n.text = short.length > room ? short.slice(0, Math.max(3, room - 1)) + '…' : short;
-            if (n.depth > 1 || n.k === 'testfile') continue;
-            const wide = n.text.length * 6.7, from = n.align === 'left' ? n.lx : n.align === 'right' ? n.lx - wide : n.lx - wide / 2;
-            const hits = () => taken.some(b => Math.abs(b.y - n.ly) < 13 && from < b.to + 6 && b.from < from + wide + 6);
-            for (let i = 0; i < 12 && hits(); i++) n.ly += sa < 0 ? -13 : 13;
-            taken.push({ from, to: from + wide, y: n.ly });
+            const wide = n.text.length * 6.7, from = n.align === 'left' ? lx : n.align === 'right' ? lx - wide : lx - wide / 2, to = from + wide;
+            n.dx = lx - n.x; n.shown = false;
+            if (all && (n.text === short || n.text.length > 13)) {   // a name cut to a few letters says nothing; one far from its node, the wrong thing
+                for (let i = 0; i < 3 && blocks(from, to, ly); i++) ly += sa < 0 ? -13 : 13;
+                n.shown = !blocks(from, to, ly);
+                if (n.shown) taken.push({ from, to, y: ly - 4 });
+            }
+            n.dy = ly - n.y;
         }
+        build();
+    }
+
+    const when = (r) => T.start + T.travel * r / (rings.outerR + 60);   // when the wave passes a radius
+    const unsure = (n) => n.k === 'blind' || (n.conf != null && n.conf < 0.7);
+    function build() {
+        const N = nodes.length, d = new Float32Array(N * NODE), l = new Float32Array(N * LINK), many = N > 120;
+        for (const n of nodes) {
+            const p = n.parent, col = rgb(edgeColor(n)), doubt = unsure(n), born = when(n.r), pt3 = [n.wx, n.wy, n.z], from = [p.wx, p.wy, p.z], len = Math.hypot(n.wx - p.wx, n.wy - p.wy) || 1;
+            const shape = n.k === 'override' ? SHAPE.diamond : n.k === 'inherit' ? SHAPE.hollowDiamond : n.k === 'test' ? SHAPE.square : n.k === 'testfile' || n.k === 'module' ? SHAPE.hollowSquare : doubt || n.conf < 0.9 ? SHAPE.ring : SHAPE.disc;
+            putNode(d, n.i, { p0: pt3, s0: n.size, c0: [1, 1, 1], c1: col, born, tint: born + 0.12, shape0: shape, glow: shape === SHAPE.disc ? 0.4 : 0.25 });
+            const faint = n.k === 'testfile' || n.k === 'blind', nx = -(n.wy - p.wy) / len, ny = (n.wx - p.wx) / len;
+            putLink(l, n.i, { a: from, b: pt3, c: [(n.wx + p.wx) / 2 + nx * len * 0.09, (n.wy + p.wy) / 2 + ny * len * 0.09, (n.z + p.z) / 2 + len * 0.2], ca: p === center ? [0.8, 0.88, 1] : rgb(edgeColor(p)), cb: col, width: 1.25, alpha: (faint ? 0.1 : many ? 0.24 * Math.pow(120 / N, 0.7) : 0.36) * (doubt ? 0.9 : 1), born: when(p.r), grow: Math.max(0.12, when(n.r) - when(p.r)), dash: doubt ? len / 11 : 0, flow: doubt ? 0 : faint ? 0.16 : many ? 0.6 : 0.9, speed: 0.2 + (n.i % 7) * 0.012, tail: 8 });
+        }
+        GFX.upload(dots, d, N); GFX.upload(wires, l, N);
+        light(true);
+    }
+    /** The path from the pointed-at or pinned node to the change is lit; the rest steps back. */
+    function light(now_ = false) {
+        const on = hover || S.sel, path = on ? new Set(chain(on)) : null, lv = (i) => (!path ? 1 : path.has(nodes[i]) ? 2 : S.sel ? 0.16 : 0.42), t = now_ ? -9 : now();
+        GFX.emphasize(dots, lv, t); GFX.emphasize(wires, lv, t);
     }
 
     function enter(model) {
         if (model.error) { m = null; nodes = []; rings = null; showEmpty(`Could not compute the impact: ${model.error}`); return; }
         prep(model);
+        GFX.init(); dots = GFX.mesh(); wires = GFX.mesh();
         hover = null; lastHud = '';
-        const t = m.totals;
         hudEls = { num: el('span', { class: 'num' }, '0'), unit: el('span', { class: 'unit' }, ''), sub: el('div', { class: 'sub' }, '') };
         setHud(el('div', { class: 'sym' }, m.symbol ? m.symbol.qname : m.label), el('div', { class: 'cap' }, 'what a change here reaches'),
             el('div', { class: 'big' }, el('div', { class: 'gi' }, hudEls.num, hudEls.unit)), hudEls.sub);
-        void t;
         setLegend([[COL.accent, 'caller, exact'], [COL.accent, 'high', true], [COL.amber, 'uncertain, or possibly missed', true], [COL.violet, 'override or subclass'], [COL.teal, 'test file']]);
         showPanel(panelOverview());
         layout();
     }
-    function leave() { hover = null; }
+    function leave() { hover = null; GFX.free(dots, wires); }
 
     const wave = (t) => (t - T.start) / T.travel * (rings.outerR + 60);
     const edgeColor = (n) => (n.k === 'test' || n.k === 'testfile' ? COL.teal : n.k === 'override' || n.k === 'inherit' ? COL.violet : (n.k === 'blind' || (n.conf != null && n.conf < 0.7)) ? COL.amber : COL.accent);
@@ -138,129 +173,85 @@ VIEWS.ripple = (() => {
 
     function render(t) {
         if (!m || !rings) return;
-        begin2d();
-        const c = ctx, rw = wave(t);
-        const hl = hover ? new Set([hover, ...chain(hover)]) : null;
-        const sel = S.sel; const hs = sel ? new Set([sel, ...chain(sel)]) : null;
-        const lit = hs || hl;
-        // rings
-        c.lineWidth = 1;
-        for (let d = 1; d <= rings.max; d++) {
-            const r = rings.r(d), k = easeOut((rw - r + 30) / 60);
-            c.strokeStyle = `rgba(255,255,255,${0.035 + 0.05 * k})`;
-            c.beginPath(); c.arc(center.x, center.y, r, 0, Math.PI * 2); c.stroke();
-        }
-        // the wave front
-        if (rw > 0) {
+        if (!GFX.ok) t = 1e3;
+        const rw = wave(t), k0 = easeOut((t - 0.05) / 0.5);
+        cam = GFX.flat(center.x, center.y, rings.tilt, S.px * 0.1, S.py * 0.07);
+        if (GFX.ok) {
+            GFX.begin(cam, t);
+            GFX.nodes(dots, { max: 40 });
+            GFX.links(wires, { seg: 18 });
+            for (let d = 1; d <= rings.max; d++) {
+                const r = rings.r(d), k = easeOut((rw - r + 30) / 60);
+                GFX.ring(0, 0, rings.z(r), r, { width: 3, col: d === rings.max && m.tests.length ? COL.teal : COL.accent, alpha: 0.1 + 0.2 * k, spin: k * (d % 2 ? 0.32 : -0.24) });
+            }
             const life = clamp(1 - Math.max(0, rw - rings.outerR) / 80);
-            if (life > 0) {
-                const g = c.createRadialGradient(center.x, center.y, Math.max(0, rw - 40), center.x, center.y, rw + 2);
-                g.addColorStop(0, rgba(COL.accent, 0)); g.addColorStop(1, rgba(COL.accent, 0.13 * life));
-                c.fillStyle = g; c.beginPath(); c.arc(center.x, center.y, rw + 2, 0, Math.PI * 2); c.fill();
-                c.strokeStyle = rgba(COL.accent2, 0.5 * life); c.lineWidth = 1.2; c.beginPath(); c.arc(center.x, center.y, rw, 0, Math.PI * 2); c.stroke();
-            }
+            if (rw > 4 && life > 0) GFX.ring(0, 0, rings.z(rw), rw, { width: 70, alpha: 0.6 * life, wave: true });
+            // afterwards, a faint one now and then
+            const ph = S.amb % 6 / 6;
+            if (!STATIC && t > T.start + T.travel + 1) GFX.ring(0, 0, rings.z(ph * rings.outerR), 12 + ph * rings.outerR, { width: 46, alpha: 0.13 * Math.sin(ph * Math.PI), wave: true });
+            GFX.core(0, 0, center.z, 14, k0);
+            GFX.end({ bloom: 1, h2: m.blind.length ? COL.amber : COL.violet });
         }
-        if (!STATIC && t > T.start + T.travel + 0.5) { // a faint pulse every few seconds
-            const ph = ((t - T.start - T.travel) % 4.2) / 4.2, r = ph * (rings.outerR + 30);
-            c.strokeStyle = rgba(COL.accent, 0.18 * (1 - ph)); c.lineWidth = 1; c.beginPath(); c.arc(center.x, center.y, r, 0, Math.PI * 2); c.stroke();
-        }
-        // edges
-        for (const n of nodes) {
-            const p = n.parent, pr = p === center ? 0 : p.r;
-            const prog = easeOut(clamp((rw - pr) / Math.max(20, n.r - pr)));
-            n.p = easeOut(clamp((rw - n.r + 6) / 34));
-            if (prog <= 0) continue;
-            const px = p.x ?? center.x, py = p.y ?? center.y;
-            const ex = lerp(px, n.x, prog), ey = lerp(py, n.y, prog);
-            const on = lit ? lit.has(n) : true;
-            const col = edgeColor(n), dashed = n.k === 'blind' || (n.conf != null && n.conf < 0.7);
-            c.setLineDash(dashed ? [3, 4] : []);
-            const faint = n.k === 'testfile' || n.k === 'blind';
-            c.strokeStyle = rgba(col, (lit ? (on ? 0.9 : 0.05) : faint ? 0.06 : 0.28) * (dashed ? 0.8 : 1)); c.lineWidth = lit && on ? 1.6 : 1;
-            c.beginPath(); c.moveTo(px, py);
-            const mx = (px + ex) / 2, my = (py + ey) / 2, bend = 0.06 * Math.hypot(ex - px, ey - py), ang = Math.atan2(ey - py, ex - px) + Math.PI / 2;
-            c.quadraticCurveTo(mx + Math.cos(ang) * bend, my + Math.sin(ang) * bend, ex, ey); c.stroke();
-        }
-        c.setLineDash([]);
-        // nodes
-        const labelAll = nodes.length <= 56;
-        for (const n of nodes) {
-            const k = n.p ?? 0;
-            if (k <= 0.02) continue;
-            const on = lit ? lit.has(n) : true;
-            const col = edgeColor(n), a = clamp(k * 1.3) * (on ? 1 : 0.22);
-            const s = (n.k === 'caller' ? 5 : 4.2) * (0.5 + 0.5 * easeOut(k)) * (hover === n || sel === n ? 1.45 : 1);
-            n.sz = s;
-            c.globalAlpha = a;
-            const uncertain = n.k === 'blind' || (n.conf != null && n.conf < 0.7);
-            if (n.k === 'override' || n.k === 'inherit') { c.beginPath(); c.moveTo(n.x, n.y - s * 1.5); c.lineTo(n.x + s * 1.5, n.y); c.lineTo(n.x, n.y + s * 1.5); c.lineTo(n.x - s * 1.5, n.y); c.closePath(); if (n.k === 'override') { c.fillStyle = col; c.fill(); } else { c.strokeStyle = col; c.lineWidth = 1.5; c.stroke(); } }
-            else if (n.k === 'test' || n.k === 'testfile') { roundRect(c, n.x - s, n.y - s, s * 2, s * 2, 2); if (n.k === 'test') { c.fillStyle = col; c.fill(); } else { c.fillStyle = rgba(col, 0.15); c.fill(); c.strokeStyle = col; c.lineWidth = 1.3; c.stroke(); } }
-            else if (n.k === 'module') { roundRect(c, n.x - s, n.y - s, s * 2, s * 2, 2); c.strokeStyle = col; c.lineWidth = 1.5; c.stroke(); }
-            else {
-                c.beginPath(); c.arc(n.x, n.y, s, 0, Math.PI * 2);
-                if (uncertain) { c.fillStyle = rgba(col, 0.15); c.fill(); c.setLineDash([2.5, 2.2]); c.strokeStyle = col; c.lineWidth = 1.5; c.stroke(); c.setLineDash([]); }
-                else if (n.conf < 0.9 && n.k === 'caller') { c.fillStyle = rgba(col, 0.3); c.fill(); c.strokeStyle = col; c.lineWidth = 1.5; c.stroke(); }
-                else { c.fillStyle = col; c.fill(); }
-            }
-            if (n === hover || n === sel) { c.beginPath(); c.arc(n.x, n.y, s + 5, 0, Math.PI * 2); c.strokeStyle = '#fff'; c.lineWidth = 1.3; c.stroke(); }
-            c.globalAlpha = 1;
-            // labels: the first ring when it is readable, and whatever is under the pointer
-            if ((labelAll && n.depth <= 1 && n.k !== 'testfile') || n === hover || n === sel || (lit && lit.has(n) && n.depth <= 2 && lit.size < 8)) {
-                c.globalAlpha = clamp(k * 1.5) * (on ? 0.95 : 0.25);
-                c.font = '11px ui-monospace,Menlo,monospace'; c.fillStyle = on ? COL.text : COL.mut;
-                c.textAlign = n.align;
-                c.fillText(n.text, n.lx, n.ly);
-                c.globalAlpha = 1;
-            }
-        }
-        // ring labels last, in the gap at the top, on a backing so no node or edge runs through them
-        for (let d = 1; d <= rings.max; d++) {
-            const r = rings.r(d), k = easeOut((rw - r + 30) / 60);
-            if (k <= 0.05) continue;
-            if (rings.step < 24 && d !== rings.max) continue;   // rings too close for their labels: only the outer one is named
-            c.font = '10px ui-monospace,Menlo,monospace'; c.textAlign = 'center';
-            const outer = d === rings.max && (m.tests.length || m.blind.length);
-            const txt = outer ? (m.tests.length && m.blind.length ? 'tests · unseen' : m.tests.length ? 'tests' : 'unseen') : d === 1 ? 'direct' : `${d} calls away`, tw = c.measureText(txt).width + 12;
-            c.fillStyle = `rgba(8,9,12,${0.96 * k})`; c.fillRect(center.x - tw / 2, center.y - r - 16, tw, 14);
-            c.fillStyle = `rgba(130,137,150,${k})`;
-            c.fillText(txt, center.x, center.y - r - 5);
-        }
-        // the symbol at the centre
-        const k0 = easeOut((t - 0.05) / 0.5);
-        const pulse = STATIC ? 0 : Math.sin(t * 2) * 0.5;
-        c.globalCompositeOperation = 'lighter';
-        const gr = c.createRadialGradient(center.x, center.y, 0, center.x, center.y, 60 * k0);
-        gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.25, rgba(COL.accent, 0.28)); gr.addColorStop(1, rgba(COL.accent, 0));
-        c.fillStyle = gr; c.fillRect(center.x - 70, center.y - 70, 140, 140);
-        c.globalCompositeOperation = 'source-over';
-        c.beginPath(); c.arc(center.x, center.y, (9 + pulse) * k0, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
-        c.globalAlpha = k0; c.textAlign = 'center'; c.font = '600 12px ui-monospace,Menlo,monospace'; c.fillStyle = COL.text;
-        const name = m.symbol ? m.symbol.name : m.label.slice(0, 28);
-        c.fillText(name, center.x, center.y + 28);
-        if (m.symbol) { c.font = '10.5px ui-monospace,Menlo,monospace'; c.fillStyle = COL.mut; c.fillText(`${basename(m.symbol.path)}:${m.symbol.line}`, center.x, center.y + 42); }
-        c.globalAlpha = 1;
+        words(rw, k0);
         updateHud(t);
     }
-    function frame(t) { render(t); return !STATIC || t < T.start + T.travel + 0.6; }
+
+    // the text, over the light: drawn again only when it changes
+    function words(rw, k0) {
+        if (!ink(`${Math.min(rw, rings.outerR + 90) | 0}|${(k0 * 30) | 0}|${(S.px * 300) | 0}|${(S.py * 300) | 0}|${hover?.i}|${S.sel?.i}|${GFX.ok}`)) return;
+        const c = ctx, mono = 'ui-monospace,Menlo,monospace', on = hover || S.sel, lit = on ? new Set(chain(on)) : null;
+        c.lineJoin = 'round'; c.textBaseline = 'alphabetic';
+        if (!GFX.ok) {
+            c.lineWidth = 1; c.strokeStyle = 'rgba(123,165,255,.16)';
+            for (let d = 1; d <= rings.max; d++) { const r = rings.r(d); c.beginPath(); for (let a = 0; a <= 64; a++) { const p = GFX.project(cam, Math.cos(a / 32 * Math.PI) * r, Math.sin(a / 32 * Math.PI) * r, rings.z(r)); a ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); } c.stroke(); }
+            GFX.paint(cam, dots, wires);
+            const o = GFX.project(cam, 0, 0, center.z); c.fillStyle = '#fff'; c.beginPath(); c.arc(o[0], o[1], 10, 0, Math.PI * 2); c.fill();
+        }
+        const halo = (text, x, y, color, w = 4) => { c.lineWidth = w; c.strokeStyle = 'rgba(7,8,12,.86)'; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y); };
+        c.font = `11px ${mono}`;
+        for (const n of nodes) {
+            const k = clamp((rw - n.r + 6) / 34), mine = lit?.has(n);
+            if (k <= 0.02 || !(n.shown || n === on || (mine && lit.size < 8))) continue;
+            const p = GFX.project(cam, n.wx, n.wy, n.z);
+            c.globalAlpha = k * (lit && !mine ? 0.22 : 1); c.textAlign = n.align;
+            halo(n.text, p[0] + n.dx, p[1] + n.dy, mine ? '#fff' : n.depth <= 1 ? '#d3d8e0' : '#969eab');
+        }
+        // the names of the rings, in the gap at the top
+        c.font = `10px ${mono}`; c.textAlign = 'center';
+        for (let d = 1; d <= rings.max; d++) {
+            const r = rings.r(d), k = easeOut((rw - r + 30) / 60);
+            if (k <= 0.05 || (rings.step < 30 && d !== rings.max)) continue;   // rings too close for their labels: only the outer one is named
+            const outer = d === rings.max && (m.tests.length || m.blind.length);
+            const txt = outer ? (m.tests.length && m.blind.length ? 'tests · unseen' : m.tests.length ? 'tests' : 'unseen') : d === 1 ? 'direct' : `${d} calls away`, p = GFX.project(cam, 0, r, rings.z(r));
+            c.globalAlpha = k; halo(txt, p[0], p[1] - 6, outer && m.tests.length ? '#6fb8b0' : '#848da0', 6);
+        }
+        const o = GFX.project(cam, 0, 0, center.z);
+        c.globalAlpha = k0; c.font = `600 13px ${mono}`;
+        halo(m.symbol ? m.symbol.name : m.label.slice(0, 28), o[0], o[1] + 46, '#fff', 5);
+        if (m.symbol) { c.font = `10.5px ${mono}`; halo(`${basename(m.symbol.path)}:${m.symbol.line}`, o[0], o[1] + 60, COL.mut); }
+        c.globalAlpha = 1;
+    }
+    function frame(t) { render(t); return true; }
 
     function pick(x, y) {
-        let best = null, bd = 1e9;
+        if (!cam) return null;
+        const rw = GFX.ok ? wave(now()) : 1e9; let best = null, bd = 1e9;
         for (const n of nodes) {
-            if ((n.p ?? 0) < 0.6) continue;
-            const d = (n.x - x) ** 2 + (n.y - y) ** 2, r = (n.sz || 5) + 6;
+            if (rw < n.r) continue;
+            const p = GFX.project(cam, n.wx, n.wy, n.z), d = (p[0] - x) ** 2 + (p[1] - y) ** 2, r = n.size + 7;
             if (d < r * r && d < bd) { bd = d; best = n; }
         }
         return best;
     }
     function move(x, y) {
         const n = pick(x, y);
-        if (n !== hover) { hover = n; stage.style.cursor = n ? 'pointer' : 'default'; invalidate(); }
+        if (n !== hover) { hover = n; stage.style.cursor = n ? 'pointer' : 'default'; light(); invalidate(); }
         if (n) showTip(x, y, n.name, `${n.path ? loc(n.path, n.line) : ''}${n.conf != null && n.k === 'caller' ? `\n${n.confidence || ''}` : ''}`); else hideTip();
     }
-    function select(n) { S.sel = n; showPanel(n ? panelFor(n) : panelOverview()); if (n) openSheet(); invalidate(); }
+    function select(n) { S.sel = n; light(); showPanel(n ? panelFor(n) : panelOverview()); if (n) openSheet(); invalidate(); }
     function down(x, y) { select(pick(x, y)); }
     function key(e) {
-        const list = nodes.filter(n => n.k !== 'testfile' && n.k !== 'blind' || true).slice().sort((a, b) => a.depth - b.depth || a.a - b.a);
+        const list = [...nodes].sort((a, b) => a.depth - b.depth || a.a - b.a);
         if (!list.length) return;
         const i = S.sel ? list.indexOf(S.sel) : -1;
         if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { select(list[(i + 1) % list.length]); e.preventDefault(); }
@@ -316,5 +307,5 @@ VIEWS.ripple = (() => {
         return out;
     }
 
-    return { enter, leave, frame, render, resize() { if (m && nodes && rings) layout(); }, move, down, key, leaveStage() { if (hover) { hover = null; invalidate(); } }, replay() { lastHud = ''; } };
+    return { enter, leave, frame, render, busy: (t) => t < T.start + T.travel + 1.2, resize() { if (m && nodes && rings) layout(); }, move, down, key, leaveStage() { if (hover) { hover = null; light(); invalidate(); } }, replay() { lastHud = ''; } };
 })();

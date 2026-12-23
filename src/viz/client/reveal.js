@@ -1,6 +1,8 @@
 // ── Reveal: every text match of a name, then what the index binds to the one definition ──────────
 VIEWS.reveal = (() => {
-    let m, items, groups, byCat, def, rect, hover = null, field = null, fileGroups = [], hudEls = null, lastHud = '';
+    let m, items, groups, byCat, def, rect, hover = null, field = null, fileGroups = [], hudEls = null, lastHud = '', cam = null, few = false, column = false;
+    let dots = null, wires = null, haze = null;   // the three lists the GPU holds
+    const C = { x: 0, y: 0 };                     // where the definition sits: the origin of the drawing
     const T = { appear: 0.7, sweep0: 1.8, sweepD: 1.1, fly0: 3.1, flyD: 1.2, edge0: 3.9, edgeD: 1.1, end: 6.4 };
     const CAT = {
         def: { name: 'the definition', color: '#ffffff' },
@@ -18,7 +20,7 @@ VIEWS.reveal = (() => {
 
     function prep(model) {
         m = model;
-        items = m.matches.map((x, i) => ({ i, x, cat: x.cat, lit: x.cat === 'def' || x.cat === 'ref' || x.cat === 'missed', cx: 0, cy: 0, a: 0 }));
+        items = m.matches.map((x, i) => ({ i, x, cat: x.cat, lit: x.cat === 'def' || x.cat === 'ref' || x.cat === 'missed', g: -1 }));
         byCat = {};
         for (const it of items) byCat[it.cat] = (byCat[it.cat] || 0) + 1;
         def = items.find(it => it.cat === 'def') || null;
@@ -55,52 +57,107 @@ VIEWS.reveal = (() => {
         }
     }
 
-    // phase 3: lit items around the definition, grouped by file
+    // phase 3: the uses around the definition. A few are listed on its two sides with their code; many are grouped by file
     function layoutFinal() {
-        const R = rect, cx = R.x + R.w / 2, cy = R.y + R.h / 2 + 6;
-        const refs = items.filter(it => it.cat === 'ref'), missed = items.filter(it => it.cat === 'missed');
+        const R = rect, cx = C.x = R.x + R.w / 2, cy = C.y = R.y + R.h / 2 + 4;
+        const refs = items.filter(it => it.cat === 'ref'), missed = items.filter(it => it.cat === 'missed'), uses = refs.concat(missed);
         const byFile = new Map();
         for (const it of refs) (byFile.get(it.x.path) ?? byFile.set(it.x.path, []).get(it.x.path)).push(it);
         fileGroups = [...byFile].map(([path, list]) => ({ path, list })).sort((a, b) => (a.path < b.path ? -1 : 1));
         if (missed.length) fileGroups.push({ path: 'possibly missed', list: missed, missed: true });
-        const unit = Math.max(6.5, Math.min(12, Math.min(R.w, R.h) / 46));
-        const gr = (n) => Math.sqrt(n) * unit * 0.62 + unit * 0.9;
-        const base = Math.min(R.w * 0.5, R.h * 0.5) - 54;
+        fileGroups.forEach((g, gi) => { for (const it of g.list) it.g = gi; });
         const n = fileGroups.length;
-        const rings = n > 28 ? 3 : n > 10 ? 2 : 1;
-        const ordered = fileGroups.filter(g => !g.missed);
-        const maxG = Math.max(0, ...fileGroups.map(g => gr(g.list.length)));
-        let R0 = Math.min(base * 0.86, Math.max(84 + maxG, base * 0.66));
-        ordered.forEach((g, k) => {
-            const ring = k % rings;
-            const ang = -Math.PI / 2 + (k / Math.max(1, ordered.length)) * Math.PI * 2 + (missed.length ? -0.0 : 0);
-            const rad = R0 * (1 + ring * 0.34);
-            g.r = gr(g.list.length);
-            g.cx = cx + Math.cos(ang) * rad * (R.w > R.h ? 1.32 : 1); g.cy = cy + Math.sin(ang) * rad * (R.w > R.h ? 0.92 : 1);
-            g.ang = ang;
-        });
-        const mg = fileGroups.find(g => g.missed);
-        if (mg) { mg.r = gr(mg.list.length); mg.ang = Math.PI / 2; mg.cx = cx + (R.w > 900 ? R.w * 0.2 : 0); mg.cy = Math.min(R.y + R.h - mg.r - 26, cy + base * 0.98); }
-        fileGroups.forEach((g, gi) => {
-            g.list.forEach((it, k) => {
-                const a = k * 2.399963, r = unit * 0.62 * Math.sqrt(k + 0.5);
-                it.x1 = g.cx + Math.cos(a) * r; it.y1 = g.cy + Math.sin(a) * r; it.g = gi; it.size = unit * (it.cat === 'missed' ? 0.95 : 1.05);
+        const slim = R.w < 620;
+        few = uses.length > 0 && uses.length <= (slim ? Math.min(8, Math.floor((R.h - 150) / 46)) : 14);
+        column = few && slim;
+        if (column) {   // a phone: the definition above, its uses in a column below
+            const gap = Math.min(62, (R.h - 150) / uses.length); C.y = R.y + 44;
+            fileGroups.flatMap(g => g.list).forEach((it, k) => { it.side = 1; it.size = 12; it.x1 = R.x + 4; it.y1 = C.y + 122 + k * gap; it.room = R.w - 14; });
+        } else if (few) {
+            const all = fileGroups.flatMap(g => g.list), half = Math.ceil(all.length / 2), X = clamp(R.w * 0.2, 120, 280);
+            [all.slice(0, half), all.slice(half)].forEach((col, side) => {
+                const gap = Math.min(78, (R.h - 30) / Math.max(1, col.length));
+                col.forEach((it, k) => {
+                    const y = (k - (col.length - 1) / 2) * gap, u = y / (R.h / 2);
+                    it.side = side ? -1 : 1; it.size = 13;
+                    it.x1 = cx + it.side * X * (1 - 0.34 * u * u); it.y1 = cy + y;
+                    it.room = R.w / 2 - Math.abs(it.x1 - cx) - 18;
+                });
             });
+        } else if (n > 60) {   // hundreds of files: one disc, the files with most uses nearest the definition, each file a small cluster in it
+            const hole = 74, X = R.w / 2 - 26, Y = R.h / 2 - 16, room = Math.PI * (X * Y - hole * hole), weight = (g) => g.list.length + 1.6, total = fileGroups.reduce((a, g) => a + weight(g), 0);
+            const unit = Math.min(11, Math.sqrt(room / total) * 0.98); let sum = 0;
+            [...fileGroups].sort((a, b) => (!!b.missed - !!a.missed) || b.list.length - a.list.length || (a.path < b.path ? -1 : 1)).forEach((g, k) => {
+                const f = Math.sqrt((sum + weight(g) / 2) / total), a = k * 2.399963; sum += weight(g);
+                g.r = Math.sqrt(g.list.length) * unit * 0.5; g.rank = k;
+                g.cx = cx + Math.cos(a) * (hole + (X - hole) * f); g.cy = cy + Math.sin(a) * (hole + (Y - hole) * f);
+                g.list.forEach((it, j) => { const b = j * 2.399963, r = unit * 0.5 * Math.sqrt(j + 0.3); it.x1 = g.cx + Math.cos(b) * r; it.y1 = g.cy + Math.sin(b) * r; it.size = Math.max(2.6, unit * 0.8); });
+            });
+        } else {
+            const unit = Math.max(6.5, Math.min(12, Math.min(R.w, R.h) / 46));
+            const gr = (k) => Math.sqrt(k) * unit * 0.66 + unit * 0.9;
+            const base = Math.min(R.w * 0.5, R.h * 0.5) - 54, rings = n > 28 ? 3 : n > 10 ? 2 : 1;
+            const ordered = fileGroups.filter(g => !g.missed), maxG = Math.max(0, ...fileGroups.map(g => gr(g.list.length)));
+            const R0 = Math.min(base * 0.86, Math.max(84 + maxG, base * 0.66)), wideX = R.w > R.h ? 1.32 : 1, wideY = R.w > R.h ? 0.92 : 1;
+            ordered.forEach((g, k) => {
+                const ang = -Math.PI / 2 + (k / Math.max(1, ordered.length)) * Math.PI * 2, rad = R0 * (1 + (k % rings) * 0.34);
+                g.cx = cx + Math.cos(ang) * rad * wideX; g.cy = cy + Math.sin(ang) * rad * wideY;
+            });
+            const mg = fileGroups.find(g => g.missed);
+            if (mg) { mg.cx = cx + (R.w > 900 ? R.w * 0.2 : 0); mg.cy = Math.min(R.y + R.h - gr(mg.list.length) - 26, cy + base * 0.98); }
+            for (const g of fileGroups) {
+                g.r = gr(g.list.length);
+                g.list.forEach((it, k) => { const a = k * 2.399963, r = unit * 0.66 * Math.sqrt(k + 0.5); it.x1 = g.cx + Math.cos(a) * r; it.y1 = g.cy + Math.sin(a) * r; it.size = unit * (it.cat === 'missed' ? 0.95 : 1.02); });
+            }
+        }
+        if (def) { def.x1 = cx; def.y1 = C.y; def.size = 5; def.g = -1; def.x0 ??= cx; def.y0 ??= C.y; }
+        for (const it of items) if (!it.lit) { const h = hash32(it.x.path + it.x.line); it.x1 = it.x0 + ((h % 100) - 50) * 0.7; it.y1 = it.y0 + Math.max(60, field.bottom + 80 - it.y0) * (0.8 + (h % 60) / 100); }
+    }
+
+    // everything the view tells, written once: the GPU plays it from the time
+    const grey = rgb('#c3cad6').map(v => v * 0.62), A = rgb(COL.accent), Y = rgb(COL.amber), V = rgb(COL.violet), DIM = rgb('#4a505b'), HI = rgb(COL.accent2);
+    const flyAt = (it) => T.fly0 + (it.g >= 0 ? Math.min(1, it.g * 0.045) : 0);
+    const at = (x, y, z = 0) => [x - C.x, C.y - y, z];
+    function build() {
+        const N = items.length, d = new Float32Array(N * NODE), uses = items.filter(it => (it.cat === 'ref' || it.cat === 'missed') && (items.length < 3000 || fileGroups[it.g].list[0] === it));   // (thousands: one filament a file)
+        for (const it of items) it.wire = null;
+        for (const it of items) {
+            const born = 0.05 + it.i / Math.max(1, N) * T.appear, tint = sweepAt(it), s0 = field.cell / 2;
+            if (it.lit) {
+                const amber = it.cat === 'missed' || weak(it.x), sure = it.cat === 'def' || (!amber && it.x.confidence !== 'high');
+                putNode(d, it.i, { p0: at(it.x0, it.y0), p1: at(it.x1, it.y1), s0, s1: it.size / 2, c0: grey, c1: it.cat === 'def' ? [1, 1, 1] : amber ? Y : A, born, tint, shape0: SHAPE.square, shape: sure ? SHAPE.disc : SHAPE.ring, move: flyAt(it), dur: T.flyD, glow: it.cat === 'def' ? 1.2 : sure ? 0.45 : 0.25 });
+            } else putNode(d, it.i, { p0: at(it.x0, it.y0), p1: at(it.x1, it.y1), s0, s1: s0 * 0.7, c0: grey, c1: it.cat === 'def2' ? V : DIM, born, tint, shape0: SHAPE.square, move: sweepAt(it) + 0.35, dur: 1.5, fade: 1, alpha: 0.75 });
+        }
+        GFX.upload(dots, d, N);
+        const k = uses.length, l = new Float32Array(k * LINK), thin = k > 120 ? 0.13 * Math.pow(120 / k, 1.08) : k > 60 ? 0.19 : 0.32;
+        if (def) uses.forEach((it, i) => {
+            const amber = it.cat === 'missed' || weak(it.x), a = at(it.x1, it.y1), len = Math.hypot(a[0], a[1]) || 1, bend = (few ? 0.05 * it.side : (it.i % 2 ? 1 : -1) * 0.1);
+            it.wire = i;
+            putLink(l, i, { a, b: [0, 0, 0], c: column ? [a[0], a[1] * 0.3, 0] : few ? [a[0] * 0.42, a[1] * 0.96, 0] : [a[0] / 2 - a[1] * bend, a[1] / 2 + a[0] * bend, 24], ca: amber ? Y : A, cb: amber ? Y : HI, width: few ? 1.5 : 1.1, alpha: amber ? thin * 0.9 : thin, born: T.edge0 + Math.min(1, it.g * 0.04) + (it.i % 7) * 0.02, grow: T.edgeD, dash: amber ? len / 11 : 0, flow: amber ? 0 : k > 160 && i % 3 ? 0 : 1, speed: 0.16 + (hash32(it.x.path + it.x.line) % 100) / 900 });
         });
-        if (def) { def.x1 = cx; def.y1 = cy; def.size = 22; def.g = -1; }
-        def && (def.x0 ??= cx);
-        for (const it of items) if (!it.lit) { it.fall = Math.max(60, (field.bottom + 80) - it.y0) * (0.8 + (hash32(it.x.path + it.x.line) % 60) / 100); it.dx = ((hash32(it.x.text) % 100) - 50) * 0.5; }
+        GFX.upload(wires, l, def ? k : 0);
+        const gs = few ? [] : fileGroups.length > 60 ? fileGroups.filter(g => g.rank < 24) : fileGroups, h = new Float32Array((gs.length + 1) * NODE);
+        putNode(h, 0, { p0: [0, 0, -20], s0: 210, c0: A, born: T.fly0 + 0.3, shape0: SHAPE.haze, alpha: 0.13 });
+        gs.forEach((g, i) => putNode(h, i + 1, { p0: at(g.cx, g.cy, -10), s0: g.r * 2.6, c0: g.missed ? Y : A, born: T.fly0 + 0.5 + Math.min(1, i * 0.045), shape0: SHAPE.haze, alpha: 0.13 }));
+        GFX.upload(haze, h, gs.length + 1);
+        light(true);
+    }
+    /** What the pointer or the selection singles out: it and its file lit, the rest dimmed behind a pinned one. */
+    function light(now_ = false) {
+        const on = S.sel && S.sel.cat !== 'def' ? S.sel : null, focus = hover || on, t = now_ ? -9 : now(), rest = on ? 0.3 : 1;
+        const lv = (it) => (focus && (it === focus || it === on) ? 2 : focus && it.g >= 0 && it.g === focus.g && it.lit ? 1.25 : it.cat === 'def' ? 1 : rest);
+        GFX.emphasize(dots, (i) => lv(items[i]), t);
+        const uses = items.filter(it => it.wire != null);
+        GFX.emphasize(wires, (i) => lv(uses[i]), t);
     }
 
     function setupHud() {
-        const g = m.grep, gr = m.graph;
         hudEls = {
             cap: el('div', { class: 'cap' }, ''),
             gnum: el('span', { class: 'num' }, '0'), gunit: el('span', { class: 'unit' }, ''),
             inum: el('span', { class: 'num' }, '0'), iunit: el('span', { class: 'unit' }, ''),
             sub: el('div', { class: 'sub' }, ''),
         };
-        const small = hud;
         setHud(el('div', { class: 'sym' }, m.symbol.qname),
             hudEls.cap,
             el('div', { class: 'big' },
@@ -108,7 +165,6 @@ VIEWS.reveal = (() => {
                 el('span', { class: 'arrow' }, '→'),
                 el('div', { class: 'gi' }, hudEls.inum, hudEls.iunit)),
             hudEls.sub);
-        void small; void g; void gr;
     }
     function updateHud(t) {
         const g = m.grep, gr = m.graph;
@@ -133,6 +189,7 @@ VIEWS.reveal = (() => {
 
     function enter(model) {
         prep(model);
+        GFX.init(); dots = GFX.mesh(); wires = GFX.mesh(); haze = GFX.mesh();
         hover = null; lastHud = '';
         setupHud();
         setLegend([[COL.accent, 'exact: bound by scope, import or receiver type'], [COL.accent, 'high', true], [COL.amber, 'possibly missed: unknown receiver type', true], [COL.dim, 'not a use of this definition']]);
@@ -141,181 +198,119 @@ VIEWS.reveal = (() => {
     }
     function resize2() {
         if (!m) return;
-        rect = { x: 28, y: 126, w: Math.max(200, S.w - S.panelW - 56), h: Math.max(160, S.h - 126 - Math.max(46, legendH())) };
-        layoutField(); layoutFinal();
+        const top = APP ? 150 : 176; rect = { x: 28, y: top, w: Math.max(200, S.w - S.panelW - 56), h: Math.max(160, S.h - top - Math.max(46, legendH())) };
+        layoutField(); layoutFinal(); build();
     }
-    function leave() { hover = null; lastHud = ''; }
+    function leave() { hover = null; lastHud = ''; GFX.free(dots, wires, haze); }
 
     // ── drawing ──
-    function pos(it, t) {
-        const fly = it.lit ? easeIO((t - T.fly0 - (it.g >= 0 ? it.g * 0.045 : 0)) / T.flyD) : 0;
-        if (it.lit) return { x: lerp(it.x0, it.x1, fly), y: lerp(it.y0 ?? it.y1, it.y1, fly), fly };
-        const ft = clamp((t - (sweepAt(it) + 0.35)) / 1.5);
-        return { x: it.x0 + (it.dx || 0) * ft, y: it.y0 + (it.fall || 0) * ft * ft, fly: 0, ft };
-    }
     const sweepAt = (it) => T.sweep0 + T.sweepD * ((it.x0 - field.minX) / Math.max(1, field.maxX - field.minX));
+    /** Where an item is on the screen at a time, and whether it can still be seen. */
+    function screen(it, t) {
+        const mv = clamp(it.lit ? (t - flyAt(it)) / T.flyD : (t - sweepAt(it) - 0.35) / 1.5), k = it.lit ? easeIO(mv) : mv * mv;
+        if (!it.lit && mv > 0.7) return null;
+        return GFX.project(cam, ...at(lerp(it.x0, it.x1, k), lerp(it.y0, it.y1, k), 0));
+    }
 
     function render(t) {
-        begin2d();
-        const c = ctx, N = items.length;
-        const sweep = clamp((t - T.sweep0) / T.sweepD);
-        // field labels
-        if (t < T.fly0 + 0.4) {
-            const la = clamp(t / 0.8) * (1 - clamp((t - T.sweep0) / 1.0));
-            if (la > 0.01 && field.pitch >= 5) {
-                c.font = '10px ui-monospace,Menlo,monospace'; c.textBaseline = 'alphabetic'; c.textAlign = 'left';
-                for (const g of groups) {
-                    if (g.bw < 44 || g.list.length < 2 && field.pitch < 9) continue;
-                    c.fillStyle = `rgba(152,160,172,${0.7 * la})`;
-                    const maxc = Math.max(4, Math.floor(g.bw / 6));
-                    const b = basename(g.path);
-                    c.fillText(b.length > maxc ? b.slice(0, maxc - 1) + '…' : b, g.bx, g.by + 8);
-                }
+        if (!GFX.ok) t = 1e3;
+        cam = GFX.flat(C.x, C.y, 0, S.px * 0.07, S.py * 0.05);
+        const lit = easeOut((t - T.fly0 - 0.5) / 0.9);
+        if (GFX.ok) {
+            GFX.begin(cam, t);
+            GFX.nodes(dots, { lift: 110, max: 40 });
+            GFX.nodes(haze, { light: true, max: 900 });
+            GFX.links(wires, { seg: wires.n > 2000 ? 8 : wires.n > 500 ? 14 : 26 });
+            if (t > T.sweep0 - 0.05 && t < T.sweep0 + T.sweepD + 0.5) {
+                const x = lerp(field.minX - 10, field.maxX + 10, clamp((t - T.sweep0) / T.sweepD)) - C.x;
+                GFX.beam(x - 150, C.y - rect.y - rect.h - 14, x, C.y - rect.y + 14, 1 - clamp((t - T.sweep0 - T.sweepD) / 0.5));
             }
+            const boom = (t - T.fly0 - 0.75) / 1.5;   // the definition lights up
+            if (boom > 0 && boom < 1 && def) GFX.ring(0, 0, 0, 20 + easeOut(boom) * Math.max(rect.w, rect.h) * 0.55, { width: 46, alpha: 0.5 * (1 - boom) ** 2, wave: true });
+            if (def) GFX.core(0, 0, 0, 13.5, lit);
+            GFX.end({ bloom: 1 });
         }
-        // sweep line
-        if (t > T.sweep0 - 0.05 && t < T.sweep0 + T.sweepD + 0.5) {
-            const sx = lerp(field.minX - 10, field.maxX + 10, sweep), a = 1 - clamp((t - T.sweep0 - T.sweepD) / 0.5);
-            const g = c.createLinearGradient(sx - 90, 0, sx, 0); g.addColorStop(0, rgba(COL.accent, 0)); g.addColorStop(1, rgba(COL.accent, 0.16 * a));
-            c.fillStyle = g; c.fillRect(sx - 90, rect.y - 10, 90, rect.h + 20);
-            c.fillStyle = rgba(COL.accent2, 0.6 * a); c.fillRect(sx - 0.5, rect.y - 10, 1, rect.h + 20);
-        }
-        for (const it of items) it.pos = pos(it, t);
-        // edges first
-        const edges = [];
-        for (const it of items) {
-            if (it.cat !== 'ref' && it.cat !== 'missed') continue;
-            const p = it.pos;
-            const ep = easeOut((t - T.edge0 - (it.g || 0) * 0.04 - (it.i % 7) * 0.02) / T.edgeD);
-            if (ep <= 0 || !def) continue;
-            edges.push([it, p, ep]);
-        }
-        const dx0 = def ? def.x1 : 0, dy0 = def ? def.y1 : 0;
-        c.lineCap = 'round';
-        for (const [it, p, ep] of edges) {
-            const hv = hover && (hover === it || hover.g === it.g);
-            const dxv = dx0 - p.x, dyv = dy0 - p.y, d = Math.hypot(dxv, dyv) || 1;
-            const bend = ((it.i % 2) ? 1 : -1) * 0.1 * d, qx = (p.x + dx0) / 2 - dyv / d * bend, qy = (p.y + dy0) / 2 + dxv / d * bend;
-            const miss = it.cat === 'missed' || weak(it.x);
-            c.beginPath();
-            const steps = 14;
-            for (let s = 0; s <= steps * ep; s++) { const u = s / steps; const x = (1 - u) * (1 - u) * p.x + 2 * (1 - u) * u * qx + u * u * dx0, y = (1 - u) * (1 - u) * p.y + 2 * (1 - u) * u * qy + u * u * dy0; s ? c.lineTo(x, y) : c.moveTo(x, y); }
-            c.setLineDash(miss ? [4, 5] : []);
-            c.strokeStyle = miss ? rgba(COL.amber, hv ? 0.85 : edges.length > 60 ? 0.17 : 0.34) : rgba(COL.accent, hv ? 0.95 : edges.length > 120 ? 0.14 : 0.26);
-            c.lineWidth = hv ? 1.6 : 1;
-            c.stroke();
-            it.q = [qx, qy];
-        }
-        c.setLineDash([]);
-        // pulses travelling to the definition
-        if (!STATIC && t > T.edge0 + 1.4 && def) {
-            c.globalCompositeOperation = 'lighter';
-            let k = 0;
-            for (const [it, p, ep] of edges) {
-                if (it.cat !== 'ref' || ep < 1 || weak(it.x)) continue;
-                if (++k > 90) break;
-                const u = ((t * 0.32 + (it.i * 0.6180339) % 1) % 1), q = it.q;
-                const x = (1 - u) * (1 - u) * p.x + 2 * (1 - u) * u * q[0] + u * u * dx0, y = (1 - u) * (1 - u) * p.y + 2 * (1 - u) * u * q[1] + u * u * dy0;
-                const gr = c.createRadialGradient(x, y, 0, x, y, 6); gr.addColorStop(0, rgba(COL.accent2, 0.8)); gr.addColorStop(1, rgba(COL.accent2, 0));
-                c.fillStyle = gr; c.fillRect(x - 6, y - 6, 12, 12);
-            }
-            c.globalCompositeOperation = 'source-over';
-        }
-        // items: the ones that fall away first, lit ones on top
-        const order = [...items].sort((a, b) => (a.lit - b.lit));
-        for (const it of order) {
-            const appear = easeOut((t - (it.i / Math.max(1, N)) * T.appear) / 0.45);
-            if (appear <= 0) { it.a = 0; continue; }
-            const p = it.pos;
-            const cls = clamp((t - sweepAt(it)) / 0.35);
-            let x = p.x, y = p.y, a = appear, size = field.cell, color, round = 2, fillA = 1, stroke = null, dash = null;
-            if (it.lit) {
-                const f = p.fly;
-                size = lerp(field.cell, it.size || 9, f);
-                round = lerp(2, size / 2, f);
-                const target = it.cat === 'def' ? '#ffffff' : (it.cat === 'missed' || weak(it.x)) ? COL.amber : COL.accent;
-                if (cls > 0.6) {
-                    if (it.cat === 'ref' && it.x.confidence === 'high') { stroke = COL.accent; fillA = 0.3; }
-                    if (it.cat === 'missed' || (it.cat === 'ref' && weak(it.x))) { stroke = COL.amber; fillA = it.cat === 'missed' ? 0.12 : 0.25; dash = [2.5, 2.2]; }
-                }
-                color = mix('#c3cad6', target, easeOut(cls));
-                a *= lerp(0.55, 1, cls);
-                if (it.cat === 'def') { const k = easeOut((t - T.fly0) / 0.9); size = lerp(field.cell, 22, k); round = size / 2; }
-            } else {
-                const fade = cls * (1 - clamp((p.ft || 0) * 1.05));
-                color = it.cat === 'def2' ? mix('#c3cad6', COL.violet, cls) : mix('#c3cad6', '#4a505b', cls);
-                a *= lerp(0.55, 0.3, cls) * (1 - (p.ft || 0)) * 1; void fade;
-                size = field.cell * lerp(1, 0.8, cls);
-            }
-            it.cx = x; it.cy = y; it.a = a; it.sz = size;
-            if (a < 0.01) continue;
-            const hv = hover === it || S.sel === it;
-            if (it.lit && cls > 0.5 && it.cat !== 'missed' && it.pos.fly > 0.5) {
-                c.globalCompositeOperation = 'lighter';
-                const rr = size * (it.cat === 'def' ? 2.6 : 1.9);
-                const g = c.createRadialGradient(x, y, 0, x, y, rr); g.addColorStop(0, rgba(it.cat === 'def' ? '#ffffff' : COL.accent, (it.cat === 'def' ? 0.5 : 0.22) * a)); g.addColorStop(1, rgba(COL.accent, 0));
-                c.fillStyle = g; c.fillRect(x - rr, y - rr, rr * 2, rr * 2);
-                c.globalCompositeOperation = 'source-over';
-            }
-            c.globalAlpha = a;
-            roundRect(c, x - size / 2, y - size / 2, size, size, round);
-            if (stroke) { c.fillStyle = rgba(stroke, fillA); c.fill(); c.setLineDash(dash || []); c.strokeStyle = stroke; c.lineWidth = 1.4; c.stroke(); c.setLineDash([]); } else { c.fillStyle = color; c.fill(); }
-            if (hv) { c.globalAlpha = 1; roundRect(c, x - size / 2 - 3, y - size / 2 - 3, size + 6, size + 6, (size + 6) / 2); c.strokeStyle = '#fff'; c.lineWidth = 1.4; c.stroke(); }
-            c.globalAlpha = 1;
-        }
-        // definition label and group labels
-        if (def && t > T.fly0 + 0.8) {
-            const k = easeOut((t - T.fly0 - 0.8) / 0.6);
-            c.globalAlpha = k; c.textAlign = 'center'; c.font = '600 12px ui-monospace,Menlo,monospace'; c.fillStyle = COL.text;
-            const sub = `${basename(m.symbol.path)}:${m.symbol.line}`;
-            const w1 = c.measureText(m.symbol.name).width; c.font = '10.5px ui-monospace,Menlo,monospace'; const bw = Math.max(w1, c.measureText(sub).width) + 20;
-            c.fillStyle = 'rgba(8,9,12,0.92)'; roundRect(c, def.x1 - bw / 2, def.y1 + 20, bw, 34, 6); c.fill();   // edges run under the label, never through it
-            c.font = '600 12px ui-monospace,Menlo,monospace'; c.fillStyle = COL.text; c.fillText(m.symbol.name, def.x1, def.y1 + 35);
-            c.font = '10.5px ui-monospace,Menlo,monospace'; c.fillStyle = COL.mut; c.fillText(sub, def.x1, def.y1 + 49);
-            const many = fileGroups.length > 22;
-            c.font = '10.5px ui-monospace,Menlo,monospace';
-            fileGroups.forEach((g, gi) => {
-                if (many && g.list.length < 3 && !g.missed) return;
-                const ang = Math.atan2(g.cy - def.y1, g.cx - def.x1), ly = g.cy + Math.sin(ang) * (g.r + 8); let lx = g.cx + Math.cos(ang) * (g.r + 8);
-                c.textAlign = Math.cos(ang) > 0.35 ? 'left' : Math.cos(ang) < -0.35 ? 'right' : 'center';
-                c.fillStyle = g.missed ? COL.amber : COL.mut;
-                const label = g.missed ? `possibly missed · ${g.list.length}` : `${basename(g.path)} · ${g.list.length}`;
-                const yy = ly + (Math.sin(ang) > 0.5 ? 10 : Math.sin(ang) < -0.5 ? -2 : 4);
-                // a label never leaves the stage (a narrow screen puts the far groups at its edge)
-                const tw = c.measureText(label).width, W = S.w - S.panelW - 6;
-                if (c.textAlign === 'right') lx = Math.max(lx, tw + 6); else if (c.textAlign === 'left') lx = Math.min(lx, W - tw); else lx = Math.min(Math.max(lx, tw / 2 + 6), W - tw / 2);
-                c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = 'rgba(8,9,12,0.9)'; c.strokeText(label, lx, yy);   // a halo, so edges do not cut the letters
-                c.fillText(label, lx, yy);
-            });
-            c.globalAlpha = 1;
-        }
+        words(t, lit);
         updateHud(t);
     }
 
-    function frame(t) {
-        render(t);
-        // keep going while animating, and ambient pulses afterwards
-        return !STATIC || t < T.end;
+    // the text, over the light: drawn again only when it changes
+    function words(t, lit) {
+        const la = t < T.fly0 + 0.4 ? clamp(t / 0.8) * (1 - clamp(t - T.sweep0)) : 0, k = easeOut((t - T.fly0 - 0.9) / 0.7), kt = few ? easeOut((t - T.edge0 - 0.2) / 0.8) : k;
+        if (!ink(`${(la * 40) | 0}|${(k * 40) | 0}|${(kt * 40) | 0}|${(S.px * 300) | 0}|${(S.py * 300) | 0}|${hover?.i}|${S.sel?.i}|${GFX.ok}`)) return;
+        const c = ctx, mono = 'ui-monospace,Menlo,monospace';
+        if (!GFX.ok) { GFX.paint(cam, dots, wires); if (def) { c.fillStyle = '#fff'; c.beginPath(); c.arc(C.x, C.y, 11, 0, Math.PI * 2); c.fill(); } }
+        c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+        if (la > 0.01 && field.pitch >= 5) {
+            c.font = `10px ${mono}`; c.textAlign = 'left'; c.fillStyle = `rgba(152,160,172,${0.75 * la})`;
+            for (const g of groups) {
+                if (g.bw < 44 || g.list.length < 2 && field.pitch < 9) continue;
+                const p = GFX.project(cam, ...at(g.bx, g.by + 8)), b = basename(g.path), max = Math.max(4, Math.floor(g.bw / 6));
+                c.fillText(b.length > max ? b.slice(0, max - 1) + '…' : b, p[0], p[1]);
+            }
+        }
+        if (!def || k <= 0) return;
+        const o = GFX.project(cam, 0, 0, 0), sub = `${basename(m.symbol.path)}:${m.symbol.line}`;
+        const halo = (text, x, y, color, w = 4) => { c.lineWidth = w; c.strokeStyle = 'rgba(7,8,12,.88)'; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y); };
+        c.globalAlpha = k; c.textAlign = 'center';
+        c.font = `600 13px ${mono}`; halo(m.symbol.name, o[0], o[1] + 50, '#fff', 5);
+        c.font = `10.5px ${mono}`; halo(sub, o[0], o[1] + 65, COL.mut);
+        c.globalAlpha = kt;
+        if (few) {
+            const pin = hover || S.sel;
+            for (const g of fileGroups) for (const it of g.list) {
+                const p = GFX.project(cam, ...at(it.x1, it.y1)), x = p[0] + it.side * 17, max = Math.max(8, Math.floor(it.room / 6.4)), cut = (s) => (s.length > max ? s.slice(0, max - 1) + '…' : s);
+                c.globalAlpha = kt * (pin && pin !== it ? 0.45 : 1);
+                c.textAlign = it.side > 0 ? 'left' : 'right';
+                c.font = `600 11px ${mono}`; halo(cut(`${basename(it.x.path)}:${it.x.line}`), x, p[1] - 2, it.cat === 'missed' || weak(it.x) ? COL.amber : COL.accent2);
+                c.font = `10.5px ${mono}`; halo(cut(it.x.text), x, p[1] + 13, '#a4acb8');
+            }
+            c.globalAlpha = 1;
+            return;
+        }
+        const many = fileGroups.length > 22, W = S.w - S.panelW - 6, crowd = fileGroups.length > 60, taken = crowd ? [...taken2d(), [o[0] - 80, o[1] + 34, 160, 38]] : null;
+        c.font = `10.5px ${mono}`;
+        const hotG = fileGroups[(hover || S.sel)?.g];
+        (crowd ? [...new Set([hotG, ...fileGroups.filter(g => g.rank < 26).sort((a, b) => a.rank - b.rank)])].filter(Boolean) : fileGroups).forEach((g) => {
+            const hot = g === hotG;
+            if (many && g.list.length < 3 && !g.missed && !hot) return;
+            const p = GFX.project(cam, ...at(g.cx, g.cy)), ang = Math.atan2(g.cy - C.y, g.cx - C.x), ca = Math.cos(ang), sa = Math.sin(ang);
+            c.textAlign = ca > 0.35 ? 'left' : ca < -0.35 ? 'right' : 'center';
+            const label = g.missed ? `possibly missed · ${g.list.length}` : `${basename(g.path)} · ${g.list.length}`, tw = c.measureText(label).width;
+            let x = p[0] + ca * (g.r + 9); const y = p[1] + sa * (g.r + 9) + (sa > 0.5 ? 10 : sa < -0.5 ? -2 : 4);
+            // a label never leaves the stage (a narrow screen puts the far groups at its edge)
+            x = c.textAlign === 'right' ? Math.max(x, tw + 6) : c.textAlign === 'left' ? Math.min(x, W - tw) : clamp(x, tw / 2 + 6, W - tw / 2);
+            if (crowd) {   // only where nothing else is written
+                const l = c.textAlign === 'right' ? x - tw : c.textAlign === 'center' ? x - tw / 2 : x;
+                if (taken.some(b => l < b[0] + b[2] + 4 && b[0] < l + tw + 4 && y - 11 < b[1] + b[3] + 3 && b[1] < y + 6)) return;
+                taken.push([l, y - 11, tw, 15]);
+            }
+            halo(label, x, y, hot ? '#fff' : g.missed ? COL.amber : crowd ? '#dfe5f2' : '#a4acb8', crowd ? 5 : 4);
+        });
+        c.globalAlpha = 1;
     }
+
+    function frame(t) { render(t); return true; }
 
     // ── interaction ──
     function pick(x, y) {
-        let best = null, bd = 12 * 12;
+        if (!cam) return null;
+        const t = GFX.ok ? now() : 1e3; let best = null, bd = 1e9;
         for (const it of items) {
-            if (it.a < 0.28) continue;
-            const d = (it.cx - x) ** 2 + (it.cy - y) ** 2, r = Math.max(5, (it.sz || 8) / 2 + 3);
-            if (d < Math.max(bd, 0) && d < r * r + 30) { bd = d; best = it; }
+            const p = screen(it, t); if (!p) continue;
+            const d = (p[0] - x) ** 2 + (p[1] - y) ** 2, r = Math.max(9, (it.cat === 'def' ? 30 : it.size || field.cell) / 2 + 5);
+            if (d < r * r && d < bd) { bd = d; best = it; }
         }
         return best;
     }
     function move(x, y) {
         const it = pick(x, y);
-        if (it !== hover) { hover = it; stage.style.cursor = it ? 'pointer' : 'default'; invalidate(); }
+        if (it !== hover) { hover = it; stage.style.cursor = it ? 'pointer' : 'default'; light(); invalidate(); }
         if (it) showTip(x, y, loc(it.x.path, it.x.line), `${it.x.text}`); else hideTip();
     }
-    function down(x, y) { const it = pick(x, y); select(it); }
+    function down(x, y) { select(pick(x, y)); }
     function select(it) {
-        S.sel = it;
+        S.sel = it; light();
         showPanel(it ? panelFor(it) : panelOverview());
         if (it) openSheet();
         invalidate();
@@ -381,5 +376,5 @@ VIEWS.reveal = (() => {
         return out;
     }
 
-    return { enter, leave, frame, render, resize: resize2, move, down, key, leaveStage() { if (hover) { hover = null; invalidate(); } }, replay() { lastHud = ''; } };
+    return { enter, leave, frame, render, busy: (t) => t < T.end, resize: resize2, move, down, key, leaveStage() { if (hover) { hover = null; light(); invalidate(); } }, replay() { lastHud = ''; } };
 })();

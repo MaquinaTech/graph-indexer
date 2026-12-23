@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'client');
 const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
-const SCRIPTS = ['core.js', 'reveal.js', 'ripple.js', 'check.js', 'atlas.js', 'boot.js'];
+const SCRIPTS = ['core.js', 'gfx.js', 'reveal.js', 'ripple.js', 'check.js', 'atlas.js', 'boot.js'];
 
 export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
 
@@ -52,7 +52,7 @@ export function renderPage(models = [], { mode = 'standalone', title = 'graph-in
 <body${mode === 'app' ? ' class="app"' : ''}>
 <div id="app">
 <header>
-  <div class="brand"><span class="orb"></span><span class="bn">graph-indexer</span></div>
+  <div class="brand"><span class="orb" aria-hidden="true"></span><span class="bn">graph-indexer</span></div>
   <nav role="tablist" aria-label="Views"></nav>
   <span class="sp"></span>
   <input id="q" type="search" placeholder="Search files…" aria-label="Search files" style="display:none">
