@@ -99,6 +99,8 @@ and is kept as a test. The ones that mattered most:
 - **`check_changes` said "No problems found"** when the only method of a class changed its parameters, and looked at the first 30 removed definitions only.
 - **Two processes on one repository** could leave references bound to deleted symbols with the index marked as finished. The index is read in one snapshot,
   updates take turns, and an index left half made, damaged or of another version is mended before anything is answered from it.
+- **"database is locked"** when several processes created the same index at once, or replaced one of another version (two editors opened after an
+  upgrade): SQLite refuses the change of journal mode to all but one without waiting. It is now asked again.
 - **An answer given right after an edit** could come from the index before it, for about a tenth of a second.
 - **`call_graph` said "Complete"** at depth 2 or more after checking only the first level. It now lists the calls that may reach one of the callers it shows.
 - `init` hid a project's `AGENTS.md` from Claude Code by creating a `CLAUDE.md`; the file it creates now imports `AGENTS.md`, and running `init`

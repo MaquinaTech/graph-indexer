@@ -233,7 +233,13 @@ export class Store {
         // (the time to wait for another process comes first: the change of journal mode takes a lock too)
         this.db.exec('PRAGMA busy_timeout = 5000;');
         this.#harden();
-        this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536;');
+        // (of several processes that open a new file, SQLite refuses the change to all but one at once, without waiting)
+        for (const until = Date.now() + 5000; ;) {
+            try { this.db.exec('PRAGMA journal_mode = WAL;'); break; }
+            catch (e) { if (!/locked|busy/i.test(e.message) || Date.now() > until) throw e; }
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+        this.db.exec('PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536;');
     }
 
     #create() {

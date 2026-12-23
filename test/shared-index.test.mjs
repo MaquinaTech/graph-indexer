@@ -109,6 +109,22 @@ const s = new Store(${JSON.stringify(dbOf(root))}); await s.lockUpdate(); consol
     assert.ok(Date.now() - t0 >= 150 && Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
 });
 
+test('several processes that create the same index at once: each opens it', async (t) => {
+    const root = makeRepo({ 'src/a.ts': 'export function f() {}\n' });
+    t.after(() => rmrf(root));
+    for (let round = 0; round < 5; round++) {
+        const file = path.join(root, `new-${round}`, 'index.db'), at = Date.now() + 400;
+        const code = `import { Store } from '${src('store/db.mjs')}'; while (Date.now() < ${at}); new Store(${JSON.stringify(file)}).close();`;
+        const runs = await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve) => {
+            const p = spawn(process.execPath, ['--input-type=module', '-e', code]);
+            let err = '';
+            p.stderr.on('data', d => { err += d; });
+            p.on('close', (status) => resolve({ status, err }));
+        })));
+        assert.deepEqual(runs.filter(r => r.status !== 0).map(r => r.err), []);
+    }
+});
+
 test('several processes that find an index of another version: each opens the new one', async (t) => {
     for (let round = 0; round < 3; round++) {
         const root = makeRepo({ 'src/a.ts': 'export function f() {}\n', 'src/b.ts': "import { f } from './a';\nf();\n" });
