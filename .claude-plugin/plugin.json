@@ -1,0 +1,28 @@
+{
+  "name": "graph-indexer",
+  "version": "3.3.1",
+  "description": "Live code graph for Claude Code: exact references, call graphs, change impact and a check of unfinished edits, from a local index with no model or network.",
+  "author": {
+    "name": "MaquinaTech",
+    "url": "https://github.com/MaquinaTech"
+  },
+  "homepage": "https://graph-indexer.vercel.app",
+  "repository": "https://github.com/MaquinaTech/graph-indexer",
+  "license": "MIT",
+  "keywords": [
+    "code-search",
+    "call-graph",
+    "find-references",
+    "impact-analysis",
+    "refactoring",
+    "tree-sitter",
+    "mcp"
+  ],
+  "icon": "./logo.jpg",
+  "documentationUrl": "https://github.com/MaquinaTech/graph-indexer#readme",
+  "supportUrl": "https://github.com/MaquinaTech/graph-indexer/issues",
+  "privacyPolicyUrl": "https://github.com/MaquinaTech/graph-indexer#privacy-and-security",
+  "network": {
+    "hosts": []
+  }
+}
