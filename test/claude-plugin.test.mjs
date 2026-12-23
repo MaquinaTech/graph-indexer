@@ -28,7 +28,7 @@ test('plugin: one version, one description, and the marketplace installs the bra
     assert.equal(manifest.version, pkg.version);
     assert.equal(JSON.parse(read('app/package.json')).version, pkg.version);
     const { plugins } = JSON.parse(fs.readFileSync(path.join(top, '.claude-plugin/marketplace.json'), 'utf8'));
-    assert.deepEqual(plugins.map(p => [p.name, p.description, p.source.ref]), [[manifest.name, manifest.description, 'claude-plugin']]);
+    assert.deepEqual(plugins.map(p => [p.name, p.description, p.source.ref, p.source.path]), [[manifest.name, manifest.description, 'claude-plugin', 'integrations/claude-code']]);
     assert.match(fs.readFileSync(path.join(top, 'integrations/claude-code/publish.sh'), 'utf8'), /refs\/heads\/claude-plugin/);
     assert.equal(read('agents/code-structure.md'), claudeAgentFile());
 });
@@ -101,6 +101,7 @@ test('publish.sh: one commit for each version, never an older one, another conte
         git('init', '-q', '--bare', origin); git('init', '-q', '-b', 'main'); git('remote', 'add', 'origin', origin);
         release('9.9.9');
         let r = publish(); assert.equal(r.status, 0, r.stderr);
+        assert.equal(JSON.parse(git('--git-dir', origin, 'show', 'claude-plugin:integrations/claude-code/.claude-plugin/plugin.json')).version, '9.9.9');
         r = publish(); assert.match(r.stdout, /already holds 9\.9\.9/); assert.equal(r.status, 0);
         assert.deepEqual(log(), ['Author Claude Code plugin 9.9.9']);
         fs.writeFileSync(path.join(repo, 'src/notes.mjs'), '');

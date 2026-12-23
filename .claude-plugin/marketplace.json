@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "graph-indexer",
-      "source": { "source": "github", "repo": "MaquinaTech/graph-indexer", "ref": "claude-plugin" },
+      "source": { "source": "git-subdir", "url": "https://github.com/MaquinaTech/graph-indexer.git", "path": "integrations/claude-code", "ref": "claude-plugin" },
       "description": "Live code graph for Claude Code: exact references, call graphs, change impact and a check of unfinished edits, from a local index with no model or network."
     }
   ]
