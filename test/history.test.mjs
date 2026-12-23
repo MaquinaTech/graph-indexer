@@ -16,16 +16,17 @@ import { makeRepo, fillerCommits, rmrf } from './helpers.mjs';
 
 // What these tests compare with is git's own answer: neither it nor what is tested may depend on the configuration of
 // whoever runs them (a blame.ignoreRevsFile, hooks, signing). What a repository's own configuration does is tested below
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+process.env.GIT_CONFIG_GLOBAL = '/dev/null'; // (on Windows too: git does not open os.devNull's name)
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 
-const git = (root, ...a) => {
-    const r = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8' });
-    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+const gitWith = (root, input, ...a) => {
+    const r = spawnSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8', input });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.error?.message ?? r.stderr}`);
     return r.stdout;
 };
+const git = (root, ...a) => gitWith(root, '', ...a);
 const write = (root, rel, content) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), content); };
-const commit = (root, msg, files = {}) => { for (const [rel, c] of Object.entries(files)) write(root, rel, c); git(root, 'add', '-A'); git(root, 'commit', '-qm', msg); return git(root, 'rev-parse', 'HEAD').trim(); };
+const commit = (root, msg, files = {}) => { for (const [rel, c] of Object.entries(files)) write(root, rel, c); git(root, 'add', '-A'); gitWith(root, msg, 'commit', '-q', '-F', '-'); return git(root, 'rev-parse', 'HEAD').trim(); };
 const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1)).join('\n') + '\n';
 
 /** What `git blame --first-parent` says wrote each line of a file. */

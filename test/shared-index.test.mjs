@@ -36,7 +36,7 @@ test('a commit whose history takes long to read does not silence the hooks', uni
     const slow = shim(root, 'case " $* " in *" log "*) sleep 8;; esac');
     t.after(() => { rmrf(root); rmrf(slow.dir); });
     spawnSync(process.execPath, [BIN, 'index', '--repo', root], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' } });
-    execFileSync('git', ['-C', root, 'commit', '-q', '--allow-empty', '-m', 'moves HEAD']);
+    execFileSync('git', ['-C', root, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'moves HEAD']);
     writeFile(root, 'src/a.ts', 'export function f(a: number, b: number) { return a + b; }\n');
     const r = spawnSync(process.execPath, [BIN, 'hook', 'post-tool'], {
         input: JSON.stringify({ session_id: 's', cwd: root, hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(root, 'src/a.ts') } }),

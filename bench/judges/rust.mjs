@@ -134,6 +134,7 @@ export async function openJudge(root, { rustAnalyzer = 'rust-analyzer', features
 
 /** The type an `impl` block is of, from its title: `impl<'a> Read for Files<'a>` is Files. */
 function implOf(title) {
-    const t = title.replace(/^(?:unsafe\s+)?impl\s*/, '').replace(/<[^<>]*(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>[^<>]*)*>/g, '');
+    let t = title.replace(/^(?:unsafe\s+)?impl\s*/, '');
+    for (let was = null; was !== t;) { was = t; t = t.replace(/<[^<>]*>/g, ''); }
     return (t.includes(' for ') ? t.slice(t.lastIndexOf(' for ') + 5) : t).replace(/\bwhere\b.*$/, '').replace(/[&*]|\bmut\b|\bdyn\b|'\w+/g, '').trim().split('::').pop();
 }
