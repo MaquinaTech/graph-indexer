@@ -15,6 +15,14 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   (`hook acted`) notes it. It works in git repositories only, and does nothing in the other folders Claude Code is opened in. What `init` installs is as it was.
 
 ### Fixed
+- **The MCP server could fail to connect when the index was large, busy or opened by several sessions at once.** Started with
+  `--repo`, `serve` opened the index (synchronous work that also waits on SQLite's lock) before it read its first message. On a
+  106 MB index the handshake took 1.4 s, and 7–13 s with eight servers starting together, past the few seconds Claude Code waits
+  before it restarts a server. While another process wrote the index, opening it failed after SQLite's 5 s busy timeout and the
+  server exited: the session reported `CONNECTION_CLOSED`. The server now answers the handshake first, as it already did when it
+  follows the client's folders, and opens the index once the client goes quiet, or at the first tool call. An opening refused
+  because the index is busy is tried again after a moment, then reported by the call and tried again by the next one, without the
+  server exiting. A read whose update meets another process writing the index answers from the index as it was, with a note.
 - The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
 
 ---

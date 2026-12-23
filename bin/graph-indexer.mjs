@@ -60,7 +60,8 @@ async function openIntel({ watch = false, background = false, quiet = false, at 
         const now = Date.now();
         if (now - last > 1000 || d === n) { last = now; process.stderr.write(`\r[graph-indexer] indexing ${d}/${n} files`); if (d === n) process.stderr.write('\n'); }
     };
-    await intel.open({ onProgress, background });
+    // a failed opening (the index locked by another process) does not leave the database open
+    try { await intel.open({ onProgress, background }); } catch (e) { try { intel.close(); } catch { /* not open */ } throw e; }
     return intel;
 }
 
@@ -206,7 +207,7 @@ async function main() {
         case 'serve': {
             // --read-only: no tool writes (`rename_symbol` lists its edits, as it does without `apply`)
             const readOnly = flag('--read-only') || /^(1|true|yes)$/i.test(process.env.GRAPH_INDEXER_READ_ONLY ?? '');
-            const { McpServer } = await import('../src/mcp/server.mjs');
+            const { McpServer, isBusy } = await import('../src/mcp/server.mjs');
             // --git-only: a folder that is in no repository is not indexed (the Claude Code plugin, which runs in every folder)
             const gitOnly = flag('--git-only');
             const { pickRoot, NO_ROOT_MESSAGE, NO_REPOSITORY_MESSAGE } = await import('../src/mcp/roots.mjs');
@@ -221,7 +222,15 @@ async function main() {
                     if (prev && prev !== known) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
                     return { intel: known.intel, ready: known.intel.ready, close: known.close };
                 }
-                const intel = await openIntel({ watch: true, background: true, quiet: true, at: root });
+                // servers started together in one checkout (several sessions) open its index at the same
+                // moment, and SQLite refuses some at once instead of waiting: tried again after a moment
+                let intel;
+                for (let attempt = 1; !intel; attempt++) {
+                    try { intel = await openIntel({ watch: true, background: true, quiet: true, at: root }); } catch (e) {
+                        if (!isBusy(e) || attempt >= 4) throw e;
+                        await new Promise((r) => setTimeout(r, 150 * attempt + Math.random() * 250));
+                    }
+                }
                 intel.ready.then((r) => r && log(`index ready: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
                 const prev = current;
                 const mine = { root, intel, resident: null, closed: false };
@@ -236,8 +245,10 @@ async function main() {
             const close = () => { current?.close(); process.exit(0); };
             let server;
             if (repoArg) {
-                const opened = await openAt(path.resolve(repoArg));
-                server = new McpServer({ intel: opened.intel, version: pkg.version, log, ready: opened.ready, readOnly });
+                // the handshake is answered before the index opens (see McpServer): opening it holds the
+                // process, and waits on SQLite's lock while another process writes it
+                const root = path.resolve(repoArg);
+                server = new McpServer({ version: pkg.version, log, readOnly, followRoots: false, openRoot: () => openAt(root) });
             } else {
                 server = new McpServer({
                     version: pkg.version, log, readOnly, noRoot: gitOnly ? NO_REPOSITORY_MESSAGE : NO_ROOT_MESSAGE,

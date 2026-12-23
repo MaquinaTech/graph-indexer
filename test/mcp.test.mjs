@@ -1,18 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, rmrf } from './helpers.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
 
 function startServer(root, flags = []) {
     const child = spawn(process.execPath, [BIN, 'serve', '--repo', root, ...flags], { stdio: ['pipe', 'pipe', 'pipe'] });
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    let buf = '';
     const pending = new Map();
+    // a server that dies answers what it was asked with an error, so the test fails instead of hanging
+    const exited = new Promise((resolve) => child.once('exit', (code) => {
+        for (const settle of pending.values()) settle({ error: { code: -1, message: `server exited (${code})` } });
+        pending.clear();
+        resolve(code);
+    }));
+    let buf = '';
     const stray = [];
     child.stdout.on('data', (d) => {
         buf += d;
@@ -191,4 +198,26 @@ test('a list longer than a call takes is cut, and the answer says so; a call in 
         assert.match((await last).result.content[0].text, /References to add/);
         await new Promise((resolve) => { if (s.child.exitCode != null) resolve(); else s.child.once('exit', resolve); });
     } finally { s.child.kill(); rmrf(root); }
+});
+
+test('the handshake is answered while another process holds the index, and the tools wait for it', async () => {
+    const dir = makeRepo(REPO);
+    assert.equal(spawnSync(process.execPath, [BIN, 'index', '--repo', dir]).status, 0);
+    // another session's server writing the index: before, opening it held the handshake and then
+    // killed the server with "database is locked"
+    const other = new DatabaseSync(indexFile(dir));
+    other.exec("BEGIN IMMEDIATE; INSERT OR REPLACE INTO meta(key, value) VALUES ('held', '1')");
+    const s = startServer(dir);
+    try {
+        const t0 = Date.now();
+        const init = await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        assert.ok(init.result.capabilities.tools);
+        assert.ok((await s.request('tools/list', {})).result.tools.length > 0);
+        assert.ok(Date.now() - t0 < 3000, `handshake took ${Date.now() - t0} ms`);
+        const call = s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        setTimeout(() => { other.exec('COMMIT'); other.close(); }, 500);
+        const out = text(await call);
+        assert.match(out, /lib\/math\.js/, out);
+        assert.deepEqual(s.stray, []);
+    } finally { if (other.isOpen) other.close(); await s.close(); rmrf(dir); }
 });
