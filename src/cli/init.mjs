@@ -222,7 +222,9 @@ function writeOpenCodePlugin(repo, local, dryRun) {
 function upsertClaudeHooks(repo, local, dryRun) {
     const rel = '.claude/settings.json', file = path.join(repo, rel);
     const cmd = cliCommand(local);
-    const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@[\w.^~-]+)? hook [\w-]+\s*$/.test(h?.command ?? ''); // (the whole command: one the user chained after it is theirs)
+    // (the whole command: one the user chained with others is theirs, and stands where it already runs ours)
+    const ours = (h) => { const c = h?.command ?? ''; return /graph-indexer(\.mjs|\.cmd)?"?(@[\w.^~-]+)? hook [\w-]+\s*$/.test(c) && !/[;&|<>\n]/.test(c.trim().replace(/"[^"]*"|'[^']*'/g, '')); };
+    const runs = (e, hook) => Array.isArray(e?.hooks) && e.hooks.some(h => !ours(h) && new RegExp(`graph-indexer(\\.mjs|\\.cmd)?"?(@[\\w.^~-]+)? hook ${hook}\\b`).test(h?.command ?? ''));
     const want = {
         SessionStart: { hooks: [{ type: 'command', command: `${cmd} hook session-start`, timeout: 10 }] },
         Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 10 }] },
@@ -243,7 +245,7 @@ function upsertClaudeHooks(repo, local, dryRun) {
         const had = cfg.hooks[event] ?? [];
         if (!Array.isArray(had)) continue;
         const list = had.map(e => (Array.isArray(e?.hooks) && e.hooks.some(ours) ? { ...e, hooks: e.hooks.filter(h => !ours(h)) } : e)).filter((e, i) => e === had[i] || e.hooks.length);
-        if (want[event]) list.push(want[event]);
+        if (want[event] && !list.some(e => runs(e, event === 'Stop' ? 'stop' : 'session-start'))) list.push(want[event]);
         if (list.length || !had.length) cfg.hooks[event] = list; else delete cfg.hooks[event];
     }
     const changed = before !== JSON.stringify(cfg.hooks);

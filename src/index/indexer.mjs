@@ -189,7 +189,13 @@ export class Indexer {
     }
 
     /** Full reconciliation with the working tree. */
-    sync(opts = {}) { return this.#update(() => this.#sync(opts)); }
+    async sync(opts = {}) {
+        const res = await this.#update(() => this.#sync(opts));
+        // what the history says about the code, once HEAD has moved: evidence for search, never a reason for a sync to fail
+        // (read with nothing held: only what it found is written in its turn)
+        if (this.viaGit && this.history === true) { try { res.history = await syncHistory(this, { write: (fn) => this.#update(fn) }); } catch (e) { this.log(`history: ${e.message}`); } }
+        return res;
+    }
 
     async #sync({ onProgress = null } = {}) {
         if (!this.loaded) this.load();
@@ -215,12 +221,8 @@ export class Indexer {
         }
         this.modules.setFiles(onDisk);
         const res = await this.#apply(toParse, removed, { onProgress, modulesChanged: sha1(this.modules.fingerprint()) !== this.modulesFp });
-        // what the history says about the code, once HEAD has moved: evidence for search, never a reason for a sync to fail
-        if (viaGit && this.history === true) { try { res.history = await syncHistory(this); } catch (e) { this.log(`history: ${e.message}`); } }
         if (this.store.getMeta('building') === '1') this.store.setMeta('building', '0');
         if (this.loaded) this.unfinished = false;
-        this.store.setMeta('last_sync', String(Date.now()));
-        this.store.setMeta('root', this.root);
         return { ...res, total: files.length, ms: Date.now() - t0 };
     }
 

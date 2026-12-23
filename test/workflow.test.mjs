@@ -398,7 +398,7 @@ test('init never takes the home directory for the project by itself', () => {
 test('init: a glob is no comment, a command chained after the hook is the user\'s, a link inside the repository is said to be one', () => {
     const root = makeRepo({
         '.mcp.json': JSON.stringify({ mcpServers: { files: { command: 'fs', args: ['/a/**/*.ts'] } } }), '.gemini/settings.json': '', 'config/zed.json': '{}\n',
-        '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npx graph-indexer@3 hook stop; ./notify.sh' }, { type: 'command', command: 'npx graph-indexer@3 hook stop' }] }] } }),
+        '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: './before.sh && npx graph-indexer@3 hook stop; ./notify.sh' }, { type: 'command', command: 'npx graph-indexer@3 hook stop' }] }], SessionStart: [{ hooks: [{ type: 'command', command: '"/x y/node" "/x y/graph-indexer.mjs" hook session-start' }] }] } }),
     });
     try {
         fs.mkdirSync(path.join(root, '.zed'));
@@ -409,8 +409,8 @@ test('init: a glob is no comment, a command chained after the hook is the user\'
         assert.deepEqual(read('.mcp.json').mcpServers.files.args, ['/a/**/*.ts']);
         assert.ok(read('.gemini/settings.json').mcpServers['graph-indexer'], r.stdout);
         const stops = read('.claude/settings.json').hooks.Stop.flatMap(e => e.hooks.map(h => h.command));
-        assert.equal(stops.filter(c => c.includes('./notify.sh')).length, 1, JSON.stringify(stops));
-        assert.equal(stops.length, 2, JSON.stringify(stops));
+        assert.deepEqual(stops, ['./before.sh && npx graph-indexer@3 hook stop; ./notify.sh'], 'the one that runs already is not given a second');
+        assert.equal(read('.claude/settings.json').hooks.SessionStart.length, 1);
         if (process.platform !== 'win32') assert.match(r.stdout + r.stderr, /links are not written through; edit config\/zed\.json/);
     } finally { rmrf(root); }
 });

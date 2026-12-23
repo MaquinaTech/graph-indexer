@@ -14,6 +14,7 @@ import { makeRepo, rmrf } from './helpers.mjs';
 import { handleHook } from '../src/cli/hook.mjs';
 import { collectModels } from '../src/query/orm.mjs';
 import { dataDir } from '../src/util/paths.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
 
 let root, outside, intel;
 test.before(async () => {
@@ -196,11 +197,11 @@ test("hooks and the ORM view run git hardened too: a repository's core.fsmonitor
 
 test('links committed inside .graph-indexer are removed, never written through (index.db-wal -> ~/.zshrc)', { skip: process.platform === 'win32' }, async () => {
     const r = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
-    const victim = path.join(outside, 'victim.txt');
+    const victim = path.join(outside, 'victim.txt'), own = path.basename(indexFile(outside));
     fs.writeFileSync(victim, 'precious\n');
     fs.mkdirSync(path.join(r, '.graph-indexer'));
-    for (const name of ['index.db-wal', 'index.db-shm', 'resident.started', '.gitignore']) fs.symlinkSync(victim, path.join(r, '.graph-indexer', name));
-    fs.symlinkSync(path.join(outside, 'not-there.db'), path.join(r, '.graph-indexer', 'index.db'));
+    for (const name of ['index.db-wal', 'index.db-shm', own + '-wal', own + '-lock', 'resident.started', '.gitignore']) fs.symlinkSync(victim, path.join(r, '.graph-indexer', name));
+    for (const name of ['index.db', own]) fs.symlinkSync(path.join(outside, 'not-there.db'), path.join(r, '.graph-indexer', name));
     try {
         dataDir(r);
         assert.deepEqual(fs.readdirSync(path.join(r, '.graph-indexer')).filter(n => fs.lstatSync(path.join(r, '.graph-indexer', n)).isSymbolicLink()), []);

@@ -14,12 +14,14 @@ import { Store, SCHEMA_VERSION } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
 import { syncHistory } from '../src/index/history.mjs';
 import { CodeIntel } from '../src/query/intel.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
+import { callTool } from '../src/mcp/tools.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.join(here, '../bin/graph-indexer.mjs');
 const src = (rel) => pathToFileURL(path.join(here, '../src', rel)).href;
 const unix = process.platform === 'win32' ? { skip: 'uses a shell script or a named pipe' } : {};
-const dbOf = (root) => path.join(root, '.graph-indexer', 'index.db');
+const dbOf = indexFile;
 const realGit = process.platform === 'win32' ? 'git' : execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 /** A folder with a `git` that runs `before` (shell) and then the real one; the PATH that finds it first. */
 function shim(root, before) {
@@ -288,4 +290,62 @@ test('an update waits for one that is still writing, however long it takes', asy
     await new Promise(r => setTimeout(r, 600));
     assert.ok(got, 'one that writes nothing more is not waited for');
     free(); await waiting;
+});
+
+test('two versions on one repository each keep their index, and one no version writes is removed', { skip: process.platform === 'win32' ? 'uses links' : false }, async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function target(x: number) { return x; }\n', ...users(20) }), other = fs.mkdtempSync(path.join(root, '..', 'gi-other-'));
+    t.after(() => { rmrf(root); rmrf(other); });
+    for (const d of ['src', 'bin', 'package.json']) fs.cpSync(path.join(here, '..', d), path.join(other, d), { recursive: true });
+    fs.symlinkSync(fs.realpathSync(path.join(here, '../vendor')), path.join(other, 'vendor'));
+    fs.appendFileSync(path.join(other, 'src/index/modules.mjs'), '// another version\n');
+    const ask = (bin) => { const r = spawnSync(process.execPath, [bin, 'refs', 'target', '--repo', root], { env: noDaemon, encoding: 'utf8' }); assert.match(r.stdout, /20 in 20 files/, r.stderr); };
+    ask(BIN);
+    const mine = fs.statSync(dbOf(root)).ino, dir = path.dirname(dbOf(root)), old = path.join(dir, 'index.db'), recent = path.join(dir, 'index-00000000.db');
+    for (const f of [old, old + '-wal', recent]) fs.writeFileSync(f, 'x');
+    for (const f of [old, old + '-wal']) fs.utimesSync(f, new Date(Date.now() - 9 * 86_400_000), new Date(Date.now() - 9 * 86_400_000));
+    ask(path.join(other, 'bin/graph-indexer.mjs')); ask(BIN);
+    assert.equal(fs.statSync(dbOf(root)).ino, mine);
+    const names = fs.readdirSync(dir).filter(n => n.endsWith('.db'));
+    assert.equal(names.length, 3, names.join(' '));
+    assert.ok(!names.includes('index.db') && names.includes('index-00000000.db'));
+});
+
+test('damage that only an update or a question meets: the index is written again', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function target(x: number) { return x; }\n', ...users(150) });
+    t.after(() => rmrf(root));
+    const run = (...a) => spawnSync(process.execPath, [BIN, ...a, '--repo', root], { env: noDaemon, encoding: 'utf8' });
+    run('index');
+    const db = dbOf(root), whole = fs.readFileSync(db), n = whole.length / 4096;
+    for (let k = 0; k < 10; k++) {
+        const at = 1 + Math.floor(k * (n - 1) / 10), bytes = Buffer.from(whole);
+        bytes.fill(7, at * 4096, (at + Math.max(1, Math.floor(n / 30))) * 4096);
+        for (const s of ['-wal', '-shm']) fs.rmSync(db + s, { force: true });
+        fs.writeFileSync(db, bytes);
+        writeFile(root, 'a.ts', `// ${k}\nexport function target(x: number) { return x; }\n`);
+        const refs = run('refs', 'target'), search = run('search', 'target');
+        assert.match(refs.stdout, /150 in 150 files/, `page ${at} of ${n}: ${refs.stderr}`);
+        assert.match(search.stdout, /a\.ts/, `page ${at} of ${n}: ${search.stderr}`);
+    }
+});
+
+test('a manifest edited in place counts at the next question', async (t) => {
+    const config = (d) => JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '@/*': [`${d}/*`] } } });
+    const root = makeRepo({ 'tsconfig.json': config('one'), 'one/a.ts': 'export function target() { return 1; }\n', 'two/a.ts': 'export function target() { return 2; }\n', 'use.ts': "import { target } from '@/a';\nexport const x = target();\n" });
+    const intel = new CodeIntel({ root, watch: true });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    const uses = async (f) => { await intel.ensureFresh(); return /1 in 1 file/.test(await callTool(intel, 'find_references', { symbol: `${f}/a.ts:target` })); };
+    assert.ok(await uses('one'));
+    writeFile(root, 'tsconfig.json', config('two'));
+    assert.ok(await uses('two'));
+});
+
+test('a sync that changes nothing writes nothing, and the history is read with nothing held', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export const a = 1;\n' });
+    const a = new CodeIntel({ root }), b = new CodeIntel({ root });
+    t.after(() => { a.close(); b.close(); rmrf(root); });
+    await a.open(); await b.open();
+    const seen = b.store.get('PRAGMA data_version').data_version;
+    await a.ix.sync();
+    assert.equal(b.store.get('PRAGMA data_version').data_version, seen);
 });

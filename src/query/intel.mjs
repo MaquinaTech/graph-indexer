@@ -9,10 +9,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Store, damaged } from '../store/db.mjs';
 import { Indexer } from '../index/indexer.mjs';
+import { indexFile, dropUnusedIndexes } from '../index/fingerprint.mjs';
 import { SearchEngine } from '../search/search.mjs';
 import { computeCentrality, loadGraph } from '../index/graph.mjs';
 import { confidenceLabel, familyOf } from '../index/resolver.mjs';
-import { dataDir, withinRoot, isRevision, DATA_DIR_NAME } from '../util/paths.mjs';
+import { withinRoot, isRevision, DATA_DIR_NAME } from '../util/paths.mjs';
 import { isConstructor } from '../parse/languages.mjs';
 import { sigArity, sigParamTypes, simpleParamType } from '../parse/arity.mjs';
 import { escapeRegExp } from '../util/regex.mjs';
@@ -35,7 +36,7 @@ export class CodeIntel {
         this.history = history;
         this.root = path.resolve(root);
         this.ownDb = dbPath == null;
-        this.dbPath = dbPath ?? path.join(dataDir(this.root), 'index.db');
+        this.dbPath = dbPath ?? indexFile(this.root);
         this.log = log;
         this.watchEnabled = watch;
         this.dirty = new Set();
@@ -66,15 +67,14 @@ export class CodeIntel {
             if (tracked.length) throw new Error(`${DATA_DIR_NAME}/ is committed to this repository (${tracked.length} file${tracked.length === 1 ? '' : 's'}); graph-indexer does not use an index it did not build. Remove it from the repository (git rm -r --cached ${DATA_DIR_NAME}) and run again.`);
         }
         this.store = new Store(this.dbPath);
-        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log, history: this.history });
-        // a damaged index is written again, like one of another version: it is a cache of the files
-        try { this.ix.load(); }
-        catch (e) { if (!damaged(e)) throw e; this.log('the index is damaged: rebuilding'); this.store.replace(); this.ix = new Indexer({ root: this.root, store: this.store, log: this.log, history: this.history }); this.ix.load(); }
-        this.search = new SearchEngine(this.ix, { centrality: () => this.centrality() });
+        this.#attach();
+        try { this.ix.load(); } catch (e) { this.#replace(e); }
+        if (this.ownDb) dropUnusedIndexes(this.root);
         if (this.watchEnabled) this.#startWatcher();
         this.initialDone = false;
         this.progress = null;
-        const p = this.ix.sync({ onProgress: (done, total) => { this.progress = { done, total }; onProgress?.(done, total); } })
+        const told = { onProgress: (done, total) => { this.progress = { done, total }; onProgress?.(done, total); } };
+        const p = this.#sync(told)
             .then((res) => { this.lastSyncStats = res; this.lastSweep = Date.now(); this.initialDone = true; this.progress = null; this.#readHistory(); return res; },
                 // a failed first build (the store busy, the disk full) is not the end: the next answer sweeps again
                 (e) => { this.initialDone = true; this.lastSweep = 0; this.progress = null; throw e; })
@@ -85,6 +85,32 @@ export class CodeIntel {
         if (background) { p.catch((e) => this.log(`initial indexing failed (retried at the next call): ${e.message}`)); this.ready = p.catch(() => null); }
         if (!background) await p;
         return background ? null : p;
+    }
+
+    #attach() {
+        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log, history: this.history });
+        this.search = new SearchEngine(this.ix, { centrality: () => this.centrality() });
+        this._centrality = null; this.known = null;
+    }
+    /** A damaged index is written again, like one of another version: it is a cache of the files. Any other error is thrown on. */
+    #replace(e) {
+        if (!damaged(e)) throw e;
+        this.log('the index is damaged: rebuilding');
+        this.ix.stop();
+        this.store.replace();
+        this.#attach();
+        this.ix.load();
+    }
+    /** An update of the whole index; where it runs into damage, a new index. */
+    async #sync(opts) { try { return await this.ix.sync(opts); } catch (e) { this.#replace(e); return this.ix.sync(opts); } }
+    /** An answer ran into damage no update had read: a new index, and whether there is one. */
+    async mend(e) {
+        if (!damaged(e)) return false;
+        while (this.indexing) { try { await this.indexing; } catch { /* reported to the call that started it */ } }
+        this.#replace(e);
+        const p = this.indexing = this.ix.sync();
+        try { await p; } finally { if (this.indexing === p) this.indexing = null; }
+        return true;
     }
 
     close() {
@@ -133,14 +159,14 @@ export class CodeIntel {
         if (sweepDue) {
             const kept = [...this.dirty];
             this.dirty.clear();
-            const p = this.indexing = this.ix.sync();
+            const p = this.indexing = this.#sync();
             try { res = await p; this.lastSweep = Date.now(); this.#readHistory(); }
             catch (e) { for (const d of kept) this.dirty.add(d); throw e; } // the sweep is due again at the next call
             finally { if (this.indexing === p) this.indexing = null; }
         } else if (this.dirty.size) {
             const paths = [...this.dirty];
             this.dirty.clear();
-            const p = this.indexing = this.ix.syncPaths(paths);
+            const p = this.indexing = this.ix.syncPaths(paths).catch((e) => { this.#replace(e); return this.ix.sync(); });
             try { res = await p; }
             catch (e) { for (const d of paths) this.dirty.add(d); throw e; } // an update that failed has not looked at them
             finally { if (this.indexing === p) this.indexing = null; }
@@ -157,13 +183,16 @@ export class CodeIntel {
     #lookedAt() {
         if (this.known?.version !== this.ix.version) {
             const files = this.store.get('SELECT COUNT(*) AS n FROM files').n <= LOOKED_AT ? this.store.all('SELECT path, size, mtime_ms FROM files') : [];
+            // (the manifests imports are resolved with are no rows of the index: looked at from here on)
+            const reads = files.length ? [...new Set([...this.ix.modules?.manifestReads ?? [], ...this.ix.modules?.manifests ?? []])].map(p => [p, this.known?.reads?.get(p) ?? null]) : [];
             const dirs = new Map([...new Set(files.flatMap(f => { const up = []; for (let d = path.posix.dirname(f.path); ; d = path.posix.dirname(d)) { up.push(d); if (d === '.') return up; } }))].map(d => [d, this.known?.dirs.get(d) ?? null]));
-            this.known = { version: this.ix.version, files, dirs };
+            this.known = { version: this.ix.version, files, dirs, reads: new Map(reads) };
         }
         const stat = (rel) => { try { return fs.statSync(path.join(this.root, rel), { throwIfNoEntry: false }) ?? null; } catch { return null; } };
         const edited = [];
         for (const f of this.known.files) { const st = stat(f.path); if (!st || st.size !== f.size || Math.floor(st.mtimeMs) !== f.mtime_ms) edited.push(f.path); }
         let moved = false;
+        for (const [p, was] of this.known.reads) { const st = stat(p), at = st ? `${st.size} ${st.mtimeMs}` : ''; if (was !== null && at !== was) edited.push(p); this.known.reads.set(p, at); }
         for (const [d, was] of this.known.dirs) { const at = stat(d)?.mtimeMs ?? 0; if (was !== null && at !== was) moved = true; this.known.dirs.set(d, at); }
         return { edited, moved };
     }

@@ -135,6 +135,7 @@ export class ModuleResolver {
         this.packagesBeside = null; // see #packageDir
         // the files read here whose names do not say they are manifests (the base a tsconfig extends)
         this.manifestReads = new Set();
+        this.manifests = new Set(); // every manifest found
         // JS/TS workspace packages: package name -> directory
         this.packages = new Map();
         const pkgJsons = [...this.files].length ? this.#findManifests('package.json') : [];
@@ -369,7 +370,7 @@ export class ModuleResolver {
         const consider = (dir) => {
             if (seen.has(dir)) return; seen.add(dir);
             const rel = dir === '.' ? name : `${dir}/${name}`;
-            if (fs.existsSync(path.join(this.root, rel))) out.push(rel);
+            if (fs.existsSync(path.join(this.root, rel))) { out.push(rel); this.manifests.add(rel); }
         };
         consider('.');
         for (const d of this.dirs.keys()) {

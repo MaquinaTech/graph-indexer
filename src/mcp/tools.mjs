@@ -608,7 +608,10 @@ export function normalizeArgs(name, raw, { root = null } = {}) {
 
 export async function callTool(intel, name, args = {}, { cli = false, readOnly = false } = {}) {
     const n = normalizeArgs(name, args ?? {}, { root: intel?.root });
-    const run = (a) => dispatchTool(intel, name, relativePaths(intel, a));
+    const run = async (a) => {
+        try { return await dispatchTool(intel, name, relativePaths(intel, a)); }
+        catch (e) { if (!await intel?.mend?.(e)) throw e; return dispatchTool(intel, name, relativePaths(intel, a)); }
+    };
     return callContext.run({ cli, writes: !readOnly }, async () => {
         let text;
         if (PER_SYMBOL.has(name) && Array.isArray(n.args.symbol)) {

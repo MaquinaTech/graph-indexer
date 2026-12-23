@@ -174,7 +174,7 @@ const BULK_CHECKPOINT_PAGES = 32768;
 const CHECKPOINT_PAGES = 1000;
 
 /** Is this the error of a file that is no database, or a damaged one? */
-export const damaged = (e) => /not a database|malformed/i.test(e?.message ?? '');
+export const damaged = (e) => /not a database|malformed|vtable constructor failed/i.test(e?.message ?? '');
 
 export class Store {
     /**
@@ -198,7 +198,7 @@ export class Store {
             try { this.db?.close(); } catch { /* closed */ }
             const free = this.#lock(5000);
             try {
-                bad = this.#openable();
+                bad = this.#openable(true);
                 if (bad || this.#outdated()) {
                     try { this.db?.close(); } catch { /* closed */ }
                     for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch { /* none */ } }
@@ -206,13 +206,26 @@ export class Store {
                 }
                 this.#create();
             } finally { free(); }
-        } else this.#create();
+        } else {
+            try { this.#create(); } catch (e) { if (!damaged(e)) throw e; this.replace(); }
+        }
     }
 
-    /** Open the file; true when it is no database, or a damaged one: a cache, so it is written again. */
-    #openable() {
-        try { this.#open(); this.db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get(); return false; }
-        catch (e) { if (!damaged(e)) throw e; return true; }
+    /**
+     * Open the file; true when it is no database, or a damaged one: a cache, so it is written again. One that another process
+     * is replacing gives an I/O error (its log goes from under it): it is opened again under the lock, a few times.
+     */
+    #openable(held = false) {
+        for (let tries = 40; ; tries--) {
+            try { this.#open(); this.db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get(); return false; }
+            catch (e) {
+                if (damaged(e)) return true;
+                if (!/disk I\/O error/i.test(e.message) || !tries) throw e;
+                try { this.db?.close(); } catch { /* closed */ }
+                if (!held) return true;
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+            }
+        }
     }
 
     #open() {

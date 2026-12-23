@@ -38,6 +38,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
+import { indexFile } from '../index/fingerprint.mjs';
 import { gitUntil } from '../util/git.mjs';
 import { tooBroad } from '../mcp/roots.mjs';
 import { GIT_BUDGET_MS } from './session.mjs';
@@ -207,7 +208,7 @@ export function grepPattern(command) {
     return null;
 }
 
-const hasIndex = (root) => fs.existsSync(path.join(root, DATA_DIR_NAME, 'index.db'));
+const hasIndex = (root) => { try { return fs.existsSync(indexFile(root)); } catch { return false; } };
 
 /** The index for one hook call when no resident process answers: opened, synced, closed after. */
 function localIndex(root) {
