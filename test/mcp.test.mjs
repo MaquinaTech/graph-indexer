@@ -7,11 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 import { indexFile } from '../src/index/fingerprint.mjs';
+import { askResident } from '../src/cli/resident.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
 
-function startServer(root, flags = []) {
-    const child = spawn(process.execPath, [BIN, 'serve', '--repo', root, ...flags], { stdio: ['pipe', 'pipe', 'pipe'] });
+function startServer(root, flags = [], cwd = undefined) {
+    const child = spawn(process.execPath, [BIN, 'serve', ...(root ? ['--repo', root] : []), ...flags], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     const pending = new Map();
     // a server that dies answers what it was asked with an error, so the test fails instead of hanging
     const exited = new Promise((resolve) => child.once('exit', (code) => {
@@ -277,4 +278,45 @@ test('an index that could not be opened before the first call is opened by it; c
         assert.ok(!out.result.isError, text(out));
         assert.match(text(out), /lib\/math\.js/);
     } finally { await t.close(); rmrf(later); }
+});
+
+test('started with --workspace in a folder of projects, it serves each checkout, named by `repo`', async () => {
+    // a task's clones and a workspace's links: before, outside a checkout there was nothing to serve
+    const ws = makeRepo({ 'notes.md': '# task\n' }, { git: false });
+    const linked = makeRepo(REPO);
+    const clone = makeRepo({ 'src/geo.py': 'def area(w, h):\n    return w * h\n\ndef square(s):\n    return area(s, s)\n' });
+    fs.mkdirSync(path.join(ws, 'clones'));
+    fs.renameSync(clone, path.join(ws, 'clones', 'geo'));
+    const links = process.platform !== 'win32';
+    if (links) fs.symlinkSync(linked, path.join(ws, 'math'), 'dir');
+    const s = startServer(null, ['--workspace'], ws);
+    try {
+        const init = await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        assert.match(init.result.instructions, /^Every tool takes `repo`/);
+        assert.match(init.result.instructions, /clones\/geo/);
+        assert.ok(init.result.instructions.length <= 2048);
+        const names = links ? ['clones/geo', 'math'] : ['clones/geo'];
+        const refsTool = (await s.request('tools/list', {})).result.tools.find(t => t.name === 'find_references');
+        assert.deepEqual(refsTool.inputSchema.properties.repo.enum, names);
+        assert.deepEqual(refsTool.inputSchema.required, ['repo', 'symbol']);
+        const geo = text(await s.request('tools/call', { name: 'find_references', arguments: { repo: 'clones/geo', symbol: 'area' } }));
+        assert.match(geo, /src\/geo\.py[\s\S]*in square/, geo);
+        if (links) {
+            const math = text(await s.request('tools/call', { name: 'find_references', arguments: { repo: 'math', symbol: 'add' } }));
+            assert.match(math, /lib\/math\.js/, math);
+            // the checkout keeps its own index, the one its own sessions use
+            assert.ok(fs.existsSync(indexFile(linked)));
+        }
+        const none = await s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        assert.equal(none.result.isError, true);
+        assert.match(text(none), /Missing required argument\(s\): repo\. The checkouts in this folder: clones\/geo/);
+        // the folder answers `ping`, so the search hook can tell that graph-indexer serves it
+        let pong = null;
+        for (let i = 0; i < 50 && !pong; i++) {
+            pong = await askResident(ws, { op: 'ping', any: true }, { version: 'test' });
+            if (!pong) await new Promise((r) => setTimeout(r, 100));
+        }
+        if (process.platform !== 'win32') assert.equal(pong?.pid, s.child.pid);
+        assert.deepEqual(s.stray, []);
+    } finally { await s.close(); rmrf(ws); rmrf(linked); }
 });

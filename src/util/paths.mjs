@@ -33,6 +33,35 @@ export function findRepoRoot(start) {
     }
 }
 
+/**
+ * The checkouts a folder of projects holds (a workspace, a task's clones), each as its name under
+ * `dir` and its real path: a directory with .git, found within `depth` levels, linked or not. A
+ * checkout is not looked into, nor hidden directories and node_modules; two links to one checkout
+ * count once.
+ */
+export function findCheckouts(dir, { depth = 3, max = 300 } = {}) {
+    const out = [], seen = new Set();
+    const visit = (abs, rel, level) => {
+        let entries;
+        try { entries = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+        for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            if (out.length >= max) return;
+            if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+            const sub = path.join(abs, e.name), name = rel ? `${rel}/${e.name}` : e.name;
+            let st;
+            try { st = fs.statSync(sub); } catch { continue; }
+            if (!st.isDirectory()) continue;
+            if (fs.existsSync(path.join(sub, '.git'))) {
+                let real;
+                try { real = fs.realpathSync.native(sub); } catch { continue; }
+                if (!seen.has(real)) { seen.add(real); out.push({ name, root: real }); }
+            } else if (level < depth && !e.isSymbolicLink()) visit(sub, name, level + 1);
+        }
+    };
+    visit(path.resolve(dir), '', 1);
+    return out;
+}
+
 const realRoots = new Map();
 
 /**
