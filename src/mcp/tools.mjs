@@ -1229,6 +1229,19 @@ function moduleSites(file, sites, max = 6) {
     return `${file}:${lines.slice(0, max).join(', :')}${left > 0 ? ` (${lines.length >= MODULE_SITES_KEPT ? 'at least ' : ''}+${left} more at module level)` : ''}`;
 }
 
+/** Calls with a receiver of unknown type that may reach a caller of the graph; `complete`: the symbol whose own callers are all listed. */
+function deeperNote(deeper, complete, max = 6) {
+    const total = deeper.reduce((n, x) => n + x.sites.length, 0), one = total === 1;
+    const out = complete ? [`  Complete at the first level: every call to ${complete.name} the index binds is listed, and no same-name call with a receiver of unknown type could reach it.`] : [];
+    out.push(`  Possibly missed further up: ${total} call${one ? '' : 's'} with ${one ? 'a receiver' : 'receivers'} of unknown type may reach ${deeper.length === 1 ? 'a caller' : 'callers'} above — check ${one ? 'it' : 'them'}:`);
+    // one site of each caller before a second of any
+    const sites = [];
+    for (let i = 0; sites.length < Math.min(max, total); i++) for (const x of deeper) if (x.sites[i] && sites.length < max) sites.push([x.sites[i], x.s]);
+    for (const [r, s] of sites) out.push(`    ${r.path}:${r.line}${r.recv ? `  (${r.recv}.${s.name})` : ''} → ${s.qname}`);
+    if (total > max) out.push(`    … ${total - max} more`);
+    return out;
+}
+
 async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, limit = 40, include_tests = true }) {
     const matches = pickSymbol(intel, symbol);
     if (!matches.length) return notFound(intel, symbol, matches);
@@ -1298,7 +1311,11 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         const unbound = unboundNote(intel.unboundFor(s.id), s, 5);
         const gaps = parseGaps(intel, s);
         if (unbound.length) out.push(...unbound.map(l => '  ' + l));
-        else if (!cut && !overflowed) out.push(`  Complete${gaps.length ? ' in the files the parser read' : ''}: every call the index binds is listed${depth > 1 ? ' at each level' : ''}, and no same-name call with a receiver of unknown type could reach ${s.name}.`);
+        // the callers of a caller shown can be missed too: said of each, or the graph would call itself complete past the first level
+        const deeper = [...expanded].filter(id => id !== s.id && level.get(id) < depth)
+            .map(id => ({ s: intel.sym(id), sites: intel.unboundFor(id)?.plausible ?? [] })).filter(x => x.sites.length);
+        if (deeper.length) out.push(...deeperNote(deeper, unbound.length > 0 || cut || overflowed > 0 ? null : s));
+        else if (!unbound.length && !cut && !overflowed) out.push(`  Complete${gaps.length ? ' in the files the parser read' : ''}: every call the index binds is listed${depth > 1 ? ' at each level' : ''}, and no same-name call with a receiver of unknown type could reach ${s.name}${depth > 1 && level.size > 1 ? ' or a caller expanded above' : ''}.`);
         out.push(...parseGapNote(gaps, s).map(l => '  ' + l));
     }
     if (direction === 'callees' || direction === 'both') {
