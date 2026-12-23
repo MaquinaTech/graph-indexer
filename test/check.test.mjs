@@ -472,3 +472,19 @@ test('check: valid TypeScript the grammar does not read is no syntax error, neit
         assert.ok((await checkChanges(intel, { tests: false })).syntax.some(e => e.path === 'd.js'));
     } finally { intel.close(); rmrf(root); }
 });
+
+test('a name taken out of `export default { … }` with its definition: the uses through the object are reported, and nothing is said of one never exported by name', async () => {
+    const root = makeRepo({
+        'utils.js': 'function isBrowser() { return true; }\nfunction kind(t) { return t; }\nexport default { isBrowser, kind };\n',
+        'use.js': "import utils from './utils.js';\nexport function f() { return utils.isBrowser() && utils.kind(1); }\n",
+        'odd.js': "import { kind } from './utils.js';\nkind(2);\n",
+    });
+    const intel = new CodeIntel({ root });
+    try {
+        await intel.open();
+        fs.writeFileSync(path.join(root, 'utils.js'), 'const kind = (t) => t;\nexport default { kind };\n');
+        await intel.ix.sync();
+        const r = await checkChanges(intel, {});
+        assert.deepEqual(r.removed.map(x => [x.qname, x.uses.map(u => `${u.path}:${u.line}`), x.imports.length]), [['isBrowser', ['use.js:2'], 0]]);
+    } finally { intel.close(); rmrf(root); }
+});

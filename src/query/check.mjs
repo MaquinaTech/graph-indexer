@@ -120,7 +120,7 @@ async function analyse(spec, source, rel, tree = null) {
         s.arity = paramArity(node, { method: s.kind === 'method' || s.kind === 'constructor', lang: spec.id, isStatic: s.isStatic, decorators: s.decorators ?? [] });
         s.keywords = paramKeywords(node, { lang: spec.id, decorators: s.decorators ?? [] });
     }
-    return { tree, symbols: ex.symbols, locals: new Set(ex.imports.map(i => i.local).filter(Boolean)) };
+    return { tree, symbols: ex.symbols, given: ex.imports.filter(i => i.source == null && i.reexport), locals: new Set(ex.imports.map(i => i.local).filter(Boolean)) };
 }
 
 /** The outermost node spanning exactly the symbol's range (the definition, not its name token). */
@@ -252,6 +252,7 @@ function usesOfRemoved(intel, removed, changed) {
     const sigs = new Map();
     const sigOf = resolver.sigOf;
     let next = -1;
+    const handed = new Map();    // file id → its imports and exports as they are now, where a removed name was handed out under another
     try {
         for (const o of removed) {
             const file = Map.prototype.get.call(t.fileByPath, o.path);
@@ -272,6 +273,11 @@ function usesOfRemoved(intel, removed, changed) {
             phantom.set(id, o);
             idOf.set(o, id);
             sigs.set(id, o.sig ?? null);
+            // (`export default { load }` gave it as `api.load`: gone from the list with the definition, and still what its users wrote)
+            if (o.given?.length) {
+                if (!handed.has(file.id)) handed.set(file.id, t.imports.get(file.id) ?? []);
+                t.setImports(file.id, [...t.imports.get(file.id) ?? [], ...o.given.map(i => ({ source: null, imported: i.imported, local: i.local ?? null, reexport: i.reexport, wildcard: false, line: i.line ?? null, targetFileId: null, targetDir: null, targetPath: null }))]);
+            }
         }
         if (!phantom.size) return { uses: out, family };
         resolver.sigOf = (id) => (id < 0 ? sigs.get(id) ?? null : sigOf(id));
@@ -301,6 +307,7 @@ function usesOfRemoved(intel, removed, changed) {
     } finally {
         resolver.sigOf = sigOf;
         for (const id of phantom.keys()) t.dropSym(id);
+        for (const [id, list] of handed) t.setImports(id, list);
         resolver.resetMemo();
     }
     return { uses: out, family };
@@ -462,7 +469,9 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         const stillNamed = new Set((cur?.symbols ?? []).map(s => s.qname));
         if (cur && ['javascript', 'typescript', 'tsx', 'vue', 'svelte'].includes(spec.id)) {
             const handedOut = (src) => /\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b|\bexports\.default\b/.test(src);
-            const names = new Set(baseA.symbols.filter(s => s.parentIdx < 0 && s.exported && stillNamed.has(s.qname)).map(s => s.name));
+            // (by its own name: one that only an object it exports holds, `export default { load }`, was never imported by name)
+            const byName = (s) => s.exported === 1 || new RegExp(`\\bexport\\s*\\{[^}]*\\b${escapeRegExp(s.name)}\\b`).test(baseSrc);
+            const names = new Set(baseA.symbols.filter(s => s.parentIdx < 0 && s.exported && byName(s) && stillNamed.has(s.qname)).map(s => s.name));
             unexported.push({ path: rel, names, wasDefault: handedOut(baseSrc) && !handedOut(cur.src) });
         }
         for (const [k, olds] of before) {
@@ -481,7 +490,7 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
                 // (a definition of the same name elsewhere says nothing: one that moved has its uses
                 // bound to where it is now, and they are not found below; one that merely shares
                 // the name leaves the uses of this one bound to nothing)
-                removedSyms.push({ ...o, path: rel, base: baseA.symbols });
+                removedSyms.push({ ...o, path: rel, base: baseA.symbols, given: baseA.given.filter(i => i.imported === o.name) });
                 continue;
             }
             const was = arityText(olds);
