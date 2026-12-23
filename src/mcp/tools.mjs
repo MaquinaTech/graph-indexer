@@ -105,7 +105,7 @@ export const TOOLS = [
         inputSchema: {
             type: 'object',
             properties: {
-                symbol: { type: 'string', description: 'Name, Class.member, path:Name or path:line.' },
+                symbol: { type: 'string', description: 'Name, Class.member, path:Name, path:line or path:line:Name.' },
                 kind: { type: 'string', enum: ['all', 'call', 'type', 'inherit', 'new', 'value', 'decorator'], default: 'all', description: 'Only this reference kind.' },
                 path: { type: 'string', description: 'Only references in files under this path, e.g. "packages/".' },
                 include_tests: { type: 'boolean', default: true },

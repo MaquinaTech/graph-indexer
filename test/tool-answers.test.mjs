@@ -396,3 +396,11 @@ test('nothing bound to a definition: where its name is written, or that it is wr
         assert.match(alone, /"alone" is written nowhere else in the indexed python code, strings and comments aside/, alone);
     });
 });
+
+test('path:line:Name is the one of that name among those declared on a line', async () => {
+    await withRepo({ 'src/pipe.ts': `import { Users } from './users';\nexport class Pipe {\n  constructor(private readonly users: Users) {}\n  run() { return this.users.find(); }\n}\n`, 'src/users.ts': 'export class Users { find() { return 1; } }\n' }, async (intel) => {
+        for (const [named, found] of [['src/pipe.ts:3', 'Pipe.constructor'], ['src/pipe.ts:3:users', 'Pipe.users'], ['src/pipe.ts:3:Pipe.users', 'Pipe.users'], ['src/users.ts:1:Users.find', 'Users.find'], ['src/users.ts:1:Users::find', 'Users.find']]) assert.equal(intel.findSymbols(named).matches[0]?.qname, found, named);
+        assert.equal(intel.findSymbols('src/pipe.ts:3:nothing').matches.length, 0);
+        assert.match(await callTool(intel, 'find_references', { symbol: 'src/pipe.ts:3:users' }), /^ +4 .*this\.users\.find/m);
+    });
+});

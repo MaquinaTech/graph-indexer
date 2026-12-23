@@ -243,17 +243,18 @@ export class CodeIntel {
 
     /**
      * Resolve a user-supplied target to symbols. Accepts:
-     *   `name` · `Class.method` · `path/file.ts:Class.method` · `path/file.ts#qname` · `path/file.ts:42`
+     *   `name` · `Class.method` · `path/file.ts:Class.method` · `path/file.ts#qname` · `path/file.ts:42` ·
+     * `path/file.ts:42:name` (of several declared on one line, that one)
      * @returns {{ matches: object[], how: string }}
      */
     findSymbols(target, { limit = 20 } = {}) {
         let t = String(target).trim().replace(/\(\)$/, '');
         if (t.startsWith(this.root + '/')) t = t.slice(this.root.length + 1); // absolute path inside the repository
-        let m = /^(.+?\.[A-Za-z0-9]+):(\d+)$/.exec(t);
+        let m = /^(.+?\.[A-Za-z0-9]+):(\d+)(?::([^\d:].*))?$/.exec(t);
         if (m) {
-            const [, file, line] = m;
+            const [, file, line, named = ''] = m, name = named.replace(/::|->/g, '.');
             const rows = this.store.all(`SELECT s.id FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.start_line <= ? AND s.end_line >= ?
-                ORDER BY (s.end_line - s.start_line) ASC LIMIT 1`, file.replace(/^\.\//, ''), Number(line), Number(line));
+                AND (? IN ('', s.name, s.qname)) ORDER BY (s.end_line - s.start_line) ASC LIMIT 1`, file.replace(/^\.\//, ''), Number(line), Number(line), name);
             return { matches: rows.map(r => this.sym(r.id)), how: 'location' };
         }
         m = /^([^:#]+?\.[A-Za-z0-9]+)[:#](.+)$/.exec(t);

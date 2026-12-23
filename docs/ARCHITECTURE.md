@@ -7,7 +7,7 @@ tool reply.
 
 ```
  working tree ──▶ discover ─▶ extract ─▶ store ─▶ resolve ──▶ SQLite index
-   (git / fs)       (src/index, src/parse)                    (.graph-indexer/index.db)
+   (git / fs)       (src/index, src/parse)                    (.graph-indexer/index-*.db)
         ▲                                                             │
         │  watcher + stat sweeps: ensureFresh() before every answer   ▼
         └──────────────────────────────────────────────  query layer (src/query/intel.mjs)
@@ -39,6 +39,8 @@ tool reply.
 | `src/query/rename.mjs` | rename on bound references: the definition, its method family, its uses and imports |
 | `src/mcp/*.mjs` | MCP server, tool definitions and text rendering |
 | `src/cli/init.mjs` | agent configuration writer |
+| `src/viz/*.mjs` | the drawings: what each view shows, as one page with no network, served or written to a file, or as Mermaid |
+| `src/viz/client/*` | that page's script: `gfx.js` draws every view on the GPU (WebGL2, no library; Canvas 2D, at rest, without it) and works out all movement there, so that a frame costs the same few calls whatever the size of the graph, and an idle page draws none |
 
 ## 1. Parsing and extraction
 
@@ -128,9 +130,11 @@ of one name in one scope are a conflict and yield no type (precision over recall
 Every fact is owned by one file (the Glean model): re-indexing a file deletes its rows and inserts
 new ones. Symbol ids are stable across edits — a re-extracted symbol with the same (qualified name,
 kind, ordinal) keeps its id — and ids are never reused (`AUTOINCREMENT`), so references from
-untouched files stay valid. The index stores a fingerprint of the extractor, resolver, tokenizer,
-schema and grammar builds; when it differs (an upgrade), the index is rebuilt instead of mixing
-facts from two extractor versions. A flag records unfinished resolution so an interrupted run is
+untouched files stay valid. The name of the index file carries a fingerprint of the extractor,
+resolver, tokenizer, schema and grammar builds: each version has an index of its own, so an
+upgrade never mixes the facts of two extractors, and two versions used on one repository (a server
+still running, a newer command line) do not rebuild each other's. The files of other versions
+are deleted once nothing has written them for seven days. A flag records unfinished resolution so an interrupted run is
 completed on the next start.
 
 ## 3. Indexing and freshness
@@ -205,8 +209,9 @@ holds a mark in the store (`resolve_pending`); a run that stops half way is made
 next one, which resolves every reference and every import again.
 
 Several processes share one index: a server, the hooks of a session, a command in a terminal.
-They take turns too: an update holds a lock (a transaction on `index.db-lock`, which the system
-lets go of however the process ends), and so does replacing an index of another schema. When
+They take turns too: an update holds a lock (a transaction on the `-lock` file beside the index, which the system
+lets go of however the process ends), and so does replacing an index found damaged, by an update
+or by a question, which is then asked again of the new one. When
 another process has written the store, SQLite's `data_version` tells, and the state held in
 memory is read again before anything else; if it wrote during an update all the same (one that
 gave up waiting for the lock), the mark stays and the next update resolves everything.
@@ -305,7 +310,7 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   before anything is read, every edit is checked against the file as it is, and the files are
   written all or none.
 - **Maps** (`outline` of a directory or the repository), within a token budget. When the paths
-  of every file that holds code fit, the map leaves none out: each file with its main
+  of every indexed file that holds code fit, the map leaves none out: each file with its main
   definitions, dealt in rounds (every file has its first name before any has its second), what a
   file gives to others before what it keeps to itself, each by PageRank over the reference graph;
   tests and documentation are counted, not listed. When they do not fit, the map is by
