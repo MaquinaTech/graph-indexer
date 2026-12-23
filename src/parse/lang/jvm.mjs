@@ -15,6 +15,10 @@ const JAVA_QUERY = `
 (method_declaration type: (_) @type name: (identifier) @name) @def.method
 (method_declaration name: (identifier) @name) @def.method
 (constructor_declaration name: (identifier) @name) @def.constructor
+(compact_constructor_declaration name: (identifier) @name) @def.constructor
+(annotation_type_element_declaration type: (_) @type name: (identifier) @name) @def.method
+(record_declaration parameters: (formal_parameters (formal_parameter type: (_) @type name: (identifier) @name) @def.property))
+(constant_declaration type: (_) @type declarator: (variable_declarator name: (identifier) @name)) @def.field
 (field_declaration type: (_) @type declarator: (variable_declarator name: (identifier) @name)) @def.field
 (field_declaration declarator: (variable_declarator name: (identifier) @name)) @def.field
 (enum_constant name: (identifier) @name body: (class_body)) @def.class
@@ -33,6 +37,7 @@ const JAVA_QUERY = `
 (marker_annotation name: (identifier) @name) @ref.decorator
 (annotation name: (identifier) @name) @ref.decorator
 (method_reference . (_) @recv (identifier) @name) @ref.call
+(annotation name: (identifier) @recv arguments: (annotation_argument_list (element_value_pair key: (identifier) @name))) @ref.call
 ; a class named on the left of a static access: StringUtil.join(…), Token.TokenType.EOF, Foo::bar
 ; (a constant in capitals is not a class; a name that is no type of the repository resolves to nothing)
 (method_invocation object: ((identifier) @name @ref.type (#match? @name "^[A-Z]\\w*[a-z]")))
@@ -64,7 +69,7 @@ const JAVA_QUERY = `
 (instanceof_expression right: (_) @bind.type name: (identifier) @bind.name) @bind
 (type_pattern (_) @bind.type . (identifier) @bind.name) @bind
 (record_pattern_component (_) @bind.type . (identifier) @bind.name) @bind
-(field_declaration type: (_) @field.type declarator: (variable_declarator name: (identifier) @field.name)) @field
+[(field_declaration type: (_) @field.type declarator: (variable_declarator name: (identifier) @field.name)) (constant_declaration type: (_) @field.type declarator: (variable_declarator name: (identifier) @field.name))] @field
 
 (formal_parameter name: (identifier) @local)
 (spread_parameter (variable_declarator name: (identifier) @local))
@@ -199,7 +204,9 @@ export const java = {
 // an annotation written inside a type (`Connection.@Nullable Response`, `List<@NonNull String>`) says nothing of what the type is
     // …and an entry of a map holds one of its values (`Map.Entry<String, Tag>`, `e.getValue()`)
     cleanType: (t) => (t.includes('@') ? withoutAnnotations(t) : t).replace(/\b(?:Map\.)?Entry</g, 'Map<'),
-        nestedTypes: true, // `Token.Comment` names the class Comment nested in Token
+    recordAccessors: true,
+    nestedTypes: true, // `Token.Comment` names the class Comment nested in Token
+    typePaths: true,   // `java.util.Date`: the package says which Date
     // an anonymous class (`new Transformer<>() {…}`) is `<anonymous>`, a subclass of what it instantiates
     normalizeName: (name, d) => (d.node.type === 'object_creation_expression' ? '<anonymous>' : name),
     // an enum constant with a body (`AfterBody { boolean process(…) {…} }`) is a subclass of its enum

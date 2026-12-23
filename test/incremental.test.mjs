@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
+import { CodeIntel } from '../src/query/intel.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
@@ -719,4 +720,43 @@ test('review 2: an ignored oversize file, or one ignored by a rule in another le
         ['its importer edited', (root) => { writeFile(root, 'src/use.ts', `import { d } from './big';\nexport const x = d + 1;\n`); return ['src/use.ts']; }],
         ['rule in another case', (root) => { writeFile(root, 'src/y.gen.ts', `export const y = 1;\n`); return ['src/y.gen.ts']; }],
     ]);
+});
+
+const importOf = (intel, file) => intel.store.get('SELECT i.target_path, t.path FROM imports i JOIN files f ON f.id = i.file_id LEFT JOIN files t ON t.id = i.target_file_id WHERE f.path = ?', file);
+async function opened(t, files) {
+    const root = makeRepo(files), intel = new CodeIntel({ root });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    return { root, intel };
+}
+
+test('a new file too big to index is still where an import leads', async (t) => {
+    for (const how of ['sync', 'syncPaths']) {
+        const { root, intel } = await opened(t, { 'use.ts': "import { x } from './a';\nx();\n", 'a/index.ts': 'export function x() {}\n' });
+        assert.equal(importOf(intel, 'use.ts').path, 'a/index.ts');
+        writeFile(root, 'a.ts', 'export function x() {}\n' + '// long\n'.repeat(400_000));
+        await intel.ix[how](['a.ts']);
+        assert.equal(importOf(intel, 'use.ts').path, null, how);
+    }
+});
+
+test('a deleted directory that held only configuration changes where imports lead', async (t) => {
+    const { root, intel } = await opened(t, {
+        'tsconfig.json': '{ "extends": "./config/ts.json" }', 'config/ts.json': '{ "compilerOptions": { "baseUrl": "..", "paths": { "@lib/*": ["lib/*"] } } }',
+        'lib/a.ts': 'export function x() {}\n', 'use.ts': "import { x } from '@lib/a';\nx();\n",
+    });
+    assert.equal(importOf(intel, 'use.ts').path, 'lib/a.ts');
+    fs.unlinkSync(path.join(root, 'config/ts.json')); fs.rmdirSync(path.join(root, 'config'));
+    await intel.ix.syncPaths(['config']);
+    assert.equal(importOf(intel, 'use.ts').path, null);
+});
+
+test('Go without a go.mod: a package that appears makes the calls through its import its own', async (t) => {
+    const files = { 'main.go': 'package main\n\nimport "github.com/me/app/store"\n\nfunc main() { store.Open() }\n' };
+    const { root, intel } = await opened(t, files);
+    writeFile(root, 'store/s.go', 'package store\n\nfunc Open() {}\n');
+    await intel.ix.syncPaths(['store/s.go']);
+    const rows = (i) => i.store.all("SELECT name, line, 1 AS free, via FROM refs_unbound WHERE kind = 'call' UNION ALL SELECT name, line, dst_id IS NULL, NULL FROM refs WHERE kind = 'call'").map(r => ({ ...r }));
+    const fresh = await opened(t, { ...files, 'store/s.go': 'package store\n\nfunc Open() {}\n' });
+    assert.deepEqual(rows(intel), rows(fresh.intel));
 });

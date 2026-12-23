@@ -98,8 +98,8 @@ test('a package import is worked out once for every file that names it in a scop
         const one = m.resolve('typescript', 'src/a.ts', 'app/lib');
         assert.equal(one, m.resolve('typescript', 'src/b.ts', 'app/lib'));
         assert.deepEqual(one, { file: 'lib/index.ts' });
-        // the answer follows the file set
+        // the answer follows the file set (a package of the repository entered at a place not found is still not one from outside)
         m.removeFile('lib/index.ts');
-        assert.equal(m.resolve('typescript', 'src/a.ts', 'app/lib'), null);
+        assert.deepEqual(m.resolve('typescript', 'src/a.ts', 'app/lib'), { dir: '.' });
     } finally { rmrf(root); }
 });

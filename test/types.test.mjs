@@ -9,7 +9,7 @@ import { makeRepo, rmrf } from './helpers.mjs';
 test('normalizeType: optional unions, wrappers, collections, qualifiers', () => {
     const n = (t, spec = typescript) => normalizeType(t, spec);
     assert.equal(n('Foo | undefined'), 'Foo');
-    assert.equal(n('null | ns.Foo'), 'Foo');
+    assert.equal(n('null | ns.Foo'), 'ns.Foo', 'what is written before a name says which Foo it is');
     assert.equal(n('Foo | Bar'), '|Foo|Bar', 'one of them');
     assert.equal(n('string | Foo'), 'Foo', 'the one that has members of the repository');
     assert.equal(n('Foo | Foo[]'), 'Foo');

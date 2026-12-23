@@ -9,7 +9,7 @@
  *   checkModel    what `check_changes` finds in the working tree
  *   atlasModel    directories and files with aggregated call edges, bounded in size
  */
-import { pickSymbol } from '../mcp/tools.mjs';
+import { pickSymbol, BLIND_LOOKED } from '../mcp/tools.mjs';
 import { textSearch } from '../query/textsearch.mjs';
 import { checkChanges } from '../query/check.mjs';
 import { confidenceLabel } from '../index/resolver.mjs';
@@ -128,13 +128,14 @@ export async function revealModel(intel, target, { maxMatches = 1200, maxKeep = 
     const owner = found.slice(1, 9).map(m => ({ qname: m.qname, path: m.path, line: m.start_line, kind: m.kind, refs: intel.store.get('SELECT COUNT(*) AS n FROM refs WHERE dst_id = ?', m.id)?.n ?? 0 }));
     const gaps = intel.filesWithParseErrors(s.name, { lang: s.lang, max: 20 });
     const complete = CALLABLE.has(s.kind) && (!kinds || kinds.includes('call')) && all.total > 0 && !all.unbound?.total;
+    const outside = complete ? intel.outsideNamed(s, all, { includeTests }) : null;
     return clean({
         type: 'reveal', v: MODEL_VERSION,
         symbol: symInfo(s),
         grep,
         graph: { refs: refs.length, drawn: drawnUses, files: new Set(refs.map(r => r.path)).size, ...counts,
             // the tool's own condition and wording
-            complete: complete ? completeNote(s.name, { gaps: gaps.length, includeTests, elsewhere: !!all.elsewhere?.length, outside: intel.outsideNamed(s.name, all, { includeTests }) }) : null },
+            complete: complete ? completeNote(s.name, { gaps: gaps.length, includeTests, elsewhere: !!all.elsewhere?.length, outside: outside.n, near: outside.near }) : null },
         matches: shown,
         omittedMatches: Math.max(0, matches.length - shown.length) + cutRefs,
         possiblyMissed: { total: all.unbound?.total ?? 0, plausible: missedRows.length, types: all.unbound?.typeNames ?? [],
@@ -203,7 +204,7 @@ export function rippleModel(intel, target, depth = 3, { symbols = null, files = 
     for (const x of inheritors.values()) if (x.is_test) { addTest(x.path, x.name); inheritors.delete(x.id); }
     const blind = [];
     let blindSpots = 0;   // as the text tool counts them (it also lists fields and attributes)
-    for (const id of [...seeds].slice(0, 12)) {
+    for (const id of [...seeds].slice(0, BLIND_LOOKED)) {
         const s = intel.sym(id);
         if (!s) continue;
         if (s.kind === 'field' || s.kind === 'property') blindSpots++;
@@ -214,6 +215,7 @@ export function rippleModel(intel, target, depth = 3, { symbols = null, files = 
         if (sm.length) blindSpots++;
         if (sm.length) blind.push({ kind: 'string', qname: s.qname, n: sm.length, sites: sm.slice(0, 6).map(m => ({ path: m.path, line: m.line })) });
     }
+    if (seeds.size > BLIND_LOOKED) blind.push({ kind: 'unlooked', qname: `not looked for in ${seeds.size - BLIND_LOOKED} more definitions`, n: seeds.size - BLIND_LOOKED, sites: [] });
     const tests = includeTests ? [...testsByFile].map(([path, names]) => ({ path, names: names.slice(0, 6) })) : [];
     const total = list.filter(n => !n.test).length + inheritors.size + modules.length;
     const exported = [...seeds].map(id => intel.sym(id)).filter(x => x && x.exported && !x.is_test).length;
@@ -266,7 +268,7 @@ export async function checkModel(intel, { base = 'HEAD', files = null, maxItems 
     for (const m of r.removed) {
         count('error', m.total + m.imports.length);
         for (const u of m.uses) add('error', 'removed', `${m.qname} was removed or renamed but is still used`, u.path, u.line, u.recv ? `${u.recv}.${m.name ?? m.qname.split('.').pop()}` : '', { target: m.qname, in: u.src_qname ?? null });
-        for (const i of m.imports) add('error', 'removed', `${m.qname} was removed or renamed but is still imported`, i.path, i.line, '', { target: m.qname });
+        for (const i of m.imports) add('error', 'removed', m.unexported ? `${m.qname} of ${m.path} is no longer exported but still imported` : `${m.qname} was removed or renamed but is still imported`, i.path, i.line, '', { target: m.qname });
     }
     for (const m of (r.maybeRemoved ?? [])) count('maybe', m.total);
     for (const m of (r.maybeRemoved ?? [])) for (const u of m.uses) add('maybe', 'maybe-removed', `${m.qname} was removed or renamed; this call may be to it (receiver type unknown)`, u.path, u.line, u.recv ? `${u.recv}.${m.qname.split('.').pop()}` : '', { target: m.qname });
@@ -286,7 +288,8 @@ export async function checkModel(intel, { base = 'HEAD', files = null, maxItems 
         .sort((a, b) => a.path.localeCompare(b.path) || a.start_line - b.start_line);
     return clean({
         type: 'check', v: MODEL_VERSION, base,
-        changed: { files: changedFiles.slice(0, 60), filesTotal: changedFiles.length, symbols: changedSyms.slice(0, 60).map(s => ({ qname: s.qname, kind: s.kind, path: s.path, line: s.start_line })), symbolsTotal: changedSyms.length },
+        changed: { files: changedFiles.slice(0, complete ? 200 : 60), filesTotal: changedFiles.length, symbols: changedSyms.slice(0, 60).map(s => ({ qname: s.qname, kind: s.kind, path: s.path, line: s.start_line })), symbolsTotal: changedSyms.length },
+        testsTotal: r.tests.length,
         files: r.files, errors: tally.error, review: tally.review, maybe: tally.maybe,
         items: items.slice(0, maxItems), omitted: Math.max(0, tally.error + tally.review + tally.maybe - Math.min(items.length, maxItems)),
         tests: r.tests.slice(0, 40), cases: (r.cases ?? []).slice(0, 40).map(c => ({ path: c.path, cls: c.cls ?? null, name: c.name })), commands: (r.commands ?? []).slice(0, 4).map(c => clipText(c, 400)),

@@ -98,6 +98,8 @@ function configFile(agent, repo) {
     return agent.file;
 }
 
+const isJson = (raw) => { try { JSON.parse(raw); return true; } catch { return false; } };
+
 /**
  * Write `file` under `repo` without following a link the repository committed (`CLAUDE.md` →
  * ~/.zshrc, `.claude` → ~/.claude): such a target is refused instead of written through.
@@ -111,6 +113,7 @@ function writeInRepo(repo, file, content) {
     let other = false;
     try { const st = fs.lstatSync(file); link = st.isSymbolicLink(); other = !link && !st.isFile(); } catch { /* a new file */ }
     if (other) throw new Error(`${path.relative(repo, file)} is not a regular file (a FIFO, a device, a directory); not written`);
+    if (link && fs.existsSync(file) && inside(file)) throw new Error(`${path.relative(repo, file)} is a symbolic link, and links are not written through; edit ${path.relative(rootReal, fs.realpathSync(file))}`);
     if (link || !inside(dir)) throw new Error(`${path.relative(repo, file)} leads outside the repository (a symbolic link); not written`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     if (!inside(path.dirname(file))) throw new Error(`${path.relative(repo, file)} leads outside the repository (a symbolic link); not written`);
@@ -219,7 +222,7 @@ function writeOpenCodePlugin(repo, local, dryRun) {
 function upsertClaudeHooks(repo, local, dryRun) {
     const rel = '.claude/settings.json', file = path.join(repo, rel);
     const cmd = cliCommand(local);
-    const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@[\w.^~-]+)? hook /.test(h?.command ?? '');
+    const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@[\w.^~-]+)? hook [\w-]+\s*$/.test(h?.command ?? ''); // (the whole command: one the user chained after it is theirs)
     const want = {
         SessionStart: { hooks: [{ type: 'command', command: `${cmd} hook session-start`, timeout: 10 }] },
         Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 10 }] },
@@ -340,9 +343,9 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
                 const entry = serverEntry(a, { local });
                 // never rewrite a file whose comments or JSONC syntax a JSON round trip would lose, nor one that is not
                 // a config of this agent (a list, a `"mcpServers": "x"`)
-                const cfg = raw == null ? {} : readJson(file);
+                const cfg = !raw?.trim() ? {} : readJson(file);
                 const odd = cfg && (!plain(cfg) || (cfg[a.key] !== undefined && !plain(cfg[a.key])));
-                if (!cfg || odd || /^\s*\/\/|\/\*/m.test(raw ?? '')) {
+                if (!cfg || odd || (raw?.trim() && !isJson(raw))) {
                     const have = plain(cfg) && plain(cfg[a.key]) ? cfg[a.key]['graph-indexer'] : undefined;
                     const already = have !== undefined && JSON.stringify(have) === JSON.stringify(mergeEntry(have, entry, a));
                     return already ? `${a.label}: already configured ${rel}`

@@ -77,14 +77,17 @@ export class Indexer {
 
     // ── bootstrap from the store ─────────────────────────────────────────────────
     load() {
+        // (in one read: an update that another process commits half way through would be taken as seen, and its symbols missed)
+        this.store.snapshot(() => this.#load());
+        this.loaded = true;
+    }
+
+    #load() {
         const s = this.store;
-        const fp = indexFingerprint();
-        if (s.getMeta('fingerprint') !== fp) {
-            if (s.get('SELECT 1 AS x FROM files LIMIT 1')) { this.log('index was written by another graph-indexer version: rebuilding'); s.reset(); }
-            s.setMeta('fingerprint', fp);
-        }
         // an interrupted run may have written files whose references were never resolved
         this.resolveAll = s.getMeta('resolve_pending') === '1';
+        // …or not have come to every file; and what another version wrote is not what this one would
+        this.unfinished = this.resolveAll || s.getMeta('building') === '1' || s.getMeta('fingerprint') !== indexFingerprint();
         const files = s.all('SELECT id, path, lang, package, is_test, build_off, deps FROM files ORDER BY path');
         for (const f of files) {
             this.table.addFile({ id: f.id, path: f.path, lang: f.lang, package: f.package, isTest: !!f.is_test, buildOff: !!f.build_off });
@@ -118,7 +121,22 @@ export class Indexer {
         // a manifest edited while no process had the index open: the stored imports were resolved with the old one
         this.modulesStale = files.length > 0 && sha1(this.modules.fingerprint()) !== this.modulesFp;
         this.dataVersion = s.get('PRAGMA data_version')?.data_version ?? null;
-        this.loaded = true;
+    }
+
+    /** Under the lock of an update: an index of another version is emptied, and one with no file is marked until its first build ends. */
+    #own() {
+        const s = this.store, fp = indexFingerprint();
+        const held = !!s.get('SELECT 1 AS x FROM files LIMIT 1');
+        if (s.getMeta('fingerprint') === fp && held) return;
+        s.setMeta('building', '1');
+        if (held && s.getMeta('fingerprint') !== fp) {
+            this.log('index was written by another graph-indexer version: rebuilding');
+            s.reset();
+            this.#forget();
+            this.load();
+            this.version++;
+        }
+        s.setMeta('fingerprint', fp);
     }
 
     /** Forget the in-memory state: it is read again from the store, and every reference resolved again. */
@@ -176,6 +194,7 @@ export class Indexer {
     async #sync({ onProgress = null } = {}) {
         if (!this.loaded) this.load();
         this.reloadIfForeign();
+        this.#own();
         const t0 = Date.now();
         const { files, layout, viaGit } = discoverFiles(this.root, { include: this.include });
         this.layout = layout; // which output-like directories are the project's own, for paths checked one by one
@@ -198,6 +217,8 @@ export class Indexer {
         const res = await this.#apply(toParse, removed, { onProgress, modulesChanged: sha1(this.modules.fingerprint()) !== this.modulesFp });
         // what the history says about the code, once HEAD has moved: evidence for search, never a reason for a sync to fail
         if (viaGit && this.history === true) { try { res.history = await syncHistory(this); } catch (e) { this.log(`history: ${e.message}`); } }
+        if (this.store.getMeta('building') === '1') this.store.setMeta('building', '0');
+        if (this.loaded) this.unfinished = false;
         this.store.setMeta('last_sync', String(Date.now()));
         this.store.setMeta('root', this.root);
         return { ...res, total: files.length, ms: Date.now() - t0 };
@@ -225,7 +246,7 @@ export class Indexer {
         if (!this.loaded) this.load();
         this.reloadIfForeign();
         // which files are the project's own is learnt by a full discovery: an index reopened and handed paths first does one
-        if (this.viaGit == null) return this.#sync();
+        if (this.viaGit == null || this.unfinished) return this.#sync(); // (and one another process left half made is finished)
         const toParse = [];
         const removed = [];
         let manifest = false;
@@ -253,6 +274,8 @@ export class Indexer {
             // index holds under it, and the ones it holds on disk now (a directory can be named like a file, `m.ts/`)
             const under = this.store.all('SELECT path FROM files WHERE path >= ? AND path < ?', rel + '/', rel + '0').map(r => r.path);
             const isDir = safeStat(path.join(this.root, rel))?.isDirectory();
+            // (a directory that is gone may have held only configuration)
+            if (!isDir && [...this.modules.manifestReads ?? []].some(m => m.startsWith(rel + '/'))) manifest = true;
             if (!under.length && !isDir) continue;
             const onDisk = isDir ? filesUnder(this.root, rel) : [];
             if (!onDisk) return this.#sync(); // too many to look at one by one
@@ -301,7 +324,7 @@ export class Indexer {
             this.modules.reloadManifests();
             modulesChanged = sha1(this.modules.fingerprint()) !== this.modulesFp;
         }
-        if (!toParse.length && !removed.length && !modulesChanged) return { changed: 0, removed: 0 };
+        if (!toParse.length && !removed.length && !modulesChanged && !this.modules.changed()) return { changed: 0, removed: 0 };
         return this.#apply(toParse, removed, { modulesChanged });
     }
 
@@ -463,11 +486,12 @@ export class Indexer {
             // The module map is read directly only by the languages of MODULE_MAP_READERS; the others
             // read it through their stored imports, refreshed just below — so a new markdown file
             // does not send every Rust file through resolution again)
+            fileSetChanged ||= this.modules.changed(); // (a file too big to index: imports lead to it all the same)
             const again = fileSetChanged || modulesChanged || this.resolveAll;
             if (modulesChanged || moduleFilesChanged || this.resolveAll) emit('G', 'modules');
             // a package or directory gained its first file or lost its last (a file rewritten alone in
             // its directory leaves and comes back: no change)
-            if ([...t.pkgDelta.values()].some(d => d !== 0)) emit('G', 'packages');
+            if ([...t.pkgDelta.values()].some(d => d !== 0)) { emit('G', 'packages'); if (goTouched) emit('G', 'modules'); } // (which import paths are Go packages of this repository)
             // when only the file set changed, an import is resolved again only if it could reach a file that came or went
             const changes = again ? this.modules.takeChanges() : null;
             const narrow = fileSetChanged && !modulesChanged && !this.resolveAll && changes && !changes.dirs ? this.modules.affectedBy(changes.paths) : null;
@@ -588,11 +612,11 @@ export class Indexer {
             const r = s.run(`INSERT INTO symbols (id, file_id, name, name_lc, qname, kind, parent_id, owner, start_line, start_col, end_line, end_col, name_line, name_col, sig, doc, type, exported, visibility, decorators, bases, ordinal, is_static, seq)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 reuse ?? null, fileId, sym.name, sym.name.toLowerCase(), sym.qname, sym.kind, parentId, sym.owner, sym.startLine, sym.startCol, sym.endLine, sym.endCol,
-                sym.nameLine, sym.nameCol, sym.sig || null, sym.doc || null, sym.type, sym.exported ? 1 : 0, sym.visibility, decorators, bases, ord, sym.isStatic ? 1 : 0, i);
+                sym.nameLine, sym.nameCol, sym.sig || null, sym.doc || null, sym.type, Number(sym.exported ?? 0), sym.visibility, decorators, bases, ord, sym.isStatic ? 1 : 0, i);
             const id = reuse ?? Number(r.lastInsertRowid);
             ids[i] = id;
             sigs.set(id, sym.sig || null);
-            t.addSym({ id, fileId, name: sym.name, qname: sym.qname, kind: sym.kind, parentId, owner: sym.owner, type: sym.type, bases: sym.bases ?? [], exported: !!sym.exported, isStatic: !!sym.isStatic, startLine: sym.startLine, endLine: sym.endLine, byRef: !!sym.decorators?.[0]?.startsWith('impl &'), implOf: implSelf(sym.decorators?.[0]), path: rel, seq: i });
+            t.addSym({ id, fileId, name: sym.name, qname: sym.qname, kind: sym.kind, parentId, owner: sym.owner, type: sym.type, bases: sym.bases ?? [], exported: Number(sym.exported ?? 0), isStatic: !!sym.isStatic, startLine: sym.startLine, endLine: sym.endLine, byRef: !!sym.decorators?.[0]?.startsWith('impl &'), implOf: implSelf(sym.decorators?.[0]), path: rel, seq: i });
         }
         // FTS documents; documentation goes to its own table and has no file document
         if (spec.docs) {
@@ -935,7 +959,7 @@ function safeStat(p) { try { return fs.statSync(p); } catch { return null; } }
 function rowToSym(r) {
     return {
         id: r.id, fileId: r.file_id, name: r.name, qname: r.qname, kind: r.kind, parentId: r.parent_id ?? null, owner: r.owner ?? null,
-        type: r.type ?? null, bases: r.bases ? JSON.parse(r.bases) : [], exported: !!r.exported, isStatic: !!r.is_static, startLine: r.start_line, endLine: r.end_line,
+        type: r.type ?? null, bases: r.bases ? JSON.parse(r.bases) : [], exported: r.exported, isStatic: !!r.is_static, startLine: r.start_line, endLine: r.end_line,
         byRef: r.decorators ? /^\["impl &/.test(r.decorators) : false, implOf: r.decorators?.startsWith('["impl ') ? implSelf(JSON.parse(r.decorators)[0]) : null, seq: r.seq ?? undefined,
     };
 }

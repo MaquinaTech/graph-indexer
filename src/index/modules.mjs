@@ -27,6 +27,31 @@ function readJson(root, rel) {
     } catch { return null; }
 }
 
+/** Of the patterns a path fits, the one that decides: the exact one, else the one with the longest start (`@/lib/*` before `@/*`). */
+const mostSpecific = (a, b) => (a.includes('*') ? a.indexOf('*') : Infinity) === (b.includes('*') ? b.indexOf('*') : Infinity) ? 0
+    : (b.includes('*') ? b.indexOf('*') : Infinity) - (a.includes('*') ? a.indexOf('*') : Infinity) || 0;
+
+/** What the text of a pattern's one `*` is in `text` (`./icons/*` in `./icons/star`: `star`), '' where it is the text itself, null where it does not fit. */
+function starOf(pattern, text) {
+    const star = pattern.indexOf('*');
+    if (star < 0) return pattern === text ? '' : null;
+    const end = pattern.length - star - 1;
+    return text.length >= star + end && text.startsWith(pattern.slice(0, star)) && text.endsWith(pattern.slice(star + 1)) ? text.slice(star, text.length - end) : null;
+}
+
+/** The files a package's `exports` names for `sub` (`.`, `./button`), whatever the condition, those of the source and the types first; null where it names none. */
+function exportTargets(exports, sub) {
+    const all = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(all) : v && typeof v === 'object'
+        ? ['source', 'development', 'types', 'import', 'module', 'default'].flatMap(k => all(v[k])).concat(Object.keys(v).flatMap(k => all(v[k]))) : []);
+    const bySub = exports && typeof exports === 'object' && !Array.isArray(exports) && Object.keys(exports).some(k => k.startsWith('.'));
+    if (!bySub) return sub === '.' && exports ? all(exports) : null;
+    for (const pat of Object.keys(exports).sort(mostSpecific)) {
+        const mid = starOf(pat, sub);
+        if (mid !== null) return [...new Set(all(exports[pat]))].map(t => t.replaceAll('*', mid));
+    }
+    return null;
+}
+
 export class ModuleResolver {
     constructor(root, filePaths) {
         this.root = root;
@@ -61,6 +86,9 @@ export class ModuleResolver {
         this.changes = { paths: new Set(), dirs: false };
         return was;
     }
+
+    /** Has a file come or gone since takeChanges? */
+    changed() { return !!this.changes && (this.changes.paths.size > 0 || this.changes.dirs); }
 
     /** @returns {boolean} whether the set of source directories changed (manifests are looked for next to them) */
     addFile(f) {
@@ -97,13 +125,14 @@ export class ModuleResolver {
      * an index was resolved with, every import has to be looked at again.
      */
     fingerprint() {
-        const pkgs = [...this.packages].map(([name, { dir, json: j }]) => [name, dir, j.source, j.types, j.typings, j.module, j.main, j.imports]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+        const pkgs = [...this.packages].map(([name, { dir, json: j }]) => [name, dir, j.source, j.types, j.typings, j.module, j.main, j.imports, j.exports]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
         return JSON.stringify([pkgs, [...this.tsScopes].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)), this.goModules, [...this.rustCrates].sort(), [...this.rustPackages].sort()]);
     }
 
     #loadManifests() {
         this.bare = new Map(); // answers for imports that name a package or an alias, by tsconfig scope and text
         this.scopeOf = new Map(); // directory -> its tsconfig scopes
+        this.packagesBeside = null; // see #packageDir
         // the files read here whose names do not say they are manifests (the base a tsconfig extends)
         this.manifestReads = new Set();
         // JS/TS workspace packages: package name -> directory
@@ -229,7 +258,7 @@ export class ModuleResolver {
                     if (!src.startsWith('.')) return true; // an alias or a package: its targets come from a manifest
                     const last = src.slice(src.lastIndexOf('/') + 1);
                     if (last === '' || last === '.' || last === '..') return true;
-                    return names.has(last) || stems.has(last.replace(/\.(m|c)?js$/, ''));
+                    return names.has(last) || stems.has(last.replace(/\.(m|c)?jsx?$/, ''));
                 }
                 case 'python': return py;
                 case 'rust': return rs;
@@ -262,8 +291,12 @@ export class ModuleResolver {
         const dir = path.posix.dirname(rel);
         let out = { paths: null, pathsDir: null, baseUrl: null };
         for (const ext of [j.extends ?? []].flat().slice(0, 16)) {
-            if (typeof ext !== 'string' || !ext.startsWith('.')) continue;
-            const parent = this.#tsOptions(path.posix.normalize(path.posix.join(dir, ext.endsWith('.json') ? ext : ext + '.json')), depth + 1, seen);
+            if (typeof ext !== 'string') continue;
+            // (a base kept in a package of the workspace: `"extends": "@acme/config/base.json"`)
+            const n = ext.startsWith('@') ? 2 : 1, from = ext.startsWith('.') ? dir : this.#packageDir(ext.split('/').slice(0, n).join('/'));
+            if (from == null) continue;
+            const file = ext.startsWith('.') ? ext : ext.split('/').slice(n).join('/') || 'tsconfig.json';
+            const parent = this.#tsOptions(path.posix.normalize(path.posix.join(from, file.endsWith('.json') ? file : file + '.json')), depth + 1, seen);
             if (parent) out = { paths: parent.paths ?? out.paths, pathsDir: parent.paths ? parent.pathsDir : out.pathsDir, baseUrl: parent.baseUrl ?? out.baseUrl };
         }
         const co = j.compilerOptions ?? {};
@@ -271,6 +304,23 @@ export class ModuleResolver {
         if (co.paths) { out.paths = co.paths; out.pathsDir = dir; }
         seen.set(key, out);
         return out;
+    }
+
+    /** The directory of the workspace package of this name, one that holds no source file too (it keeps the shared configuration): those are beside another package's, or at the top. */
+    #packageDir(name) {
+        const known = this.packages.get(name);
+        if (known) return known.dir;
+        this.packagesBeside ??= new Map();
+        for (const up of new Set(['.', ...[...this.packages.values()].map(p => path.posix.dirname(p.dir))])) {
+            if (!this.packagesBeside.has(up)) {
+                let names = [];
+                try { names = fs.readdirSync(path.join(this.root, up), { withFileTypes: true }).filter(d => d.isDirectory() && !/^(?:node_modules|\.)/.test(d.name)).slice(0, 200); } catch { /* unreadable */ }
+                this.packagesBeside.set(up, names.map(d => (up === '.' ? d.name : `${up}/${d.name}`)).filter(d => fs.existsSync(path.join(this.root, d, 'package.json'))).map(dir => ({ dir, name: readJson(this.root, `${dir}/package.json`)?.name })));
+            }
+            const hit = this.packagesBeside.get(up).find(p => p.name === name);
+            if (hit) return hit.dir;
+        }
+        return null;
     }
 
     /** The aliases a tsconfig (or, when it has none, the app/lib configs next to it) declares. */
@@ -289,7 +339,8 @@ export class ModuleResolver {
         // bounded: every unresolved import is tried against every pattern and target, so a config of
         // thousands of them would multiply the cost of each import (real ones hold a few dozen)
         const paths = Object.entries(o.paths && typeof o.paths === 'object' ? o.paths : {}).slice(0, 256)
-            .map(([pat, targets]) => ({ pat, targets: [targets].flat().filter(t => typeof t === 'string').slice(0, 8).map(t => path.posix.normalize(path.posix.join(base, t))) }));
+            .map(([pat, targets]) => ({ pat, targets: [targets].flat().filter(t => typeof t === 'string').slice(0, 8).map(t => path.posix.normalize(path.posix.join(base, t))) }))
+            .sort((a, b) => mostSpecific(a.pat, b.pat));
         return { paths, baseUrl: o.baseUrl };
     }
 
@@ -357,9 +408,26 @@ export class ModuleResolver {
 
     #ecmaFile(base) {
         if (this.files.has(base)) return base;
-        const noJs = base.replace(/\.(m|c)?js$/, '');
+        const noJs = base.replace(/\.(m|c)?jsx?$/, '');
         for (const ext of ECMA_EXTS) if (this.files.has(noJs + ext)) return noJs + ext;
         for (const ext of ECMA_EXTS) if (this.files.has(`${noJs}/index${ext}`)) return `${noJs}/index${ext}`;
+        return null;
+    }
+
+    /**
+     * The first of a package's entries (paths in it, as its manifest writes them) that is a file here, or is built from one: an
+     * entry in a build directory the repository does not hold (`./build/engine.io.d.ts`, `dist/esm/index.js`) is the source it
+     * is built from, by the usual layouts, before a later entry (`./wrapper.mjs`, which only hands the build on).
+     */
+    #entryOf(base, entries) {
+        for (const e of entries) {
+            const at = path.posix.normalize(base + String(e).replace(/^\.\//, ''));
+            const f = this.#ecmaFile(at.replace(/\.d\.[cm]?ts$/, '')) ?? this.#ecmaFile(at);
+            if (f) return f;
+            const m = /^(?:\.\/)?(?:build|dist|out|output|compiled)\/(?:(?:esm|cjs|es|commonjs|types|esm-debug)\/)?(.+?)(?:\.d\.[cm]?ts|\.[cm]?jsx?)?$/.exec(String(e));
+            const from = m && (this.#ecmaFile(base + 'lib/' + m[1]) ?? this.#ecmaFile(base + 'src/' + m[1]) ?? this.#ecmaFile(base + m[1]));
+            if (from) return from;
+        }
         return null;
     }
 
@@ -399,13 +467,10 @@ export class ModuleResolver {
 
     #resolveBare(scopes, source) {
         for (const { pat, targets } of scopes.flatMap(s => s.paths)) {
-            const star = pat.indexOf('*');
-            if (star < 0 ? pat === source : (source.startsWith(pat.slice(0, star)) && source.endsWith(pat.slice(star + 1)))) {
-                const mid = star < 0 ? '' : source.slice(star, source.length - (pat.length - star - 1));
-                for (const t of targets) {
-                    const f = this.#ecmaFile(t.replace('*', mid));
-                    if (f) return { file: f };
-                }
+            const mid = starOf(pat, source);
+            for (const t of mid === null ? [] : targets) {
+                const f = this.#ecmaFile(t.replace('*', mid));
+                if (f) return { file: f };
             }
         }
         // workspace package (monorepo): '@scope/pkg' or '@scope/pkg/sub/path'
@@ -415,24 +480,18 @@ export class ModuleResolver {
         const pkg = this.packages.get(pkgName);
         if (pkg) {
             const base = pkg.dir === '.' ? '' : pkg.dir + '/';
+            const j = pkg.json;
+            // what its `exports` says first; then, for a path in it that it does not export, that path
+            const said = this.#entryOf(base, exportTargets(j.exports, sub ? './' + sub : '.') ?? []);
+            if (said) return { file: said };
             if (sub) {
                 const f = this.#ecmaFile(base + sub) ?? this.#ecmaFile(base + 'src/' + sub) ?? this.#ecmaFile(base + 'lib/' + sub);
                 if (f) return { file: f };
-            }
-            const j = pkg.json;
-            const entries = [j.source, j.types, j.typings, j.module, j.main, 'index', 'src/index', 'lib/index'].filter(Boolean);
-            for (const e of entries) {
-                const f = this.#ecmaFile(path.posix.normalize(base + String(e).replace(/^\.\//, '')).replace(/\.d\.ts$/, '')) ?? this.#ecmaFile(path.posix.normalize(base + String(e).replace(/^\.\//, '')));
+            } else {
+                const f = this.#entryOf(base, [j.source, j.types, j.typings, j.module, j.main, 'index', 'src/index', 'lib/index'].filter(Boolean));
                 if (f) return { file: f };
             }
-            // an entry in a build directory the repository does not hold (`./build/engine.io.d.ts`,
-            // `dist/esm/index.js`): the source it is built from, by the usual layouts
-            for (const e of entries) {
-                const m = /^(?:\.\/)?(?:build|dist|out|output|compiled)\/(?:(?:esm|cjs|es|commonjs|types|esm-debug)\/)?(.+?)(?:\.d\.[cm]?ts|\.[cm]?js)?$/.exec(String(e));
-                if (!m) continue;
-                const f = this.#ecmaFile(base + 'lib/' + m[1]) ?? this.#ecmaFile(base + 'src/' + m[1]) ?? this.#ecmaFile(base + m[1]);
-                if (f) return { file: f };
-            }
+            return { dir: pkg.dir }; // a package of the repository, entered at a place not found: not one from outside
         }
         for (const s of scopes) if (s.baseUrl) {
             const f = this.#ecmaFile(path.posix.normalize(path.posix.join(s.baseUrl, source)));
@@ -568,7 +627,7 @@ export class ModuleResolver {
         }
         // the module itself: `dir/mod.rs`, or `dir.rs` next to its directory (2018 layout)
         if (this.files.has(baseDir + '.rs') && !['lib.rs', 'main.rs', 'mod.rs'].some(f => this.files.has(path.posix.join(baseDir, f)))) return { file: baseDir + '.rs' };
-        const lib = ['lib.rs', 'main.rs', 'mod.rs'].map(f => path.posix.join(baseDir, f)).find(f => this.files.has(f));
+        const lib = ['lib.rs', 'main.rs', 'mod.rs'].map(f => path.posix.join(baseDir, f)).find(f => this.files.has(f)) ?? this.#rustRootIn(baseDir);
         return lib ? { file: lib } : null;
     }
 
@@ -579,10 +638,16 @@ export class ModuleResolver {
         return best;
     }
 
+    /** The library a manifest places in a directory under a name of its own (`[lib] path = "src/root.rs"`). */
+    #rustRootIn(dir) {
+        for (const file of this.rustCrates?.values() ?? []) if (path.posix.dirname(file) === dir) return file;
+        return undefined;
+    }
+
     #rustCrateRoot(fromFile) {
         let d = path.posix.dirname(fromFile);
         while (d && d !== '.') {
-            if (this.files.has(d + '/lib.rs') || this.files.has(d + '/main.rs')) return d;
+            if (this.files.has(d + '/lib.rs') || this.files.has(d + '/main.rs') || this.#rustRootIn(d)) return d;
             d = path.posix.dirname(d);
         }
         return 'src';
@@ -591,6 +656,6 @@ export class ModuleResolver {
     #rustModDir(fromFile) {
         const base = path.posix.basename(fromFile);
         const dir = path.posix.dirname(fromFile);
-        return (base === 'mod.rs' || base === 'lib.rs' || base === 'main.rs') ? dir : path.posix.join(dir, base.replace(/\.rs$/, ''));
+        return (base === 'mod.rs' || base === 'lib.rs' || base === 'main.rs' || this.#rustRootIn(dir) === fromFile) ? dir : path.posix.join(dir, base.replace(/\.rs$/, ''));
     }
 }

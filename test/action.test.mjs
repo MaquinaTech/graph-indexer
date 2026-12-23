@@ -342,3 +342,18 @@ test('a checkout that is not a git repository gets advice for that case', () => 
         assert.match(r.stdout, /not a git repository.*no `path:`/);
     } finally { rmrf(dir); }
 });
+
+test('what is too long for a comment is said to be left out, and the job summary has it; other changed files take no place in the impact chart', () => {
+    const many = Object.fromEntries([...Array(45)].map((_, i) => [`t${i}.test.js`, 'import { price } from "./src/p.js";\nprice(1);\n']));
+    const docs = Object.fromEntries([...Array(210)].map((_, i) => [`docs/${i}.txt`, 'old\n']));
+    const repo = makeRepo({ 'src/p.js': 'export function price(a) { return a * 2; }\n', 'src/t.js': 'import { price } from "./p.js";\nexport function tax(a) { return price(a) * 0.2; }\n', ...many, ...docs });
+    try {
+        for (const f of Object.keys(docs)) fs.writeFileSync(path.join(repo, f), 'new\n');
+        fs.writeFileSync(path.join(repo, 'src/p.js'), 'export function price(a) { return a * 3; }\n');
+        git(repo, 'commit', '-qam', 'price and many documents');
+        const r = runReport(repo);
+        assert.equal(r.status, 0, r.stdout);
+        assert.match(r.summary, /… and 5 more\./, 'the tests not listed are counted');
+        assert.match(r.summary, /Who depends on the changed files/, 'the 200 places are for code');
+    } finally { rmrf(repo); }
+});

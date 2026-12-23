@@ -394,3 +394,31 @@ test('init never takes the home directory for the project by itself', () => {
         assert.equal(n.status, 0, n.stderr);
     } finally { rmrf(home); }
 });
+
+test('init: a glob is no comment, a command chained after the hook is the user\'s, a link inside the repository is said to be one', () => {
+    const root = makeRepo({
+        '.mcp.json': JSON.stringify({ mcpServers: { files: { command: 'fs', args: ['/a/**/*.ts'] } } }), '.gemini/settings.json': '', 'config/zed.json': '{}\n',
+        '.claude/settings.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npx graph-indexer@3 hook stop; ./notify.sh' }, { type: 'command', command: 'npx graph-indexer@3 hook stop' }] }] } }),
+    });
+    try {
+        fs.mkdirSync(path.join(root, '.zed'));
+        if (process.platform !== 'win32') fs.symlinkSync('../config/zed.json', path.join(root, '.zed/settings.json'));
+        const r = spawnSync(process.execPath, [BIN, 'init', '--repo', root, '--agents', 'claude,gemini,zed', '--hooks', '--no-demo'], { encoding: 'utf8' });
+        const read = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+        assert.ok(read('.mcp.json').mcpServers['graph-indexer'], r.stdout);
+        assert.deepEqual(read('.mcp.json').mcpServers.files.args, ['/a/**/*.ts']);
+        assert.ok(read('.gemini/settings.json').mcpServers['graph-indexer'], r.stdout);
+        const stops = read('.claude/settings.json').hooks.Stop.flatMap(e => e.hooks.map(h => h.command));
+        assert.equal(stops.filter(c => c.includes('./notify.sh')).length, 1, JSON.stringify(stops));
+        assert.equal(stops.length, 2, JSON.stringify(stops));
+        if (process.platform !== 'win32') assert.match(r.stdout + r.stderr, /links are not written through; edit config\/zed\.json/);
+    } finally { rmrf(root); }
+});
+
+test('impact takes several names from the command line', () => {
+    const root = makeRepo({ 'a.js': 'export function one() {}\nexport function two() {}\n', 'b.js': "import { one, two } from './a.js';\nexport function f() { one(); }\nexport function g() { two(); }\n" });
+    try {
+        const r = spawnSync(process.execPath, [BIN, 'impact', 'one', 'two', '--repo', root], { encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' } });
+        assert.match(r.stdout, /\bf\b[\s\S]*\bg\b/, r.stdout + r.stderr);
+    } finally { rmrf(root); }
+});

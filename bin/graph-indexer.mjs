@@ -369,6 +369,8 @@ async function main() {
                 return printModels(format, async (intel) => [...[...symbols, ...named].map(n => rippleModel(intel, n, depth) ?? { type: 'ripple', v: 1, error: `No symbol named "${n}".`, notFound: [n] }),
                     ...(files.length || diff ? [rippleModel(intel, null, depth, { files, diff })] : [])]);
             }
+            if (rejectUnknownOptions()) return;
+            symbols.push(...argv.filter(a => !a.startsWith('--'))); argv.length = 0;
             return runTool('change_impact', { symbols, files, diff, depth });
         }
         case 'hook': {
@@ -408,7 +410,7 @@ async function main() {
                     if (!reveal) { process.stderr.write(`No symbol named "${target}".\n`); process.exitCode = 1; return; }
                     models.push(reveal, rippleModel(intel, target, depth));
                 }
-                try { const c = await checkModel(intel); if (c.files) models.push(c); } catch { /* not a git repository, or nothing to compare */ }
+                try { const c = await checkModel(intel, { complete: true }); if (c.files) models.push(c); } catch { /* not a git repository, or nothing to compare */ }
                 html = renderPage(models, { version: pkg.version, title: `graph-indexer: ${path.basename(intel.root)}` });
             } finally { intel.close(); }
             if (out) {

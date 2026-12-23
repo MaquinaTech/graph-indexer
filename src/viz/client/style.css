@@ -57,7 +57,7 @@ body[data-view=check] #legend{display:none}
 .row .d{flex:none;width:8px;height:8px;border-radius:50%;transform:translateY(0)}
 .row .t{flex:1;min-width:0;overflow-wrap:break-word}
 .row .n{flex:none;color:var(--dim)}
-.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line2);color:var(--mut)}
+.pill{display:inline-block;white-space:nowrap;flex:none;padding:1px 8px;border-radius:99px;font-size:11px;border:1px solid var(--line2);color:var(--mut)}
 .pill.exact{color:var(--accent2);border-color:rgba(123,165,255,.45)} .pill.high{color:var(--accent2);border-color:rgba(123,165,255,.3);border-style:dashed}
 .pill.likely,.pill.possible,.pill.maybe{color:var(--amber);border-color:rgba(242,184,75,.5);border-style:dashed}
 .pill.error{color:var(--red);border-color:rgba(255,107,107,.5)} .pill.review{color:var(--accent2)} .pill.low{color:var(--green);border-color:rgba(110,231,168,.4)} .pill.medium,.pill.unknown{color:var(--amber);border-color:rgba(242,184,75,.5)} .pill.high-risk{color:var(--red);border-color:rgba(255,107,107,.5)}

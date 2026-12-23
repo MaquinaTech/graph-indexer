@@ -267,7 +267,7 @@ function usesOfRemoved(intel, removed, changed) {
                 if (parentId == null) continue;
             }
             const id = next--;
-            t.addSym({ id, fileId: file.id, name: o.name, qname: o.qname, kind: o.kind, parentId, owner: o.owner, type: o.type, bases: o.bases ?? [], exported: !!o.exported, isStatic: !!o.isStatic,
+            t.addSym({ id, fileId: file.id, name: o.name, qname: o.qname, kind: o.kind, parentId, owner: o.owner, type: o.type, bases: o.bases ?? [], exported: Number(o.exported ?? 0), isStatic: !!o.isStatic,
                 startLine: o.startLine, endLine: o.endLine, byRef: false, path: o.path, seq: 1e9 - id });
             phantom.set(id, o);
             idOf.set(o, id);
@@ -327,7 +327,7 @@ function importsOfGone(intel, gone) {
     }
     const named = (source) => { for (const w of words) if (w === '.' || source.includes(w)) return true; return false; };
     const rows = intel.store.all(`SELECT i.source, i.imported, i.line, f.path, f.lang FROM imports i JOIN files f ON f.id = i.file_id
-        WHERE i.target_file_id IS NULL AND i.target_dir IS NULL AND i.source IS NOT NULL ORDER BY f.is_test, f.path, i.line`).filter(r => named(r.source));
+        WHERE i.target_file_id IS NULL AND i.source IS NOT NULL ORDER BY f.is_test, f.path, i.line`).filter(r => named(r.source));
     if (!rows.length) return out;
     const was = new Set(absent);
     for (const p of absent) modules.addFile(p);
@@ -426,13 +426,22 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     const changedSigs = [];   // { cur (index row), arities: new overload arities, was: old description }
     const changedText = [];   // same argument count, another signature text
     const removedSyms = [];   // extracted base symbols
+    const unexported = [];    // { path, names, wasDefault }: what a changed file no longer hands out
+    // a file that moved is compared with what it was under its old path
+    const goneNow = [...changed].filter(([, info]) => info.status === 'D').map(([p]) => p);
+    const cameFrom = new Map(goneNow.length && targets.some(f => changed.get(f).status === 'A') ? [...movedTo(root, base, goneNow, changed)].map(([from, to]) => [to, from]) : []), movedAway = new Set(cameFrom.values());
     for (const rel of targets) {
         const info = changed.get(rel);
         const spec = specForPath(rel);
-        const baseSrc = info.status === 'A' ? null : git(root, ['show', `${base}:./${info.was ?? rel}`]);
+        const baseSrc = info.status === 'A' && !cameFrom.has(rel) ? null : git(root, ['show', `${base}:./${info.was ?? cameFrom.get(rel) ?? rel}`]);
         let baseA = null;
         try { baseA = baseSrc !== null ? await analyse(spec, baseSrc, rel) : null; } catch { baseA = undefined; }
         const cur = info.status === 'D' ? null : await analysed(rel);
+        if (info.status !== 'D' && !cur && !unparsable.has(rel)) {
+            baseA?.tree.delete();
+            unlooked(`${rel} was not read (over ${MAX_FILE_BYTES / 1e6} MB, or not a regular file): neither its definitions nor who uses them were checked`);
+            continue;
+        }
         // either side unreadable: its definitions are not compared (they would all look removed)
         if (baseA === undefined || unparsable.has(rel)) {
             unlooked(`${rel} could not be parsed (given up: pathological syntax); its definitions were not compared`);
@@ -444,12 +453,18 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
             if (found.length && readsFine(rel, cur.src) !== true) for (const e of found) report.syntax.push({ path: rel, ...e });
         }
         if (!baseA) continue;
+        if (info.status === 'D' && movedAway.has(rel)) { baseA.tree.delete(); continue; } // (looked at under its new path)
         const baseTree = baseA.tree;
         const now = new Map();
         for (const s of cur?.symbols ?? []) (now.get(keyOf(s)) ?? now.set(keyOf(s), []).get(keyOf(s))).push(s);
         const before = new Map();
         for (const s of baseA.symbols) (before.get(keyOf(s)) ?? before.set(keyOf(s), []).get(keyOf(s))).push(s);
         const stillNamed = new Set((cur?.symbols ?? []).map(s => s.qname));
+        if (cur && ['javascript', 'typescript', 'tsx', 'vue', 'svelte'].includes(spec.id)) {
+            const handedOut = (src) => /\bexport\s+default\b|\bas\s+default\b|\bmodule\.exports\b|\bexports\.default\b/.test(src);
+            const names = new Set(baseA.symbols.filter(s => s.parentIdx < 0 && s.exported && stillNamed.has(s.qname)).map(s => s.name));
+            unexported.push({ path: rel, names, wasDefault: handedOut(baseSrc) && !handedOut(cur.src) });
+        }
         for (const [k, olds] of before) {
             const news = now.get(k);
             const o = olds[0];
@@ -523,7 +538,8 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     }
 
     // ── callers, in files not touched, of a signature that changed without changing its count ──
-    for (const c of changedText.slice(0, 12)) {
+    if (changedText.length > maxSigs) unlooked(`${changedText.length - maxSigs} more definitions changed their signature but not their argument count, and their callers were not looked for: ${changedText.slice(maxSigs, maxSigs + 6).map(c => c.qname).join(', ')}${changedText.length > maxSigs + 6 ? ', …' : ''} (narrow with files)`);
+    for (const c of changedText.slice(0, maxSigs)) {
         const rows = intel.store.all(`SELECT s.id, s.parent_id FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.qname = ? AND s.kind = ?`, c.path, c.qname, c.kind);
         if (!rows.length) continue;
         const ids = rows.map(r => r.id);
@@ -624,6 +640,11 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         // (not the ones the file still serves: it re-exports the name from where the definition went)
         const imports = s.parentIdx < 0 ? intel.store.all(`SELECT f.path, i.line, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id JOIN files t ON t.id = i.target_file_id
             WHERE t.path = ? AND (i.imported = ? OR i.local = ?)`, s.path, s.name, s.name).filter(i => !intel.ix.resolver.exportedFrom(i.target_file_id, s.name).length) : [];
+        // (`import a.load`: by its package, where nothing else there has the name)
+        const pkg = s.parentIdx < 0 ? intel.store.get('SELECT package, lang FROM files WHERE path = ?', s.path) : null;
+        if (pkg?.package && !intel.store.get('SELECT 1 FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ? AND s.parent_id IS NULL AND f.package = ? AND f.lang = ?', s.name, pkg.package, pkg.lang)) {
+            imports.push(...intel.store.all('SELECT f.path, i.line, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id IS NULL AND i.source = ? AND i.imported = ? AND f.lang = ?', pkg.package, s.name, pkg.lang));
+        }
         // the uses the index binds to the definition as it was are problems; the ones only a name
         // ties to it are listed apart, as possible
         // (bound: through a scope, an import or a receiver type; a use that only the name's
@@ -637,6 +658,18 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         if (maybe.length) report.maybeRemoved.push({ qname: s.qname, kind: s.kind, path: s.path, uses: maybe.slice(0, 8), total: maybe.length });
         const fam = removedFamily.get(s);
         if (fam?.length) report.family.push({ target: s.qname, path: s.path, change: 'removed', sites: fam });
+    }
+
+    // ── names a file declares still and no longer exports, and a default export taken away ──
+    for (const { path: p, names, wasDefault } of unexported) {
+        const file = intel.store.get('SELECT id FROM files WHERE path = ?', p);
+        if (!file) continue;
+        const by = new Map();
+        for (const i of intel.store.all('SELECT f.path, i.line, i.imported, i.target_file_id FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ? AND i.source IS NOT NULL ORDER BY f.path, i.line', file.id)) {
+            if (i.imported === 'default' ? !wasDefault : !names.has(i.imported) || intel.ix.resolver.exportedFrom(file.id, i.imported).length) continue;
+            (by.get(i.imported) ?? by.set(i.imported, []).get(i.imported)).push(i);
+        }
+        for (const [name, imports] of by) if (!report.removed.some(r => r.path === p && r.qname === name)) report.removed.push({ qname: name === 'default' ? 'the default export' : name, kind: 'export', path: p, uses: [], total: 0, imports, unexported: true });
     }
 
     // ── subclasses that inherit a changed member run the new code too ───────────

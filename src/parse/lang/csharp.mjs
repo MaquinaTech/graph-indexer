@@ -21,6 +21,7 @@ const QUERY = `
 (invocation_expression function: (identifier) @name) @ref.call
 (invocation_expression function: (generic_name (identifier) @name)) @ref.call
 (invocation_expression function: (member_access_expression expression: (_) @recv name: [(identifier) @name (generic_name (identifier) @name)])) @ref.call
+(invocation_expression function: (conditional_access_expression condition: (_) @recv (member_binding_expression name: [(identifier) @name (generic_name (identifier) @name)]) .)) @ref.call
 (object_creation_expression type: ${T('name')}) @ref.new
 (base_list ${T('name')}) @ref.inherit
 (base_list (primary_constructor_base_type type: ${T('name')})) @ref.inherit
@@ -76,6 +77,8 @@ export const csharp = {
     id: 'csharp',
     grammar: 'c_sharp',
     extensions: ['.cs'],
+    // the type an extension method is declared for
+    extensionOf: (sig) => /\(\s*this\s+([A-Za-z_][\w.]*)/.exec(sig)?.[1].split('.').pop() ?? null,
     family: 'dotnet',
     query: QUERY,
     implicitThis: true,
@@ -102,5 +105,12 @@ export const csharp = {
             .filter(Boolean).slice(0, 8);
     },
     fileInfo,
+    nestedTypes: true,
+    typePaths: true,
+    typeQualifier(name) {
+        const n = name.parent?.type === 'generic_name' ? name.parent : name, q = n.parent?.type === 'qualified_name' ? n.parent.childForFieldName('qualifier') : null;
+        return q?.text.replace(/^global::/, '') ?? null;
+    },
+    cleanType: (t) => t.replace(/^global::/, ''),
     bodyField: 'body',
 };

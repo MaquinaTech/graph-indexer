@@ -179,3 +179,16 @@ test('a server started read-only lists the edits of a rename and writes none', a
         for (const [rel, src] of Object.entries(RENAME_REPO)) assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), src);
     } finally { await s.close(); rmrf(dir); }
 });
+
+test('a list longer than a call takes is cut, and the answer says so; a call in flight when the client closes is answered', async () => {
+    const root = makeRepo(REPO), s = startServer(root);
+    try {
+        await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        const r = await s.request('tools/call', { name: 'change_impact', arguments: { symbols: [...Array(150)].map((_, i) => (i ? `n${i}` : 'add')) } });
+        assert.match(r.result.content[0].text, /only the first \d+ of the 150 symbols were looked at/);
+        const last = s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        s.child.stdin.end();
+        assert.match((await last).result.content[0].text, /References to add/);
+        await new Promise((resolve) => { if (s.child.exitCode != null) resolve(); else s.child.once('exit', resolve); });
+    } finally { s.child.kill(); rmrf(root); }
+});

@@ -1,7 +1,7 @@
 /** Rust extraction spec. `impl Type { fn m() }` methods are qualified as Type.m. */
 import { placesOf } from '../arity.mjs';
 
-const TH = (cap) => `[(type_identifier) @${cap} (generic_type type: (type_identifier) @${cap}) (scoped_type_identifier path: (_) @recv name: (type_identifier) @${cap}) (reference_type type: (type_identifier) @${cap}) (reference_type type: (generic_type type: (type_identifier) @${cap}))]`;
+const TH = (cap) => `[(type_identifier) @${cap} (generic_type type: (type_identifier) @${cap}) (scoped_type_identifier path: (_) @recv name: (type_identifier) @${cap}) (generic_type type: (scoped_type_identifier path: (_) @recv name: (type_identifier) @${cap})) (reference_type type: (type_identifier) @${cap}) (reference_type type: (generic_type type: (type_identifier) @${cap}))]`;
 // a whole type (normalizeType unwraps references, Box/Rc/Arc/Option/Result, and sees Vec<T> as T[])
 // `-> impl Iterator<Item = T>`: a sequence of T (see `iteratorItems`); any other `impl Trait` result is read from the body
 const ITERATOR_RESULT = '^impl\\\\s+([A-Za-z_]\\\\w*::)*(Iterator|IntoIterator|DoubleEndedIterator|ExactSizeIterator|FusedIterator)\\\\s*<';
@@ -62,7 +62,7 @@ const QUERY = `
 (closure_expression) @scope
 (return_expression (_) @ret)
 (function_item body: (block [(call_expression) (struct_expression) (field_expression) (identifier) (self) (reference_expression) (try_expression) (scoped_identifier)] @ret .))
-(use_declaration) @import
+[(use_declaration) (extern_crate_declaration)] @import
 
 (let_declaration pattern: (identifier) @bind.name type: ${TW('bind.type')}) @bind
 (let_declaration pattern: (mut_pattern (identifier) @bind.name) type: ${TW('bind.type')}) @bind
@@ -214,12 +214,13 @@ function implOwner(node) {
     return trait ? typeHead(trait) ?? head : head;
 }
 
-/** The trait an impl block implements, for the functions declared in it (`impl fmt::Debug for Number` → Debug). */
+/** The trait an impl block implements, for the functions declared in it (`impl fmt::Debug for Number`: `fmt.Debug`). */
 function implTrait(node) {
     if (node.type !== 'function_item' && node.type !== 'function_signature_item') return [];
-    const t = implOf(node)?.childForFieldName('trait');
-    const h = t ? typeHead(t) : null;
-    return h ? [h] : [];
+    let t = implOf(node)?.childForFieldName('trait');
+    if (t?.type === 'generic_type') t = t.childForFieldName('type');
+    const h = t?.type === 'scoped_type_identifier' ? t.text.replace(/\s+/g, '').replace(/::/g, '.') : t ? typeHead(t) : null;
+    return h ? [/^[\w.]+$/.test(h) ? h : typeHead(t)] : [];
 }
 
 // bounds that say nothing about the methods a value has
@@ -286,17 +287,19 @@ function typeParamsAt(node) {
     return out;
 }
 
+// `use shape::Shape::{self, Round}`: the type itself, which `use shape::Shape` names too
+const ofType = (full) => full.replace(/(::[A-Z]\w*)::self$/, '$1');
 function flattenUse(node, prefix, out) {
     switch (node.type) {
         case 'scoped_identifier': case 'identifier': case 'crate': case 'self': case 'super': {
-            const full = (prefix ? prefix + '::' : '') + node.text;
+            const full = ofType((prefix ? prefix + '::' : '') + node.text);
             const name = full.split('::').pop();
             out.push({ source: full.split('::').slice(0, -1).join('::'), imported: name, local: name === 'self' ? full.split('::').slice(-2, -1)[0] : name });
             break;
         }
         case 'use_as_clause': {
             const p = node.childForFieldName('path');
-            const full = (prefix ? prefix + '::' : '') + (p?.text ?? '');
+            const full = ofType((prefix ? prefix + '::' : '') + (p?.text ?? ''));
             out.push({ source: full.split('::').slice(0, -1).join('::'), imported: full.split('::').pop(), local: node.childForFieldName('alias')?.text });
             break;
         }
@@ -330,6 +333,11 @@ function typeWritten(node) {
 }
 
 function parseImport(node) {
+    // `pub extern crate grep_printer as printer;` is `pub use grep_printer as printer;` (and `extern crate self as me`, this crate)
+    if (node.type === 'extern_crate_declaration') {
+        const name = node.childForFieldName('name')?.text, local = node.childForFieldName('alias')?.text ?? name;
+        return name && local !== 'self' ? [{ source: '', imported: name === 'self' ? 'crate' : name, local }] : [];
+    }
     const arg = node.childForFieldName('argument');
     const out = [];
     if (arg) flattenUse(arg, '', out);
@@ -845,6 +853,7 @@ export const rust = {
     typeParamBound,
     methodCallSteps: true,
     externalRoots: new Set(['std', 'core', 'alloc']),
+    typePaths: true, // `io::Error`, `crate::conf::Error`: the path says which Error
     tupleTypes: true,
     shadowing: true,
     pathCalls: true,
@@ -877,7 +886,7 @@ export const rust = {
     elementTypes: new Set(['Vec', 'VecDeque', 'HashSet', 'BTreeSet', 'BinaryHeap', 'LinkedList', 'IntoIter', 'Iter', 'IterMut', 'Drain']),
     elementMethods: new Set(['first', 'last', 'get', 'get_mut', 'first_mut', 'last_mut', 'pop', 'pop_front', 'pop_back', 'front', 'back', 'remove', 'swap_remove', 'next', 'peek', 'find']),
     mapTypes: new Set(['HashMap', 'BTreeMap', 'IndexMap', 'DashMap', ITEMS]),
-    mapMethods: new Set(['get', 'get_mut', 'remove', 'insert', 'next', 'peek']),
+    mapMethods: new Set(['get', 'get_mut', 'remove', 'insert', 'next', 'peek', 'entry']), // (`m.entry(k).or_insert(v)`: the entry is read as the value it leads to)
     mapValueMethods: new Set(['values', 'values_mut', 'into_values']),
     sameElements: new Set(['filter', 'rev', 'skip', 'step_by', 'chain', 'peekable', 'fuse', 'by_ref', 'take_while', 'skip_while', 'inspect', 'collect', 'to_vec', 'as_slice', 'as_mut_slice']),
     sliceOf: (node) => (node.type === 'index_expression' && node.namedChildren.at(-1)?.type === 'range_expression' ? node.namedChildren[0] : null),
@@ -895,7 +904,7 @@ export const rust = {
     // calls that hand back (a view of) the same value: unwrap, clone, borrow, lock, iter …
     identityMethods: new Set(['unwrap', 'expect', 'unwrap_or_default', 'unwrap_or', 'unwrap_or_else', 'as_ref', 'as_mut', 'as_deref', 'as_deref_mut',
         'clone', 'borrow', 'borrow_mut', 'lock', 'read', 'write', 'to_owned', 'deref', 'deref_mut', 'cloned', 'copied', 'iter', 'iter_mut', 'into_iter', 'drain', 'upgrade',
-        'get_mut', 'get_ref', 'into_inner', 'take',
+        'get_mut', 'get_ref', 'into_inner', 'take', 'or_insert', 'or_insert_with', 'or_insert_with_key', 'or_default', 'and_modify',
         // pin-project's projections have the fields of the value they project (`self.project().inner`)
         'project', 'project_ref']),
     normalizeRefName(name, r) {

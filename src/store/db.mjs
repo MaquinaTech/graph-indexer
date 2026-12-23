@@ -15,7 +15,7 @@ process.emitWarning = function (warning, ...rest) {
 };
 const { DatabaseSync } = await import('node:sqlite');
 
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS symbols (
   end_line INTEGER NOT NULL, end_col INTEGER NOT NULL,
   name_line INTEGER NOT NULL, name_col INTEGER NOT NULL,
   sig TEXT, doc TEXT, type TEXT,
-  exported INTEGER NOT NULL DEFAULT 0,
+  exported INTEGER NOT NULL DEFAULT 0,  -- 1 by its declaration; 2 by a list or as the default (JS/TS: under which name is in the imports table)
   visibility TEXT,
   decorators TEXT,
   bases TEXT,
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS imports (
   source TEXT,
   imported TEXT,
   local TEXT,
-  reexport TEXT,
+  reexport TEXT, -- the name it is handed on under; with no source, a definition of this file handed out so (export { impl as api })
   wildcard INTEGER NOT NULL DEFAULT 0,
   line INTEGER,
   target_file_id INTEGER,
@@ -173,6 +173,9 @@ const INDEX_SQL = new Map([...SCHEMA.matchAll(/CREATE INDEX IF NOT EXISTS (\w+) 
 const BULK_CHECKPOINT_PAGES = 32768;
 const CHECKPOINT_PAGES = 1000;
 
+/** Is this the error of a file that is no database, or a damaged one? */
+export const damaged = (e) => /not a database|malformed/i.test(e?.message ?? '');
+
 export class Store {
     /**
      * An index.db the repository shipped is not trusted: defensive mode refuses the statements that
@@ -188,22 +191,28 @@ export class Store {
         this.stmts = new Map();
         this.writes = new Map(); // write statements (see run)
         fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-        this.#open();
-        if (this.#outdated()) {
+        let bad = this.#openable();
+        if (bad || this.#outdated()) {
             // schema changed: rebuild from scratch (the index is a cache of the source tree). One process replaces the file,
             // and another that came for the same looks again once it is its turn: the file there by then is the new one
-            this.db.close();
+            try { this.db?.close(); } catch { /* closed */ }
             const free = this.#lock(5000);
             try {
-                this.#open();
-                if (this.#outdated()) {
-                    this.db.close();
+                bad = this.#openable();
+                if (bad || this.#outdated()) {
+                    try { this.db?.close(); } catch { /* closed */ }
                     for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch { /* none */ } }
                     this.#open();
                 }
                 this.#create();
             } finally { free(); }
         } else this.#create();
+    }
+
+    /** Open the file; true when it is no database, or a damaged one: a cache, so it is written again. */
+    #openable() {
+        try { this.#open(); this.db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get(); return false; }
+        catch (e) { if (!damaged(e)) throw e; return true; }
     }
 
     #open() {
@@ -217,6 +226,18 @@ export class Store {
     #create() {
         this.db.exec(SCHEMA);
         this.setMeta('schema_version', String(SCHEMA_VERSION));
+    }
+
+    /** Replace a database found damaged once open with an empty one. */
+    replace() {
+        const free = this.#lock(5000);
+        try {
+            this.db.close();
+            this.stmts.clear(); this.writes.clear();
+            for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(this.path + suffix); } catch { /* none */ } }
+            this.#open();
+            this.#create();
+        } finally { free(); }
     }
 
     #outdated() { const v = this.#schemaVersion(); return v !== null && v !== SCHEMA_VERSION; }
@@ -243,13 +264,18 @@ export class Store {
             Atomics.wait(wait, 0, 0, 25);
         }
     }
-    /** The lock of an update, waited for without holding the process: past `maxMs` the update goes on without it. */
+    /** The lock of an update, waited for without holding the process: once whoever holds it has written nothing for `maxMs`, the update goes on without it. */
     async lockUpdate(maxMs = 60_000) {
-        const until = Date.now() + maxMs;
+        const written = () => { try { return this.db.prepare('PRAGMA data_version').get()?.data_version; } catch { return null; } };
+        let until = Date.now() + maxMs, seen = written();
         for (;;) {
             const free = this.#tryLock();
             if (free) return free;
-            if (Date.now() > until) return () => {};
+            if (Date.now() > until) {
+                const now = written();
+                if (now === seen) return () => {};
+                seen = now; until = Date.now() + maxMs;
+            }
             await new Promise(r => setTimeout(r, 25));
         }
     }
@@ -285,6 +311,12 @@ export class Store {
         this.db.exec('BEGIN IMMEDIATE'); // (one that began as a read could not wait for another writer)
         try { const r = fn(); this.db.exec('COMMIT'); return r; }
         catch (e) { try { this.db.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
+    }
+
+    /** Several reads of one state: what another process commits meanwhile is not seen by half of them. */
+    snapshot(fn) {
+        this.db.exec('BEGIN');
+        try { return fn(); } finally { this.db.exec('COMMIT'); }
     }
 
     /**

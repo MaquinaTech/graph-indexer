@@ -65,7 +65,7 @@ export const ruby = {
 };
 
 // ─── PHP ───────────────────────────────────────────────────────────────────────
-const PT = (cap) => `[(named_type (name) @${cap}) (named_type (qualified_name (name) @${cap} .)) (optional_type (named_type (name) @${cap}))]`;
+const PT = (cap) => `[(named_type) @${cap} (optional_type (named_type) @${cap})]`;
 const PHP_QUERY = `
 [(anonymous_function) (arrow_function)] @scope
 (return_statement (_) @ret)
@@ -105,7 +105,7 @@ const PHP_QUERY = `
 
 (simple_parameter type: ${PT('bind.type')} name: (variable_name (name) @bind.name)) @bind
 (assignment_expression left: (variable_name (name) @bind.name) right: (object_creation_expression (name) @bind.new)) @bind
-(assignment_expression left: (variable_name (name) @bind.name) right: (object_creation_expression (qualified_name (name) @bind.new .))) @bind
+(assignment_expression left: (variable_name (name) @bind.name) right: (object_creation_expression (qualified_name) @bind.new)) @bind
 (property_promotion_parameter type: ${PT('field.type')} name: (variable_name (name) @field.name)) @field
 (property_declaration type: ${PT('field.type')} (property_element name: (variable_name (name) @field.name))) @field
 (assignment_expression left: (member_access_expression object: (variable_name (name) @_t) name: (name) @field.name) right: (object_creation_expression (name) @field.new) (#eq? @_t "this")) @field
@@ -184,6 +184,8 @@ export const php = {
         return al ? al.text.replace(/[#[\]]/g, ' ').split(/[\s,]+/).filter(x => /^[A-Z]\w*$/.test(x)).slice(0, 8) : [];
     },
     fileInfo: phpFileInfo,
+    typePaths: '\\', // `\Acme\User`, `Models\User`, `\DateTime`
+    typeQualifier: (name) => (name.parent?.type === 'qualified_name' ? name.parent.text.slice(0, name.startIndex - name.parent.startIndex) : null),
     bodyField: 'body',
 };
 

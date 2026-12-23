@@ -132,7 +132,7 @@ test('dependency injection (Spring): the bean each injection point receives', as
         [`app/${J}/app/OwnerRepository.java`]: 'package demo.app;\nimport org.springframework.data.jpa.repository.JpaRepository;\npublic interface OwnerRepository extends JpaRepository<Owner, Integer> {}\n',
         [`app/${J}/app/RatesClient.java`]: 'package demo.app;\n@FeignClient(name = "rates")\npublic interface RatesClient { String latest(); }\n',
         [`app/${J}/app/AppConfig.java`]: [
-            'package demo.app;',
+            'package demo.app; import demo.shared.Clock;',
             '@Configuration',
             'public class AppConfig {',
             '    @Bean',
@@ -143,7 +143,7 @@ test('dependency injection (Spring): the bean each injection point receives', as
             '',
         ].join('\n'),
         [`app/${J}/app/Checkout.java`]: [
-            'package demo.app;',
+            'package demo.app; import demo.shared.Clock;',
             '@Service',
             'public class Checkout {',
             '    private final PaymentService payments;',

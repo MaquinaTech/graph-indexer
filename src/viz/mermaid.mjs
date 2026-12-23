@@ -16,8 +16,7 @@ export function label(text, max = 70) {
     let t = String(text ?? '').replace(/\s+/g, ' ').trim();
     if (t.length > max) t = t.slice(0, max - 1) + '…';
     t = t.replace(UNSAFE_CHARS, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-    // `#` first, so the entity codes written next are not escaped again
-    return t.replace(/#/g, '#35;').replace(/[&"'<>`|;\\[\](){}%@*]/g, entity);
+    return t.replace(/[#&"'<>`|;\\[\](){}%@*]/g, entity);
 }
 
 const CLASSES = [
@@ -160,7 +159,7 @@ function ripple(m, maxNodes) {
     }
     for (const b of m.blind) {
         if (!room()) { cut++; continue; }
-        const id = c.node(`${label(`${b.n} ${b.kind === 'string' ? 'named in strings' : 'possibly missed'}: ${b.qname ?? ''}`, 60)}<br/>${label(b.sites.slice(0, 2).map(x => loc(x.path, x.line)).join(', '), 70)}`, 'maybe');
+        const id = c.node(`${label(b.kind === 'unlooked' ? `missed uses ${b.qname}` : `${b.n} ${b.kind === 'string' ? 'named in strings' : 'possibly missed'}: ${b.qname ?? ''}`, 60)}<br/>${label(b.sites.slice(0, 2).map(x => loc(x.path, x.line)).join(', '), 70)}`, 'maybe');
         c.edge(id, r, { dashed: true, text: '?' });
         shown++;
     }
@@ -186,6 +185,6 @@ function check(m, maxNodes) {
     }
     const left = m.items.length - shown.length + m.omitted;
     if (left > 0) c.edge(r, c.node(`+${left} more`, null, 'round'), { dashed: true });
-    if (m.tests.length) c.edge(r, c.node(`${label(plural(m.tests.length, 'test file'))}<br/>${label(m.tests.slice(0, 2).join(', '), 70)}`, 'test', 'sub'), { dashed: true, text: 'run' });
+    if (m.tests.length) c.edge(r, c.node(`${label(plural(m.testsTotal ?? m.tests.length, 'test file'))}<br/>${label(m.tests.slice(0, 2).join(', '), 70)}`, 'test', 'sub'), { dashed: true, text: 'run' });
     return c.toString();
 }

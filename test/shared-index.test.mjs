@@ -181,3 +181,111 @@ test('a repository whose config never ends is indexed without git', unix, async 
     assert.match(r.stdout, /1 files/);
     assert.ok(Date.now() - t0 < 30_000, `${Date.now() - t0} ms`);
 });
+
+const answer = async (intel, name, args) => { await intel.ensureFresh(); return (await import('../src/mcp/tools.mjs')).callTool(intel, name, args); };
+const noDaemon = { ...process.env, GRAPH_INDEXER_RESIDENT: '0' };
+const users = (n) => Object.fromEntries([...Array(n)].map((_, i) => [`u${i}.ts`, `import { target } from './a';\nexport function use${i}() { return target(${i}); }\n`]));
+
+test('an update another process commits while the index is read into memory is not half seen', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function first() { return 1; }\n', 'b.ts': "import { first } from './a';\nexport function user() { return first(); }\n" });
+    t.after(() => rmrf(root));
+    spawnSync(process.execPath, [BIN, 'index', '--repo', root], { env: noDaemon });
+    const all = Store.prototype.all;
+    t.after(() => { Store.prototype.all = all; });
+    let armed = true;
+    Store.prototype.all = function (sql, ...p) {
+        const r = all.call(this, sql, ...p);
+        if (armed && /^SELECT s\.id, s\.file_id, s\.name/.test(sql)) { // the symbols have been read, and not the rest
+            armed = false;
+            writeFile(root, 'a.ts', 'export function first() { return 1; }\nexport function added() { return 2; }\n');
+            spawnSync(process.execPath, [BIN, 'index', '--repo', root], { env: noDaemon });
+        }
+        return r;
+    };
+    const intel = new CodeIntel({ root });
+    t.after(() => intel.close());
+    await intel.open();
+    assert.equal(armed, false);
+    writeFile(root, 'b.ts', "import { added } from './a';\nexport function user() { return added(); }\n");
+    await intel.ix.syncPaths(['b.ts']);
+    assert.match(await answer(intel, 'find_references', { symbol: 'added' }), /1 in 1 file \(1 exact\)/);
+});
+
+test('an index that another version replaced is rebuilt before it is answered from', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function target(x: number) { return x; }\n', ...users(5) });
+    const intel = new CodeIntel({ root });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    // what another version leaves: its own fingerprint over an index it has emptied and not filled yet
+    const other = new Store(dbOf(root));
+    other.reset();
+    other.setMeta('fingerprint', 'of another version');
+    other.close();
+    assert.match(await answer(intel, 'find_references', { symbol: 'target' }), /5 in 5 files \(5 exact\)/);
+    const again = new Store(dbOf(root));
+    again.reset();
+    again.setMeta('fingerprint', 'of another version');
+    again.close();
+    writeFile(root, 'a.ts', 'export function target(x: number) { return x; }\nexport function second() { return target(1); }\n');
+    await intel.revalidate(['a.ts']);
+    assert.match(await answer(intel, 'find_references', { symbol: 'target' }), /6 in 6 files \(6 exact\)/, 'the same when what came first was an edited file');
+});
+
+test('what a stopped process left half made is finished before it is answered from', unix, async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function target(x: number) { return x; }\n', ...users(3) });
+    const intel = new CodeIntel({ root, watch: true });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    writeFile(root, 'a.ts', 'export function target(x: number) { return helper(x); }\nexport function helper(x: number) { return x; }\n');
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        const { CodeIntel } = await import(${JSON.stringify(src('query/intel.mjs'))}); const { Store } = await import(${JSON.stringify(src('store/db.mjs'))});
+        const tx = Store.prototype.tx;
+        Store.prototype.tx = function (f) { const r = tx.call(this, f); process.kill(process.pid, 'SIGKILL'); return r; };
+        await new CodeIntel({ root: ${JSON.stringify(root)}, history: false }).open();`], { encoding: 'utf8' });
+    assert.equal(r.signal, 'SIGKILL', r.stderr);
+    assert.match(await answer(intel, 'find_references', { symbol: 'helper' }), /1 in 1 file \(1 exact\)/);
+});
+
+test('a question asked right after an edit is answered from the edited files', async (t) => {
+    const root = makeRepo({ 'src/a.ts': 'export function target(x: number) { return x; }\n', 'src/b.ts': 'export const k = 1;\n' });
+    const intel = new CodeIntel({ root, watch: true });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    await intel.ensureFresh();
+    writeFile(root, 'src/b.ts', "import { target } from './a';\nexport const k = target(1);\n");
+    assert.match(await answer(intel, 'find_references', { symbol: 'target' }), /1 in 1 file/);
+    writeFile(root, 'src/new/c.ts', "import { target } from '../a';\nexport const m = target(2);\n");
+    assert.match(await answer(intel, 'find_references', { symbol: 'target' }), /2 in 2 files/);
+    fs.unlinkSync(path.join(root, 'src/b.ts'));
+    assert.match(await answer(intel, 'find_references', { symbol: 'target' }), /1 in 1 file/);
+});
+
+test('a damaged index is written again', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export function target(x: number) { return x; }\n', ...users(40) });
+    t.after(() => rmrf(root));
+    const build = () => spawnSync(process.execPath, [BIN, 'refs', 'target', '--repo', root], { env: noDaemon, encoding: 'utf8' });
+    assert.match(build().stdout, /40 in 40 files/);
+    const db = dbOf(root), whole = fs.readFileSync(db);
+    const cases = { garbage: Buffer.from('garbage'.repeat(900)), truncated: whole.subarray(0, whole.length >> 1), overwritten: Buffer.concat([whole.subarray(0, 4096), Buffer.alloc(whole.length - 4096, 7)]) };
+    for (const [name, bytes] of Object.entries(cases)) {
+        for (const s of ['-wal', '-shm']) fs.rmSync(db + s, { force: true });
+        fs.writeFileSync(db, bytes);
+        const r = build();
+        assert.match(r.stdout, /40 in 40 files/, `${name}: ${r.stderr}`);
+    }
+});
+
+test('an update waits for one that is still writing, however long it takes', async (t) => {
+    const root = makeRepo({ 'a.ts': 'export const a = 1;\n' });
+    fs.mkdirSync(path.dirname(dbOf(root)), { recursive: true });
+    const a = new Store(dbOf(root)), b = new Store(dbOf(root));
+    t.after(() => { a.close(); b.close(); rmrf(root); });
+    const free = await a.lockUpdate();
+    let got = null;
+    const waiting = b.lockUpdate(200).then((f) => { got = f; });
+    for (let i = 0; i < 12; i++) { a.setMeta('tick', String(i)); await new Promise(r => setTimeout(r, 60)); }
+    assert.equal(got, null, 'it went on while the other was writing');
+    await new Promise(r => setTimeout(r, 600));
+    assert.ok(got, 'one that writes nothing more is not waited for');
+    free(); await waiting;
+});

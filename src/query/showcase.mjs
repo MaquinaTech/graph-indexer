@@ -27,7 +27,7 @@ export async function pickShowcase(intel, { candidates = 8 } = {}) {
     const rows = intel.store.all(`SELECT s.id, s.name, s.qname, s.kind, COUNT(r.id) AS uses, COUNT(DISTINCT r.file_id) AS files, SUM(rf.is_test = 0) AS prod
         FROM symbols s JOIN files f ON f.id = s.file_id JOIN refs r ON r.dst_id = s.id JOIN files rf ON rf.id = r.file_id LEFT JOIN symbols p ON p.id = s.parent_id
         WHERE s.kind IN (${ph}) AND f.is_test = 0 AND r.kind IN ('call', 'new') AND r.conf >= 0.9
-          AND (p.kind IN ('class', 'struct', 'interface', 'trait', 'object', 'impl') OR (s.parent_id IS NULL AND s.exported = 1))
+          AND (p.kind IN ('class', 'struct', 'interface', 'trait', 'object', 'impl') OR (s.parent_id IS NULL AND s.exported))
         GROUP BY s.id HAVING COUNT(r.id) >= 3`, ...CALLABLE)
         .filter(r => homonyms.has(r.name))
         .map(r => ({ ...r, others: (byName.get(r.name) ?? 0) - r.uses, loose: unbound.get(r.name) ?? 0 }))

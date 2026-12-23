@@ -60,12 +60,16 @@ export function matchingLines(lines, s, terms, max = 2) {
 
 export function plural(n, word, pluralWord = word + 's') { return `${n} ${n === 1 ? word : pluralWord}`; }
 
+/** Call sites with their receivers: ``a.py:5 `db.commit` ``. */
+export function sitesText(sites, name) { return sites.map(r => `${r.path}:${r.line}${r.recv ? ` \`${r.recv}.${name}\`` : ''}`).join(', '); }
+
 /**
  * The sentence that says a list of calls is complete: the tool's own wording, also shown by the page.
- * `gaps`: files the parser could not fully read; `elsewhere`: other definitions that take same-name calls.
+ * `gaps`: files the parser could not fully read; `elsewhere`: other definitions that take same-name calls; `outside`: the calls taken for a
+ * library's, `near` the ones among them in files that use this definition's type, where a mistake would show.
  */
-export function completeNote(name, { gaps = 0, includeTests = true, elsewhere = false, outside = 0 } = {}) {
-    return `Complete${gaps ? ' in the files the parser read' : ''}: every "${name}(…)" call in the indexed files${includeTests ? ', tests included,' : ' outside tests (include_tests is false)'} is bound${elsewhere ? ', here or to the definitions named above' : ' to this definition'}${outside ? `, or is of a ${name} from outside the repository (${outside})` : ''}; none is left unresolved.`;
+export function completeNote(name, { gaps = 0, includeTests = true, elsewhere = false, outside = 0, near = [] } = {}) {
+    return `Complete${gaps ? ' in the files the parser read' : ''}: every "${name}(…)" call in the indexed files${includeTests ? ', tests included,' : ' outside tests (include_tests is false)'} is bound${elsewhere ? ', here or to the definitions named above' : ' to this definition'}${outside ? `, or is read as one of a ${name} from outside the repository (${outside}${near.length ? `: ${sitesText(near, name)}${outside > near.length ? ', …' : ''}` : ''})` : ''}; none is left unresolved.`;
 }
 
 /**

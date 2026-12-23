@@ -12,11 +12,13 @@
  */
 
 // what a declaration at the top of a file names: `let app;`, `export const { auth, signIn: login } = NextAuth(config)`, `const [Provider, useIt] = create()`
-const DECLARED = `[
+// (and patterns in patterns: `const { deep: { inner, list: [first] } } = config`)
+const declared = (depth) => `
   (identifier) @name
   (object_pattern [(shorthand_property_identifier_pattern) @name (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)
-    (pair_pattern value: [(identifier) @name (assignment_pattern left: (identifier) @name)]) (rest_pattern (identifier) @name)])
-  (array_pattern [(identifier) @name (assignment_pattern left: (identifier) @name)])]`;
+    (pair_pattern value: [${depth ? declared(depth - 1) : '(identifier) @name'} (assignment_pattern left: (identifier) @name)]) (rest_pattern (identifier) @name)])
+  (array_pattern [${depth ? declared(depth - 1) : '(identifier) @name'} (assignment_pattern left: (identifier) @name) (rest_pattern (identifier) @name)])`;
+const DECLARED = `[${declared(2)}]`;
 const DEFS_COMMON = `
 (function_declaration name: (identifier) @name) @def.function
 (generator_function_declaration name: (identifier) @name) @def.function
@@ -61,6 +63,8 @@ const DEFS_TS = `
 (interface_declaration name: (type_identifier) @name) @def.interface
 (type_alias_declaration name: (type_identifier) @name) @def.type
 (enum_declaration name: (identifier) @name) @def.enum
+(enum_body name: (property_identifier) @name @def.constant)
+(enum_assignment name: [(property_identifier) @name (string (string_fragment) @name)]) @def.constant
 (internal_module name: (_) @name) @def.module
 (module name: (_) @name) @def.module
 (method_signature name: (_) @name) @def.method
@@ -104,7 +108,8 @@ const REFS_COMMON = `
 (pair value: (identifier) @name) @ref.value
 (array (identifier) @name) @ref.value
 (shorthand_property_identifier) @name @ref.value
-(member_expression object: (_) @recv property: (property_identifier) @name) @ref.read
+(export_statement (export_clause (export_specifier name: (identifier) @name)) !source) @ref.value
+(member_expression object: (_) @recv property: [(property_identifier) (private_property_identifier)] @name) @ref.read
 (subscript_expression object: (_) @recv index: (string (string_fragment) @name)) @ref.read
 (call_expression function: (subscript_expression object: (_) @recv index: (string (string_fragment) @name))) @ref.call
 (member_expression object: (identifier) @name) @ref.value
@@ -127,9 +132,10 @@ const REFS_COMMON = `
 (for_in_statement left: (array_pattern . (_) . (object_pattern [(shorthand_property_identifier_pattern) @name (pair_pattern key: (property_identifier) @name)])) "of" right: (_) @recv.entries) @ref.read
 `;
 
+// (a tag that starts in lower case is the platform's: `<label>` is no use of a function `label`)
 const REFS_JSX = `
-(jsx_opening_element name: (identifier) @name) @ref.call
-(jsx_self_closing_element name: (identifier) @name) @ref.call
+((jsx_opening_element name: (identifier) @name) @ref.call (#not-match? @name "^[a-z]"))
+((jsx_self_closing_element name: (identifier) @name) @ref.call (#not-match? @name "^[a-z]"))
 (jsx_opening_element name: (member_expression object: (_) @recv property: (_) @name)) @ref.call
 (jsx_self_closing_element name: (member_expression object: (_) @recv property: (_) @name)) @ref.call
 `;
@@ -164,7 +170,9 @@ const REFS_TS = `
 
 const IMPORTS_COMMON = `
 (import_statement) @import
-(export_statement source: (string)) @import
+(export_statement) @import
+(assignment_expression left: (member_expression object: (identifier) @_m) (#match? @_m "^(module|exports)$")) @import
+(assignment_expression left: (member_expression object: (member_expression object: (identifier) @_m property: (property_identifier) @_e)) (#eq? @_m "module") (#eq? @_e "exports")) @import
 (call_expression function: (identifier) @_req arguments: (arguments . (string) @src) (#eq? @_req "require")) @import.require
 
 [(arrow_function) (function_expression) (generator_function)] @scope
@@ -222,7 +230,7 @@ const LOCALS_JS = '(formal_parameters (identifier) @local)\n';
 const NAMING = {
     import_specifier: true, import_clause: true, namespace_import: true, import_require_clause: true, import_alias: true, export_specifier: true, namespace_export: true,
     function_expression: 'name', generator_function: 'name', function_signature: 'name', class: 'name', module: 'name', internal_module: 'name', index_signature: 'name',
-    jsx_closing_element: true,
+    jsx_closing_element: true, jsx_opening_element: 'name', jsx_self_closing_element: 'name', // (a component's is read by the queries)
 };
 
 /** Is what `node` declares the whole function's, whatever block it stands in (`var`)? */
@@ -353,10 +361,9 @@ function aliasBases(node) {
         if (!n || depth > 4) return;
         if (n.type === 'intersection_type' || n.type === 'parenthesized_type') { for (const c of operands(n)) visit(c, depth + 1); return; }
         if (n.type === 'type_identifier') { out.push(n.text); return; }
-        if (n.type === 'nested_type_identifier') { out.push(n.childForFieldName('name')?.text); return; }
+        if (n.type === 'nested_type_identifier') { out.push(n.text); return; }
         if (n.type === 'generic_type') {
-            const head = n.childForFieldName('name');
-            const name = head?.type === 'nested_type_identifier' ? head.childForFieldName('name')?.text : head?.text;
+            const name = n.childForFieldName('name')?.text;
             if (TRANSPARENT_TYPES.has(name)) visit(n.childForFieldName('type_arguments')?.namedChildren[0], depth + 1);
             else if (name) out.push(name);
         }
@@ -376,10 +383,9 @@ function aliasUnion(node) {
         if (!n || depth > 6) return;
         if (n.type === 'union_type' || n.type === 'parenthesized_type') { for (const c of operands(n)) alternative(c, depth + 1); return; }
         if (n.type === 'type_identifier') out.push(n.text);
-        else if (n.type === 'nested_type_identifier') out.push(n.childForFieldName('name')?.text);
+        else if (n.type === 'nested_type_identifier') out.push(n.text);
         else if (n.type === 'generic_type') {
-            const head = n.childForFieldName('name');
-            const name = head?.type === 'nested_type_identifier' ? head.childForFieldName('name')?.text : head?.text;
+            const name = n.childForFieldName('name')?.text;
             if (TRANSPARENT_TYPES.has(name)) alternative(n.childForFieldName('type_arguments')?.namedChildren[0], depth + 1);
             else if (name) out.push(name);
         }
@@ -449,11 +455,53 @@ const TEST_FILE_RE = /(^|\/)(__tests__|__mocks__|tests?|spec|e2e)\/|^integration
 
 function stripQuotes(s) { return s.replace(/^['"`]|['"`]$/g, ''); }
 
+/**
+ * What a file hands out under another name than it is declared by, or as the module itself: `export { impl as api }`,
+ * `export default router`, `module.exports = { load, store: save }`. A record like an import's with no source: the name in
+ * the file (`imported`) and the one outside (`reexport`: `default`, or `module.exports` for the module's own value).
+ */
+function parseExport(node) {
+    const out = [], add = (imported, reexport) => { if (imported) out.push({ source: null, imported, local: null, reexport }); };
+    const members = (object, of) => {
+        for (const p of object.namedChildren) {
+            const key = p.type === 'pair' ? p.childForFieldName('key') : null, value = key && p.childForFieldName('value');
+            if (p.type === 'shorthand_property_identifier') add(p.text, of + p.text);
+            else if (value?.type === 'identifier') add(value.text, of + stripQuotes(key.text));
+        }
+    };
+    if (node.type === 'export_statement') {
+        const clause = node.namedChildren.find(n => n.type === 'export_clause');
+        for (const spec of clause?.namedChildren ?? []) {
+            const name = spec.type === 'export_specifier' ? spec.childForFieldName('name')?.text : null;
+            if (name) add(stripQuotes(name), stripQuotes(spec.childForFieldName('alias')?.text ?? name));
+        }
+        if (node.children.some(c => c.type === 'default')) {
+            let value = node.childForFieldName('value') ?? node.childForFieldName('declaration');
+            add(defaultName(value), 'default');
+            while (value && /^(as|satisfies|parenthesized)_expression$/.test(value.type)) value = value.firstNamedChild;
+            if (value?.type === 'object') members(value, 'default.'); // `export default { list, del }`: `api.list()` where it is imported as api
+        }
+        else if (node.children.some(c => c.type === '=')) add(node.namedChildren.find(c => c.type === 'identifier')?.text, 'module.exports'); // `export = Foo`
+        return out;
+    }
+    const path = node.childForFieldName('left').text.replace(/\s+/g, ''), right = node.childForFieldName('right');
+    const at = /^(?:module\.)?exports\.([\w$]+)$/.exec(path)?.[1];
+    if (path !== 'module.exports' && (!at || at === 'exports')) return out;
+    if (at) add(right.type === 'identifier' ? right.text : null, at);
+    else if (right.type === 'object') members(right, '');
+    else add(defaultName(right), 'module.exports');
+    out.push({ source: null, imported: null, local: null, reexport: 'module.exports' }); // (a CommonJS file: what else it hands out is not all written so)
+    return out;
+}
+
+/** The name in the file of what an `export default` hands out, where it has one (`memo(Card)` is a value of its own, see `normalizeName`). */
+const defaultName = (value) => (value?.type === 'identifier' ? value.text : value?.childForFieldName('name')?.text ?? null);
+
 /** Parse an ES import / export-from statement node into import records. */
 function parseImportNode(node) {
     const out = [];
-    const srcNode = node.childForFieldName('source');
-    if (!srcNode) return out;
+    const srcNode = node.type === 'assignment_expression' ? null : node.childForFieldName('source');
+    if (!srcNode) return node.type === 'import_statement' ? out : parseExport(node);
     const source = stripQuotes(srcNode.text);
     if (node.type === 'import_statement') {
         let any = false;
@@ -519,12 +567,17 @@ function parseRequire(callNode, srcNode) {
             if (out.length) return out;
         }
     }
+    // `module.exports = require('./lib')`, `exports.Route = require('./route')`: handed on
+    const to = p?.type === 'assignment_expression' ? /^(?:module\.)?exports(?:\.([\w$]+))?$/.exec(p.childForFieldName('left').text) : null;
+    if (to) return [{ source, imported: 'module.exports', local: null, reexport: to[1] && to[1] !== 'exports' ? to[1] : 'module.exports' }, ...(to[1] && to[1] !== 'exports' ? [] : [{ source, imported: '*', local: null, reexport: '*' }])];
     return [{ source, imported: null, local: null }];
 }
 
 // what names a class expression (`const X = class {}`, a field, a default export) is the definition
 const CLASS_HOLDERS = new Set(['variable_declarator', 'public_field_definition', 'field_definition', 'export_statement']);
 const isAnonymousClass = (node) => node.type === 'class' && !node.childForFieldName('name');
+// (nor does the name it gives itself, which only its own body sees: `const X = class X {}`)
+const isHeldClass = (node) => node.type === 'class' && CLASS_HOLDERS.has(node.parent?.type);
 
 /**
  * The name of an anonymous class expression: what importers call it when it is a CommonJS export
@@ -608,6 +661,7 @@ function isRequireBinding(node) {
 function isModuleLevel(node) {
     // a variable declarator is module-level if its declaration sits in the program, exported or `declare`d, or in a namespace
     let p = (node.type === 'variable_declarator' ? node.parent : node)?.parent;
+    if (p?.type === 'enum_body' || p?.type === 'enum_assignment') return true; // (a member of an enum, wherever that is)
     while (p?.type === 'export_statement' || p?.type === 'ambient_declaration') p = p.parent;
     return p?.type === 'program' || (p?.type === 'statement_block' && ['internal_module', 'module'].includes(p.parent?.type));
 }
@@ -616,13 +670,15 @@ function isModuleLevel(node) {
 const isAmbient = (node) => node.parent?.parent?.type === 'ambient_declaration' && node.parent.parent.parent?.type !== 'export_statement';
 const CONSTANT_NAME = /^_*[A-Z][A-Z0-9]+(_[A-Z0-9]+)*_*$/;
 
+/** Is a definition exported by its own declaration: 1 under its name, 2 as the module's default; 3 where every file sees it (`declare global { … }`). */
 function isExported(defNode) {
     let n = defNode;
+    for (let a = n.parent, g = 0; a && g < 4; a = a.parent, g++) if (a.type === 'ambient_declaration' && a.children.some(c => c.type === 'global')) return 3;
     // `export default function () {…}` / `export default {…}`: the statement is the definition
-    if (n.type === 'export_statement') return true;
+    if (n.type === 'export_statement') return 2;
     if (n.type === 'variable_declarator') n = n.parent;
-    const p = n.parent;
-    if (p?.type === 'export_statement') return true;
+    const p = n.parent?.type === 'ambient_declaration' || n.parent?.type === 'expression_statement' ? n.parent.parent : n.parent; // (`export declare class Db`)
+    if (p?.type === 'export_statement') return p.children.some(c => c.type === 'default') ? 2 : 1;
     // `module.exports.x = ...`, `exports.x = ...`
     if (defNode.type === 'expression_statement') return /^(module\.)?exports\./.test(defNode.text);
     return false;
@@ -782,6 +838,8 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         builtinCalls: BUILTIN_CALLS,
         transparentTypes: TRANSPARENT_TYPES,
         intersectionTypes: true, // `A & B`: the members of both
+        typePaths: true,         // `http.Server`: the module or the namespace says which Server
+        memberTypes: true,       // `App['scene']`: what the scene of an App is
         typeArguments: true,     // a member typed by a type parameter of its class: the argument a subclass passes, or the bound
         ...(ts ? { typeParamBound, boundsWhereDeclared: true } : {}), // a value typed by a type parameter where it is declared: its constraint
         elementTypes: ELEMENT_TYPES,
@@ -798,7 +856,7 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         parseImport: parseImportNode,
         collectionSource,
         filterDef: (d) => (d.kind !== 'variable' || (!isRequireBinding(d.node) && (!isAmbient(d.node) || CONSTANT_NAME.test(d.nameNode.text))))
-            && !(isAnonymousClass(d.node) && CLASS_HOLDERS.has(d.node.parent?.type)), // named by its holder
+            && !isHeldClass(d.node), // named by its holder
         // `export default class extends Base {…}` is a class (its methods' `this`), not a function
         refineKind: (kind, d) => (d.node.type === 'export_statement' && (d.nameNode.type === 'class' || d.nameNode.type === 'class_declaration') ? 'class' : kind),
         normalizeName: (name, d, relPath) => {
@@ -813,8 +871,11 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
             if (isAnonymousClass(d.node)) return anonymousClassName(d.node, relPath);
             return name;
         },
+        holderName: (d) => (isHeldClass(d.node) && d.node.childForFieldName('name') && (d.node.parent.childForFieldName('name') ?? d.node.parent.childForFieldName('property'))?.text) || null,
         parseRequire,
         isModuleLevel,
+        inheritedFields: (sig) => /\bextends\b/.test(sig ?? ''),
+        blockDefinitions: true, // a function or a class is seen in the block it is declared in
         classValues: true,
         globalNames: (name) => CONSTANT_NAME.test(name) && !/^(JSON|URL|CSS)$/.test(name),
         isExported,

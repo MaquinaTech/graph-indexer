@@ -42,7 +42,9 @@ const urlPath = (p) => p.split('/').map(seg => encodeURIComponent(seg).replace(/
 // The revision to compare with. actions/checkout checks out the pull request's merge commit by default:
 // its first parent is then the base branch as merged, so the diff is the pull request's own change.
 // On the head commit itself (checkout with `ref: head.sha`), the merge base with the base branch.
-if (git('rev-parse', '--is-inside-work-tree') !== 'true') fail(`${process.cwd()} is not a git repository: this action runs at the root of the checkout, so check out the repository into the workspace itself (no \`path:\`)`);
+const inside = run('git', ['rev-parse', '--is-inside-work-tree']);
+if (inside.status !== 0 && /dubious ownership|safe\.directory/.test(inside.stderr ?? '')) fail(`git does not read ${process.cwd()}, which another user owns: ${inside.stderr.trim()}`);
+if (inside.stdout?.trim() !== 'true') fail(`${process.cwd()} is not a git repository: this action runs at the root of the checkout, so check out the repository into the workspace itself (no \`path:\`)`);
 const head = git('rev-parse', 'HEAD');
 let base = env.GI_BASE || null;
 if (!base && env.GI_HEAD_SHA && head !== env.GI_HEAD_SHA && git('rev-parse', '--verify', '-q', 'HEAD^2') === env.GI_HEAD_SHA) base = git('rev-parse', 'HEAD^1');
@@ -77,7 +79,6 @@ if (idx.status !== 0) fail(`indexing failed: ${idx.stderr}`);
 const diffNames = gitZ('diff', '--name-only', '-z', '--no-renames', '--diff-filter=AMR', base, 'HEAD');
 if (!diffNames) console.log('::warning::the list of changed files could not be read: the impact chart is left out and no comment is posted');
 const withComma = (diffNames ?? []).filter(f => f.includes(',') && fs.existsSync(f)).length;
-const changed = (diffNames ?? []).filter(f => !f.includes(',') && fs.existsSync(f));
 
 const checkJson = gi('check', '--base', base, '--format', 'json');
 let check = null;
@@ -85,7 +86,9 @@ try { check = JSON.parse(checkJson.stdout); } catch { /* reported below */ }
 if (check?.error) fail(`check against ${short} failed: ${check.error}`);
 if (checkJson.status !== 0 || !check || typeof check.errors !== 'number') fail(`check against ${short} failed: ${checkJson.stderr || 'no result'}`);
 const checkChart = check.items?.length ? (gi('check', '--base', base, '--format', 'mermaid').stdout ?? '').trim() : '';
-const impactFiles = changed.slice(0, MAX_IMPACT_FILES);
+// the changed files the index holds: documents and images have nothing to chart
+const changed = (check.changed?.files ?? []).filter(f => !f.includes(',') && fs.existsSync(f));
+const impactFiles = diffNames ? changed.slice(0, MAX_IMPACT_FILES) : [];
 // a pull request that changes no indexed code has nothing to chart
 const impact = impactFiles.length && check.files > 0
     ? gi('impact', '--files', impactFiles.join(','), '--depth', String(Number(env.GI_DEPTH) || 2), '--format', 'mermaid')
@@ -121,18 +124,20 @@ const sections = {
     notes: [...notes.map(n => `> ${unlooked.includes(n) ? '⚠️ not checked' : 'note'}: ${code(n)}`), ...(withComma ? [`> ${withComma} changed file${withComma === 1 ? ' has' : 's have'} a comma in the name and ${withComma === 1 ? 'is' : 'are'} left out of the impact chart.`] : [])].join('\n\n') + (notes.length || withComma ? '\n' : ''),
     list: listSection(MAX_ITEMS),
     checkChart: checkChart ? details('Chart of the findings', checkChart) : '',
-    impactChart: impactChart ? details(changed.length > MAX_IMPACT_FILES ? `Who depends on the changed files (the first ${MAX_IMPACT_FILES} of ${changed.length})` : 'Who depends on the changed files', impactChart, true) : '',
+    impactChart: impactFiles.length && !impactChart ? '<sub>The chart of who depends on the changed files could not be drawn; the job log says why.</sub>\n' : impactChart ? details(changed.length > MAX_IMPACT_FILES ? `Who depends on the changed files (the first ${MAX_IMPACT_FILES} of ${changed.length})` : 'Who depends on the changed files', impactChart, true) : '',
     tests: check.tests?.length
-        ? details('Tests that cover the change', check.tests.slice(0, 40).map(t => `- ${code(typeof t === 'string' ? t : t.path ?? t.file ?? JSON.stringify(t))}`).join('\n'))
+        ? details('Tests that cover the change', check.tests.slice(0, 40).map(t => `- ${code(typeof t === 'string' ? t : t.path ?? t.file ?? JSON.stringify(t))}`).join('\n') + ((check.testsTotal ?? 0) > Math.min(40, check.tests.length) ? `\n\n… and ${check.testsTotal - Math.min(40, check.tests.length)} more.` : ''))
         : '',
     foot: '<sub>Exact references from a local index, measured against compilers: <a href="https://github.com/MaquinaTech/graph-indexer">graph-indexer</a>. Not a substitute for tests: it flags what the index can see.</sub>',
 };
 const join = () => Object.values(sections).filter(Boolean).join('\n');
-let body = join();
-for (const k of ['checkChart', 'tests', 'impactChart']) if (body.length > MAX_BODY) { sections[k] = ''; body = join(); }
+const whole = join(); // (the job summary has room for all of it)
+let body = whole;
+const NAMES = { checkChart: 'The chart of the findings', tests: 'The list of tests that cover the change', impactChart: 'The chart of who depends on the changed files' };
+for (const k of ['checkChart', 'tests', 'impactChart']) if (sections[k] && body.length > MAX_BODY) { sections[k] = `<sub>${NAMES[k]} is left out: too long for a comment. It is in the job summary.</sub>\n`; body = join(); }
 for (let max = MAX_ITEMS; body.length > MAX_BODY && max > 0; max = Math.floor(max / 2)) { sections.list = listSection(max); body = join(); }
 
-if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, body.replace(MARKER, '') + '\n');
+if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, (whole.length < 900_000 ? whole : body).replace(MARKER, '') + '\n');
 out('breaking', check.errors); out('review', check.review);
 
 // one comment per workflow job, updated in place on every push

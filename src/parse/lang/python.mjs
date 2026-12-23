@@ -7,14 +7,14 @@ const UNION_TYPES = [1, 2, 3, 4].flatMap(d => [
 ]).join('\n');
 
 /** The assignments that give a value to `target`: `a = 1`, `a, b = 1, 2`, `a = b = 1`. */
-const TARGETS = (target) => `[(assignment left: ${target}) (assignment left: [(pattern_list ${target}) (tuple_pattern ${target})]) (assignment right: (assignment left: ${target}))]`;
+const TARGETS = (target) => `[(assignment left: ${target}) (assignment left: [(pattern_list [${target} (list_splat_pattern ${target})]) (tuple_pattern [${target} (list_splat_pattern ${target})]) (list_pattern [${target} (list_splat_pattern ${target})])])
+  (assignment right: (assignment left: ${target})) (assignment right: (assignment right: (assignment left: ${target})))]`;
 
 const QUERY = `
 (function_definition name: (identifier) @name return_type: (type) @type) @def.function
 (function_definition name: (identifier) @name) @def.function
 (class_definition name: (identifier) @name) @def.class
-${['$', '(if_statement consequence: (block $))', '(if_statement alternative: (_ (block $)))', '(try_statement body: (block $))', '(try_statement (_ (block $)))', '(with_statement body: (block $))']
-        .map(at => `(module ${at.replace('$', `(expression_statement ${TARGETS('(identifier) @name')}) @def.variable`)})`).join('\n')}
+(expression_statement ${TARGETS('(identifier) @name')}) @def.variable
 (module (type_alias_statement left: (type [(identifier) @name (generic_type . (identifier) @name)])) @def.variable)
 (class_definition body: (block (expression_statement (assignment left: (identifier) @name type: (type) @type)) @def.field))
 (class_definition body: (block (expression_statement ${TARGETS('(identifier) @name')}) @def.field))
@@ -25,6 +25,7 @@ ${['$', '(if_statement consequence: (block $))', '(if_statement alternative: (_ 
 (call function: (attribute object: (_) @recv attribute: (identifier) @name)) @ref.call
 (class_definition superclasses: (argument_list (identifier) @name)) @ref.inherit
 (class_definition superclasses: (argument_list (attribute object: (_) @recv attribute: (identifier) @name))) @ref.inherit
+(class_definition superclasses: (argument_list (subscript value: (attribute object: (_) @recv attribute: (identifier) @name)))) @ref.inherit
 (decorator (identifier) @name) @ref.decorator
 (decorator (attribute object: (_) @recv attribute: (identifier) @name)) @ref.decorator
 (decorator (call function: (identifier) @name)) @ref.decorator
@@ -257,7 +258,11 @@ export const python = {
     localNames: true,
     flowTypes: true,  // …of the type of the assignment that holds where it is read
     classScope: true, // what a class body assigns is in scope in the rest of it
-    identityMethods: new Set(['__class__']), // `self.__class__(…)` makes one of the same class
+    // `self.__class__(…)` makes one of the same class; what `with x as v` and `x(…)` give is what these return, where the class has them
+    onlyOutside: { variable: ['function_definition', 'class_definition'] }, // what a module binds, in whatever block of it; a function's names are its own and a class's its fields
+    identityMethods: new Set(['__class__', '__enter__', '__aenter__', '__call__']),
+    enteredBy: (node) => (node.type !== 'with_item' ? null : node.parent?.parent?.child(0)?.type === 'async' ? '__aenter__' : '__enter__'),
+    calledBy: '__call__',
     grammar: 'python',
     // Python 3.15's lazy imports (PEP 810): `lazy` is a soft keyword before `import`/`from` at the
     // start of a statement, which tree-sitter-python 0.25 does not know; blanked, the import
@@ -291,6 +296,7 @@ export const python = {
     sliceOf: (node) => (node.type === 'subscript' && node.childForFieldName('subscript')?.type === 'slice' ? node.childForFieldName('value') : null),
     unpackEach,
     unionTypes: /^\d/, // `A | B`, `Union[A, B]`: one of them
+    typePaths: true,   // `httpx.Client`: the module says which Client
     valueOperators: { or: ['left', 'right'], and: ['right'] },
     sameElements: new Set(['copy', 'values']),
     isStatic: (node) => node.parent?.type === 'decorated_definition' && node.parent.namedChildren.some(c => c.type === 'decorator' && /^@(staticmethod|classmethod)\b/.test(c.text)),

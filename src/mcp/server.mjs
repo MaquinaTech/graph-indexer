@@ -24,7 +24,7 @@ const MAX_STRING = 200_000;     // a string argument (an issue pasted as a query
  * to maxItems (else MAX_ITEMS), strings to MAX_STRING. A client is not trusted to respect the schema,
  * and `depth: 1e9` or ten thousand queries would otherwise hold the server.
  */
-export function boundArgs(schema, raw) {
+export function boundArgs(schema, raw, cut = null) {
     const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {};
     const props = schema?.properties ?? {};
     const str = (v) => (typeof v === 'string' && v.length > MAX_STRING ? v.slice(0, MAX_STRING) : v);
@@ -38,7 +38,11 @@ export function boundArgs(schema, raw) {
             if (p.minimum != null) n = Math.max(p.minimum, n);
             if (p.maximum != null) n = Math.min(p.maximum, n);
             args[k] = n;
-        } else if (Array.isArray(v)) args[k] = v.slice(0, p?.maxItems ?? MAX_ITEMS).map(str);
+        } else if (Array.isArray(v)) {
+            const max = p?.maxItems ?? MAX_ITEMS;
+            if (v.length > max) cut?.push(`note: only the first ${max} of the ${v.length} ${k} were looked at; ask about the rest in another call.`);
+            args[k] = v.slice(0, max).map(str);
+        }
         else args[k] = str(v);
     }
     return args;
@@ -96,11 +100,17 @@ export class McpServer {
             if (!text) return;
             let msg;
             try { msg = JSON.parse(text); } catch { this.#send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); return; }
-            if (Array.isArray(msg)) { for (const m of msg) this.#handle(m); } else this.#handle(msg);
+            for (const m of Array.isArray(msg) ? msg : [msg]) {
+                this.handling = (this.handling ?? 0) + 1;
+                this.#handle(m).finally(() => { this.handling--; this.#maybeEnd(); });
+            }
         });
-        rl.on('close', () => this.onClose?.());
+        // a call in flight when the client closes its side still gets its answer
+        rl.on('close', () => { this.closing = true; this.#maybeEnd(); });
         return this;
     }
+
+    #maybeEnd() { if (this.closing && !this.handling) this.onClose?.(); }
 
     #send(obj) { this.out.write(JSON.stringify(obj) + '\n'); }
     #result(id, result) { if (id !== undefined && id !== null && !this.cancelled.has(id)) this.#send({ jsonrpc: '2.0', id, result }); this.cancelled.delete(id); }
@@ -181,7 +191,8 @@ export class McpServer {
                     if (!tool) { this.#error(id, -32602, `Unknown tool: ${name}`); return; }
                     // other names for an argument are read as it before anything is found missing
                     const named = normalizeArgs(name, params?.arguments);
-                    const args = boundArgs(tool.inputSchema, named.args);
+                    const cut = []; // (what an over-long list leaves out is said with the answer)
+                    const args = boundArgs(tool.inputSchema, named.args, cut);
                     const missing = (tool.inputSchema.required ?? []).filter(k => args[k] === undefined || args[k] === null || args[k] === '' || (Array.isArray(args[k]) && !args[k].length));
                     if (missing.length) {
                         const props = Object.keys(tool.inputSchema.properties ?? {});
@@ -210,7 +221,7 @@ export class McpServer {
                         await intel.ensureFresh();
                         const text = await callTool(intel, name, args, { readOnly: this.readOnly });
                         // (said again with the folder known: an argument that only names it is not worth a note)
-                        const lead = [note, ...normalizeArgs(name, params?.arguments, { root: intel.root }).notes].filter(Boolean).join('\n');
+                        const lead = [note, ...cut, ...normalizeArgs(name, params?.arguments, { root: intel.root }).notes].filter(Boolean).join('\n');
                         const result = { content: [{ type: 'text', text: safeText(lead ? `${lead}\n${text}` : text) }] };
                         if (this.ui && UI_TOOLS.has(name)) {
                             // the view's data rides in `_meta` (not `content`, not `structuredContent`): hosts pass it to the view only

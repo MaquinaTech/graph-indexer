@@ -192,7 +192,7 @@ function simplifyChain(text) {
  * may be a page long, with quotes in its comments). A copy of a collection at its head (`[...xs].sort()`) reads as the collection.
  */
 function chainText(node, spec) {
-    const text = node.text, base = node.startIndex, cuts = [];
+    const text = node.text, base = node.startIndex, cuts = [], commented = /\/[/*]|#/.test(text);
     let head = null;
     for (let n = node, g = 0; n && g < 40; g++) {
         const from = spec.collectionSource?.(n, (x) => receiverDescriptor(x, spec));
@@ -202,6 +202,8 @@ function chainText(node, spec) {
         if (spec.sliceOf?.(n)) cuts.push([spec.sliceOf(n).endIndex - base, n.endIndex - base, '']); // `xs[1:]` is a collection of what xs holds
         if (types) { const from = types.startIndex - base; cuts.push([text.slice(from - 2, from) === '::' ? from - 2 : from, types.endIndex - base, '']); } // (`f::<T>()` in Rust)
         const next = n.childForFieldName('function') ?? n.childForFieldName('object') ?? n.childForFieldName('value') ?? n.firstNamedChild;
+        // (a comment between two links of a chain written one call per line)
+        if (commented) for (const c of n.children.filter(c => /comment/.test(c.type)).reverse()) cuts.push([c.startIndex - base, c.endIndex - base, '']);
         if (!next || next.startIndex !== n.startIndex) break;
         n = next;
     }
@@ -284,7 +286,7 @@ function receiverDescriptor(node, spec) {
     // a receiver that is a type annotation (`({ a, b }: Options) => …` reads Options.a): a value of that type
     if (node.parent?.type === 'type_annotation') { const tt = normalizeType(node.text, spec); return tt ? 'as ' + tt : '?'; }
     if (CONSTRUCTIONS[t]) {
-        const tn = node.childForFieldName(CONSTRUCTIONS[t]), variant = tn && spec.variantOf?.(tn);
+        const tn = node.childForFieldName(CONSTRUCTIONS[t]) ?? node.namedChildren.find(c => c.type === 'name' || c.type === 'qualified_name'), variant = tn && spec.variantOf?.(tn); // (PHP has no field for it)
         if (variant) return variant;
         // `new Map<string, Foo>()`: the type arguments say what the collection holds
         const targs = node.childForFieldName('type_arguments');
@@ -310,9 +312,10 @@ function receiverDescriptor(node, spec) {
         return tail?.startsWith('x.') ? `(${tt})${tail.slice(1)}` : '?';
     }
     if (/^[A-Za-z_$][\w$]*$/.test(text)) return text;
-    const ctor = /^new\s+([A-Za-z_$][\w$.]*)\s*(?:<[^()]*>)?\s*(?:\([^]*\))?$/.exec(text);
-    if (ctor && !/\)\s*[.[]/.test(text)) return 'new ' + ctor[1];
-    const chain = simplifyChain(text.includes('(') || text[0] === '[' || (spec.sliceOf && text.includes('[')) ? chainText(node, spec) : text);
+    const plain = text.includes('(') || text[0] === '[' || (spec.sliceOf && text.includes('[')) ? chainText(node, spec) : text;
+    const ctor = /^new\s+([A-Za-z_$][\w$.]*)\s*(?:<[^()]*>)?\s*(?:\([^]*\))?$/.exec(plain);
+    if (ctor && !/\)\s*[.[]/.test(plain)) return 'new ' + ctor[1];
+    const chain = simplifyChain(plain);
     if (!chain) return '?';
     const parts = chain.split('.');
     if (spec.selfNames.includes(parts[0]) || parts[0] === 'this' || parts[0] === '$this') parts[0] = 'this';
@@ -328,13 +331,13 @@ function classGiven(node, spec) {
     const list = node && !CONSTRUCTIONS[node.type] ? node.childForFieldName('arguments') : null;
     if (!list) return null;
     const typeArg = node.childForFieldName('type_arguments')?.namedChildren ?? [];
-    if (typeArg.length === 1) { const t = normalizeType(typeArg[0].text, spec); return t && /^[A-Z][\w$]*$/.test(t) ? 't:' + t : null; }
+    if (typeArg.length === 1) { const t = normalizeType(typeArg[0].text, spec); return t && /^(?:[A-Za-z_$][\w$]*\.)*[A-Z][\w$]*$/.test(t) ? 't:' + t : null; }
     const args = list.namedChildren.filter(c => c.type !== 'comment');
     for (const i of [0, 1]) {
         const a = args[i]?.type === 'class_literal' ? args[i].firstNamedChild : args[i];
         if (!a || !/^(?:type_)?identifier$|^attribute$|^member_expression$/.test(a.type)) continue;
         const m = /^(?:[A-Za-z_$][\w$]*\.)*([A-Z][\w$]*)$/.exec(a.text);
-        if (m && !/^[A-Z][A-Z\d_]+$/.test(m[1])) return `${i}:${m[1]}`;
+        if (m && !/^[A-Z][A-Z\d_]+$/.test(m[1])) return `${i}:${spec.typePaths ? a.text : m[1]}`;
     }
     return null;
 }
@@ -545,6 +548,14 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     const cbSites = [];       // functions passed as call arguments (callback parameter types)
     const tupleFields = [];   // { owner: struct node, list: its positional fields } (Rust `struct S(A, B)`)
 
+    let around = null;
+    /** Is an offset inside a node of these types? (asked with one list for a file) */
+    const insideOf = (types, at) => {
+        around ??= root.descendantsOfType(types).map(n => [n.startIndex, n.endIndex]).filter(([, to], i, all) => !i || to > Math.max(...all.slice(Math.max(0, i - 1), i).map(r => r[1])));
+        let lo = 0, hi = around.length - 1, k = -1;
+        while (lo <= hi) { const mid = (lo + hi) >> 1; if (around[mid][0] <= at) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+        return k >= 0 && at < around[k][1];
+    };
     for (const m of matches) {
         let role = null, kind = null, main = null, nameNode = null, recvNode = null, ownerNode = null, typeNode = null;
         let bindName = null, bindAt = null, bindType = null, bindNew = null, bindCall = null, bindVar = null, bindExpr = null, bindElem = null, bindEach = null, srcNode = null;
@@ -652,6 +663,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
             for (const { name, ...of } of spec.unpackEach(bindTuple, bindEach, (n) => receiverDescriptor(n, spec))) binds.push({ node: main, name, ...of });
             continue;
         }
+        if (role === 'def' && spec.onlyOutside?.[kind] && insideOf(spec.onlyOutside[kind], main.startIndex)) continue;
         if (role === 'def' && nameNode) {
             // several patterns may match one definition (with/without return type, owner); merge them
             // (`X, Y int`, `int x, y;`: one declaration, a definition for each name)
@@ -683,9 +695,12 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         else if ((role === 'bind' || role === 'field') && bindName) {
             if ((main.type === 'required_parameter' || main.type === 'optional_parameter') && inTypeContext(main)) continue;
             // one record per binding site; an explicit type annotation beats an initialiser
-            const list = role === 'bind' ? binds : fields;
+            // (the component of a Java record is a field of it, not a parameter of anything)
+            const list = role === 'bind' && !(spec.recordAccessors && main.type === 'formal_parameter' && main.parent?.parent?.type === 'record_declaration') ? binds : fields;
             const key = role + ':' + main.id + ':' + bindName;
             let expr = bindExpr ? receiverDescriptor(bindExpr, spec) : null;
+            const entered = expr && expr !== '?' ? spec.enteredBy?.(main) : null; // (`with x as v`)
+            if (entered) expr = memberOfDescriptor(expr, entered) + '()';
             // a destructured property: `const { a: x } = e` is e.a, `({ a }: T)` is T's member a
             if (bindKey) {
                 const of = bindOf && memberTypeIn(bindOf, bindKey);
@@ -716,11 +731,16 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     }
 
     // ── definitions ────────────────────────────────────────────────────────────
-    const filtered = [];
+    const filtered = [], heldNames = [];
     for (const d of defs) {
         if ((d.kind === 'variable' || d.kind === 'constant') && spec.isModuleLevel && !spec.isModuleLevel(d.node)) continue;
         if (d.kind === 'field' && spec.keepField && !spec.keepField(d.node)) continue;
-        if (spec.filterDef && !spec.filterDef(d)) continue;
+        if (spec.filterDef && !spec.filterDef(d)) {
+            // (`const Held = class Inner { … }`: in its body, `Inner` is what the holder's name is outside)
+            const holder = spec.holderName?.(d);
+            if (holder) heldNames.push({ id: d.nameNode.id, name: d.nameNode.text, as: holder, from: d.node.startIndex, to: d.node.endIndex });
+            continue;
+        }
         filtered.push(d);
     }
     const spanOf = (d) => d.also ? d.nameNode : d.node; // (what a declaration holds belongs to the first of its names)
@@ -730,7 +750,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     const hoisted = new Set();
     const defNameIds = new Set();
     const anonQnames = new Set();
-    const symbols = [];
+    const symbols = [], defNodes = []; // (the node of each)
     for (const d of filtered) {
         let name = d.nameNode.text;
         if (spec.normalizeName) name = spec.normalizeName(name, d, relPath);
@@ -790,6 +810,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
             isStatic: isStaticMember(node, d.nameNode, spec),
             startIndex: spanOf(d).startIndex,
             endIndex: spanOf(d).endIndex,
+            isDefault: !!d.isDefault,
         };
         // a class's type records what collection it behaves as (`extends Map<string, Module>`)
         if (MEMBER_PARENT.has(kind) && sym.type && !/(\[\]|\{\})$/.test(sym.type)) sym.type = null;
@@ -804,11 +825,12 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         // `-> Self` / `: this` (fluent APIs) return the enclosing type
         if (sym.type === 'Self' || sym.type === 'this' || sym.type === 'static') sym.type = parent && MEMBER_PARENT.has(parent.kind) ? (parent.kind === 'impl' ? parent.owner ?? parent.name : parent.name) : owner || null;
         // members are part of the public surface when their container is and they are not private
-        if (parent && MEMBER_PARENT.has(parent.kind)) sym.exported = parent.exported && sym.visibility !== 'private';
-        else sym.exported = spec.isExported ? Boolean(spec.isExported(node, name)) : true;
+        if (parent && MEMBER_PARENT.has(parent.kind)) sym.exported = sym.visibility === 'private' ? 0 : parent.exported;
+        else sym.exported = spec.isExported ? Number(spec.isExported(node, name)) : 1;
         if (!d.also) byNodeId.set(node.id, symbols.length);
         defNameIds.add(d.nameNode.id);
         symbols.push(sym);
+        defNodes.push(node);
     }
 
     // innermost enclosing symbol for a byte offset (symbols sorted by start; nested ranges)
@@ -881,6 +903,54 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         const range = d.range !== undefined ? d.range : d.range = inTypeContext(d.node) ? false : spec.localRange(d.node);
         return range === true || (range && pos != null && range[0] <= pos && pos < range[1]);
     });
+    // Definitions of a function or a class that no other definition holds, only a block or a callback (`describe('a', () => { const
+    // setup = …; })`, `if (on) { const fmt = …; }`): seen in that block alone. Name → the definitions of that name a bare one may
+    // mean, each with the range it is seen in and its place among the file's of the name. Only names with one in a block are kept
+    let inBlocks = null;
+    const blockDefinitions = () => {
+        if (inBlocks) return inBlocks;
+        inBlocks = new Map();
+        const places = new Map();
+        symbols.forEach((x, i) => { (places.get(x.name) ?? places.set(x.name, []).get(x.name)).push(i); });
+        for (const [name, all] of places) {
+            const seen = [];
+            let some = false;
+            all.forEach((i, nth) => {
+                const x = symbols[i];
+                if (['method', 'field', 'property'].includes(x.kind) || (x.kind === 'function' && x.owner && symbols[x.parentIdx]?.name !== x.owner)) return;
+                let k = scopeAt(x.startIndex);
+                while (k >= 0 && scopes[k].sym === i) k = scopes[k].parent;
+                k = declScope(defNodes[i], k);
+                const own = k; // (the block that is a function's whole body is the function's)
+                while (k >= 0 && scopes[k].block && scopes[k].parent >= 0 && !scopes[scopes[k].parent].block && scopes[scopes[k].parent].end === scopes[k].end) k = scopes[k].parent;
+                const local = k >= 0 && (scopes[k].sym < 0 || scopes[k].sym !== x.parentIdx);
+                some ||= local && !VALUE_KINDS.has(x.kind);
+                seen.push({ nth, local, from: own < 0 ? 0 : scopes[own].start, to: own < 0 ? Infinity : scopes[own].end });
+            });
+            if (some) inBlocks.set(name, seen);
+        }
+        return inBlocks;
+    };
+    /** Which definitions of the file a bare `name` at `pos` means, where some are in a block: `~def:0,2` by place, or `~but:1` for none of those. */
+    const definitionsAt = (name, pos) => {
+        const all = blockDefinitions().get(name);
+        if (!all) return null;
+        const seen = all.filter(d => d.from <= pos && pos < d.to), from = Math.max(...seen.map(d => d.from));
+        return seen.length ? '~def:' + seen.filter(d => d.from === from).map(d => d.nth).join(',') : '~but:' + all.filter(d => d.local).map(d => d.nth).join(',');
+    };
+    let typeParams = null;
+    /** Is a type written `name` at `pos` a type parameter of what is around it (`class Box<Item>`, `infer Item`), whatever the file declares or imports under that name? */
+    const isTypeParameter = (name, pos) => {
+        if (!typeParams) {
+            typeParams = new Map();
+            for (const p of root.descendantsOfType(['type_parameter', 'type_parameter_declaration', 'infer_type', 'mapped_type_clause'])) {
+                const around = p.type === 'infer_type' ? closest(p, 'conditional_type') : p.type === 'mapped_type_clause' ? p.parent : p.parent?.parent;
+                const names = p.type === 'type_parameter_declaration' ? p.childrenForFieldName('name') : [p.childForFieldName('name') ?? p.namedChildren.find(c => /identifier$/.test(c.type))];
+                if (around) for (const n of names) if (n) (typeParams.get(n.text) ?? typeParams.set(n.text, []).get(n.text)).push([around.startIndex, around.endIndex]);
+            }
+        }
+        return !!typeParams.get(name)?.some(([from, to]) => from <= pos && pos < to);
+    };
     /** Is `name` at `pos` a parameter or a local of a function around it, whatever the file declares or imports under that name? */
     const isLocal = (ctx, name, pos) => {
         if (locals.size) for (let k = ctx.scope; k >= 0; k = scopes[k].parent) if (declaresAt(k, name, pos)) return true;
@@ -894,6 +964,15 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     }
     for (const { node, srcNode } of requireCalls) {
         for (const rec of spec.parseRequire(node, srcNode)) imports.push({ ...rec, line: node.startPosition.row + 1 });
+    }
+    // what a file hands out by a list or as its default (`export { impl as api }`, `export default router`) is exported
+    // too: 2, for not under its own name because it is declared so (what it is called outside is in the records)
+    const listed = new Set(imports.filter(i => i.source == null && i.imported).map(i => i.imported));
+    for (const s of symbols) {
+        if (s.isDefault) { if (!imports.some(i => i.source == null && i.reexport === 'default')) imports.push({ source: null, imported: s.name, local: null, reexport: 'default', line: s.startLine }); s.exported = 2; }
+        else if (s.parentIdx < 0 && !s.exported && listed.has(s.name)) s.exported = 2;
+        else if (s.parentIdx >= 0 && symbols[s.parentIdx].exported === 2 && MEMBER_PARENT.has(symbols[s.parentIdx].kind) && s.visibility !== 'private') s.exported = 2;
+        delete s.isDefault;
     }
     const imported = new Set(imports.map(i => i.local).filter(Boolean));
     const extra = spec.fileInfo ? spec.fileInfo(root, source) : null;
@@ -1128,7 +1207,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         // `tc := tc` (a per-iteration copy for a closure): the same value under the same name, not a second binding
         if (b.expr && b.expr === b.name && !b.type && !spec.shadowing) { copies.add(scopeAt(b.node.startIndex) + ':' + b.name); continue; }
         const ctx = { ...ctxAt(b.node.startIndex), pos: b.node.startIndex };
-        const end = b.node.endIndex; // the local is in effect from here on
+        // the local is in effect from here on (Python: a loop's variable from its body on, a comprehension's in all of it)
+        const end = !spec.flowTypes ? b.node.endIndex : b.node.type === 'for_in_clause' ? b.node.parent.startIndex : b.node.childForFieldName('body')?.startIndex ?? b.node.endIndex;
         const from = spec.shadowing && b.node.type !== 'let_declaration' && b.node.type !== 'parameter' ? b.node.startIndex : end;
         const argRaw = spec.bindingArgType ? spec.bindingArgType(b.node, (name) => lookupLocal(ctx, name, true)?.argRaw ?? null) : null;
         const setLocal = (scope, name, val) => setLocalAt(b.at != null ? scopeAt(b.at) : declScope(b.node, scope), name, { ...val, handed: b.at != null, raw: val.raw ?? (b.type && b.type !== 'var' ? b.type : null), argRaw, from }, b.node); // `raw`: the type as written
@@ -1158,7 +1238,16 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         else if (b.expr && b.expr !== '?' && b.expr !== 'null' && b.expr !== b.name) setLocal(ctx.scope, b.name, { expr: b.expr, given: b.given, ctx, end });
         else if (b.elem && b.elem !== '?') setLocal(ctx.scope, b.name, { elem: b.elem, ctx, end });
         else if (b.each && b.each !== '?') setLocal(ctx.scope, b.name, { each: b.each, nth: b.nth, ctx, end: b.at ?? end });
-        else if (b.type || (b.expr && b.expr !== 'null') || b.local) setLocal(ctx.scope, b.name, { opaque: true, param: !!b.local && !b.type && !b.expr, ctx, end }); // shadows outer bindings
+        else if (b.type || (b.expr && b.expr !== 'null') || b.local || (spec.flowTypes && (b.elem || b.each))) setLocal(ctx.scope, b.name, { opaque: true, param: !!b.local && !b.type && !b.expr, ctx, end }); // shadows outer bindings
+    }
+    // …and what is known of it ends where it is bound again in a way read nowhere here (`import x as item`, `except E as item`, `*item, z = xs`)
+    const bindSpans = new Map(); // name → where its bindings stand
+    if (spec.flowTypes) for (const b of binds) (bindSpans.get(b.name) ?? bindSpans.set(b.name, []).get(b.name)).push([b.node.startIndex, b.node.childForFieldName('body')?.startIndex ?? b.node.endIndex]);
+    if (spec.flowTypes) for (const [n, name] of [...localNodes.map(n => [n, n.text]), ...importNodes.flatMap(n => spec.parseImport(n, source).map(i => [n, i.local]))]) {
+        const scope = declScope(n, scopeAt(n.startIndex));
+        if (!localTypes.has(scope + ':' + name)) continue;
+        const from = n.startIndex, to = n.endIndex;
+        if (!bindSpans.get(name)?.some(([a, b]) => a <= from && to <= b)) setLocalAt(scope, name, { opaque: true, ctx: { ...ctxAt(n.startIndex), pos: n.startIndex }, end: n.endIndex }, n);
     }
     /** A local binding of `name` (typed or not) is visible at ctx: it shadows globals and builtins. */
     let fieldArgs = null;
@@ -1416,12 +1505,16 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
                 t = applyOps(st.name + '#~' + segs[1].name, segs[1].ops.slice(1));
             } else {
                 const nt = ctx.pos != null && narrowed.length ? narrowedAt(ctx.pos, 'this.' + segs[1].name) : null;
+                // (what a base may declare with a type is read there first, whatever this class assigns to it: the resolver)
+                const own = !spec.inheritedFields || !spec.inheritedFields(symbols[st.idx]?.sig) || symbols.some(x => x.parentIdx === st.idx && x.name === segs[1].name);
                 // (a field with fields written in place in its type, `req: IncomingMessage & { cleanup(): void }`, is read where those are known: the resolver)
-                let ft = nt ?? (st.idx >= 0 && !inPlaceFields().has(st.idx + ':' + segs[1].name) ? fieldTypes.get(st.idx + ':' + segs[1].name) : null);
+                let ft = nt ?? (st.idx >= 0 && own && !inPlaceFields().has(st.idx + ':' + segs[1].name) ? fieldTypes.get(st.idx + ':' + segs[1].name) : null);
                 // a field declared with type arguments carries them to what is read from it (`w: Wrapper<Item>`: `Wrapper#<Item>`)
                 const args = ft && !nt && spec.valueTypeArguments && !segs[1].ops.length && segs.length > 2 ? fieldArguments().get(st.idx + ':' + segs[1].name) : null;
                 if (ft && !nt) ft = memberBound(ctx, ft, fieldPos.get(st.idx + ':' + segs[1].name)) ?? ft; // `formatter: F` in `impl<W, F: Formatter>`
-                t = applyOps(ft ?? st.name + '#' + memberRef(segs[1]), segs[1].ops);
+                // (`self.model(3)`, a field that is called: what its class's `__call__` gives, or an instance of the class it holds)
+                if (ft && spec.calledBy && segs[1].ops[0] === '()') t = applyOps(ft + '#~' + spec.calledBy, segs[1].ops.slice(1));
+                else t = applyOps(ft ?? st.name + '#' + memberRef(segs[1]), segs[1].ops);
                 if (args && t === args.type) t += '#<' + args.text + '>';
             }
             i = 2;
@@ -1445,8 +1538,11 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
                 // …and of a local whose type is a named function type, what that type says (`T#()`, the resolver's to read)
                 const named = fv && !fv.fnResults && fv.type && /^[A-Za-z_][\w.]*$/.test(fv.type) ? fv.type + '#()' : null;
                 // `v, ok := next(k)`: the name after the first is the result at its position (`next().1`), not a member of the first
+                // (Python: an instance that is called, `model(3)`; a name for a class, `kind = Foo`, makes one of it)
+                const obj = spec.calledBy ? lookupLocal(ctx, first.name) : null, of = obj && (obj.type || obj.flow || obj.expr?.endsWith(')')) ? bindingType(obj, depth + 1) : null;
                 const at = fv?.fnResults && first.ops.length === 1 && segs[1] && /^\d+$/.test(segs[1].name) ? Number(segs[1].name) : -1;
                 if (at >= 0) { t = applyOps(fv.fnResults[at] ?? null, segs[1].ops); i = 2; }
+                else if (of && of !== '!') t = applyOps(of + '#~' + spec.calledBy, first.ops.slice(1));
                 else t = applyOps(fv?.fnResults ? fv.fnResults[0] ?? null : named ?? (isLocal(ctx, first.name, ctx.pos) ? null : 'call:' + first.name), first.ops.slice(1));
             }
             // a type written with its package (Java: `org.jsoup.parser.Tag.valueOf(…)`)
@@ -1482,7 +1578,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
             const call = seg.ops[0] === '()';
             // `Outer.this.m()` (Java, Kotlin, C#… inner classes): the enclosing instance of Outer
             if (i === 1 && seg.name === 'this' && !seg.ops.length && !deferred(t)) continue;
-            if (call && spec.identityMethods?.has(seg.name)) {
+            const held = !deferred(t) && /(\[\]|\{\})$/.exec(t)?.[1]; // (a collection's `get_mut` hands back an element, a lock's the value in it)
+            if (call && spec.identityMethods?.has(seg.name) && !(held && (held === '[]' ? spec.elementMethods : spec.mapMethods)?.has(seg.name))) {
                 // `x.clone()`, `opt.unwrap()`: the same value — unless x's own type defines that method
                 // (a repository type's `upgrade`), which only the resolver can tell: `T#~upgrade`
                 t = applyOps(t === '!' || /(\[\]|\{\})$/.test(t) ? t : t + '#~' + seg.name, seg.ops.slice(1));
@@ -1523,16 +1620,25 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         return t;
     };
 
+    // the fields a class declares with a type, which is theirs whatever they are given
+    const declaredFields = new Set(symbols.filter(x => (x.kind === 'field' || x.kind === 'property') && x.parentIdx >= 0 && x.type && !x.type.startsWith('.') && typeText(x.type) !== '!').map(x => x.parentIdx + ':' + x.name));
     for (const f of fields) {
         const ctx = ctxAt(f.node.startIndex);
         const cls = classOf(ctx.sym, symbols);
-        if (cls < 0) continue;
+        if (cls < 0 || (declaredFields.has(cls + ':' + f.name) && !f.type)) continue;
         let type = f.type ? typeText(f.type) : (f.new ? typeText(f.new) : null);
         if (!type && f.var) { const v = lookupLocal(ctx, f.var); type = v ? bindingType(v, 0) : null; }
         if (!type && f.call) type = 'call:' + f.call;
         if (!type && f.expr) type = withGiven(inferType(f.expr, ctx), f.given);
         if (!type) continue;
-        if (!fieldTypes.has(cls + ':' + f.name)) { fieldTypes.set(cls + ':' + f.name, type); fieldPos.set(cls + ':' + f.name, f.node.startIndex); }
+        const k = cls + ':' + f.name, known = fieldTypes.get(k);
+        // (Python: a field given two kinds of value, `self.state = Idle()` and later `= Running()`, is one of them)
+        if (known && spec.flowTypes && !f.type && !declaredFields.has(k) && type !== known && type !== '!' && !type.includes('alt:(')) {
+            const all = known.startsWith('alt:(') ? known.slice(5, -1).split(';') : [known.replace(/#/g, '^')], one = type.replace(/#/g, '^');
+            if (known !== '!' && !all.includes(one) && all.length < 8) fieldTypes.set(k, `alt:(${[...all, one].join(';')})`);
+        }
+        if (spec.flowTypes && f.type) declaredFields.add(k);
+        if (!known || (spec.flowTypes && f.type)) { fieldTypes.set(cls + ':' + f.name, type); fieldPos.set(cls + ':' + f.name, f.node.startIndex); }
     }
     // declared field/property symbols carry their type too (struct fields, typed class attributes)
     for (let i = 0; i < symbols.length; i++) {
@@ -1629,7 +1735,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
     // and what it imports) only those are looked for; elsewhere (`outerNames`: Go's package, Java's class and what it extends)
     // any name that no function around it declares
     if (spec.names) {
-        const own = new Set(symbols.filter(x => !['field', 'property', 'method'].includes(x.kind)).map(x => x.name));
+        const own = new Set(symbols.filter(x => !['field', 'property', 'method'].includes(x.kind) && !(x.kind === 'constant' && !spec.outerNames && symbols[x.parentIdx]?.kind === 'enum')).map(x => x.name));
         // (what a class body assigns is in scope in the rest of that body, where the language says so)
         const inClass = new Set(spec.classScope ? symbols.filter(x => x.parentIdx >= 0 && CLASS_KINDS.has(symbols[x.parentIdx].kind)).map(x => x.parentIdx + ':' + x.name) : []);
         const bodyOf = (i) => { while (i >= 0 && (symbols[i].kind === 'field' || symbols[i].kind === 'property')) i = symbols[i].parentIdx; return i; };
@@ -1637,7 +1743,7 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         for (const n of globalNodes) if (own.has(n.text)) rawRefs.push({ node: n, nameNode: n, kind: 'value', recvNode: null });
         const seen = new Set([...rawRefs.map(r => r.nameNode), ...defs.map(d => d.nameNode), ...localNodes].map(n => n.startIndex));
         const at = [];
-        for (const m of source.matchAll(/[A-Za-z_$][\w$]*/g)) {
+        for (const m of source.matchAll(/[^\x00-\x7f]/.test(source) ? /[\p{L}_$][\p{L}\p{N}_$]*/gu : /[A-Za-z_$][\w$]*/g)) {
             const i = m.index;
             const known = anyName || own.has(m[0]) || imported.has(m[0]) || spec.globalNames?.(m[0]);
             if (seen.has(i) || !(known || inClass.size) || (source[i - 1] === '.' && source[i - 2] !== '.')) continue;
@@ -1668,6 +1774,9 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         let name = r.nameNode.text;
         if (spec.normalizeRefName) name = spec.normalizeRefName(name, r);
         if (!name || name.length > 128) continue;
+        const held = heldNames.length && !r.recvNode ? heldNames.find(h => h.name === name && h.from <= r.nameNode.startIndex && r.nameNode.startIndex < h.to) : null;
+        if (held?.id === r.nameNode.id) continue;
+        if (held) name = held.as;
         // `@x.setter` / `@x.deleter` names the property `x` of the class being defined: a read of `self.x`
         const accessor = r.kind === 'accessor';
         // a key of an object literal written against a type names that type's member; `{ key }` names
@@ -1694,8 +1803,8 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         }
         const kind = accessor ? 'read' : r.kind;
         let recv = accessor ? 'this' : r.recv ?? (!r.recvNode ? '' : r.elem ? elementOfDescriptor(r.elem === 'entries' ? spec.entriesOf(r.recvNode, (n) => receiverDescriptor(n, spec)) : receiverDescriptor(r.recvNode, spec)) ?? '?' : receiverDescriptor(r.recvNode, spec));
-        // a type name qualified by its outer types keeps them (`Connection.Request`); qualified by a package it stands alone (`java.util.List`)
-        if (spec.nestedTypes && recv && (kind === 'type' || kind === 'inherit' || kind === 'new') && r.recvNode.parent?.type === 'scoped_type_identifier' && !/^[A-Z][\w$]*(?:\.[A-Z][\w$]*)*$/.test(recv)) recv = '';
+        // (where the queries give only a type's own name: what is written before it, `Models` in C#'s `Models.User`)
+        if (!r.recvNode && spec.typeQualifier && (kind === 'type' || kind === 'inherit' || kind === 'new')) recv = spec.typeQualifier(r.nameNode) ?? '';
         const ctx = ctxAt(r.nameNode.startIndex);
         // a trait-path call (Rust `Trait::m(x)`, `<T as Trait>::m(x)`): the type whose impl of the
         // trait runs is the first argument's, or the one named before `as`
@@ -1731,10 +1840,11 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         // imports bind locals)
         // `localNames`: the same for any local, untyped parameters included (Python: `def send(self,
         // request): … request` is the parameter, never a function named `request` elsewhere)
+        if (!recv && kind === 'type' && isTypeParameter(name, r.nameNode.startIndex)) continue;
         if (!recv && (kind === 'value' ? spec.packageValues || spec.localValues || spec.localNames : kind === 'call' && (spec.packageValues || spec.localNames)) && isDeclaredLocally(ctx, name, r.nameNode.startIndex)) continue;
         const pos = r.nameNode.startPosition;
         const encl = ctx.sym;
-        let recvType = ownAttr ? '~base' : withGiven(inferReceiverType(recv, { ...ctx, pos: r.nameNode.startIndex }), r.recvNode && recv.endsWith('()') ? classGiven(r.recvNode, spec) : null);
+        let recvType = !recv && spec.blockDefinitions ? definitionsAt(name, r.nameNode.startIndex) : ownAttr ? '~base' : withGiven(inferReceiverType(recv, { ...ctx, pos: r.nameNode.startIndex }), r.recvNode && recv.endsWith('()') ? classGiven(r.recvNode, spec) : null);
         if (recv.startsWith(EITHER)) recv = '?';
         else if (/^\$at\d+$/.test(r.recv)) recv = '{}'; // (a parameter taken apart where it stands)
         // `errorMsgs{{Err: e}}`, a collection type by its name: an element of it
@@ -1796,10 +1906,9 @@ function extractFromTree(spec, query, tree, source, relPath, notes) {
         if (r.kind !== 'inherit' || r.symIdx < 0) continue;
         const s = symbols[r.symIdx];
         if (!['class', 'interface', 'struct', 'trait', 'enum', 'object', 'impl'].includes(s.kind)) continue;
-        // where a type keeps its package (Go), so does an embedded one: `struct { context.Context }`
-        // embeds the library's Context, whatever the repository's own types are called
-        // …and where a nested type is named through its outer one (Java: `implements Connection.Request`)
-        const base = (spec.qualifiedTypes && r.recv && /^[A-Za-z_]\w*$/.test(r.recv)) || (spec.nestedTypes && r.recv && /^[A-Z][\w$]*(?:\.[A-Z][\w$]*)*$/.test(r.recv)) ? r.recv + '.' + r.name : r.name;
+        // where a type keeps its package, so does what it extends: `struct { context.Context }`, `class Client(httpx.Client)`
+        // are the library's, whatever the repository's own types are called; `implements Connection.Request`
+        const base = withPath(r.recv, r.name, spec);
         if (!s.bases.includes(base)) s.bases.push(base);
     }
 
@@ -1904,14 +2013,17 @@ export function tupleElement(t, i) {
 }
 
 // (of collections too: `Map<string, Route[]>` is `Route[]{}`, two levels at most)
-const arrayOf = (e) => (e && !/(\[\]|\{\}){2}$/.test(e) ? e + '[]' : null);
-const mapOf = (v) => (v && !/(\[\]|\{\}){2}$/.test(v) ? v + '{}' : null);
+// (nor of what a descriptor says: `App['scene'][]`, where `App#scene[]` would be an element of the scene)
+const arrayOf = (e) => (e && !e.includes('#') && !/(\[\]|\{\}){2}$/.test(e) ? e + '[]' : null);
+const mapOf = (v) => (v && !v.includes('#') && !/(\[\]|\{\}){2}$/.test(v) ? v + '{}' : null);
 
 /**
  * Static type text → what member lookup needs: `Foo`, `Foo[]` (a collection of Foo, so `x[i]`
  * and loop variables are Foo), `Foo{}` (a map whose values are Foo: `m[k]`, `m.get(k)`) or null. Optional/nullable unions collapse (`Foo | undefined`,
  * `Optional[Foo]`, `Foo?`), transparent wrappers unwrap per language (`Promise<Foo>`,
- * `Box<Foo>`, `Task<Foo>`), pointers/references/qualifiers and namespaces are dropped.
+ * `Box<Foo>`, `Task<Foo>`), pointers/references/qualifiers are dropped. What is written before a
+ * name stays, with dots, where the file says what it is (`spec.typePaths`: `http.Server`, `java.util.Date`,
+ * `crate::a::Conf` as `crate.a.Conf`): one writes it because another type of that name is about.
  */
 export function normalizeType(t, spec, depth = 0) {
     if (t == null || depth > 5) return null;
@@ -1929,7 +2041,7 @@ export function normalizeType(t, spec, depth = 0) {
         if (norm.length === 1 || !spec?.unionTypes) return norm.length === 1 ? norm[0] : null;
         // `string | Route`, `Route | Route[]`: what has members of its own there is the Route; `A | B`: one of them (see Resolver)
         const named = norm.filter(n => n && !spec.isPrimitiveType?.(n.replace(/(\[\]|\{\})+$/, '')));
-        const plain = named.filter(n => /^[A-Za-z_$][\w$]*$/.test(n));
+        const plain = named.filter(n => NAMED.test(n));
         return named.length === 1 ? named[0] : plain.length === 1 && named.every(n => n.startsWith(plain[0])) ? plain[0] : plain.length === named.length && plain.length && plain.length <= 12 ? '|' + plain.join('|') : null;
     }
     // Rust bounds (`AsyncWrite + AsyncSeek + Send`, `dyn Error + 'static`): the traits that give the
@@ -1946,7 +2058,7 @@ export function normalizeType(t, spec, depth = 0) {
         // (also as normalised: a type string is read again where it is used)
         const parts = splitTop(s, s.includes('&') ? '&' : '+').map(x => x.trim()).filter(Boolean);
         if (parts.length > 1) {
-            const ts = [...new Set(parts.map(x => normalizeType(x, spec, depth + 1)))].filter(x => x && /^[A-Za-z_$][\w$]*$/.test(x));
+            const ts = [...new Set(parts.map(x => normalizeType(x, spec, depth + 1)))].filter(x => x && NAMED.test(x));
             return ts.length ? ts.join('+') : null;
         }
     }
@@ -1962,6 +2074,11 @@ export function normalizeType(t, spec, depth = 0) {
         return normalizeType(m[1], spec, depth + 1);
     }
     if ((m = /^(.+?)\s*\[\s*\]$/s.exec(s))) return arrayOf(normalizeType(m[1], spec, depth + 1));      // T[]
+    // `App['scene']`, `App['list'][number]` (TypeScript): the type of that member of App (`App#scene`, `App#list[]`: a descriptor, see extractFile)
+    if (spec?.memberTypes && (m = /^(.*?[\w$>])\s*((?:\[[^[\]]+\]\s*)+)$/s.exec(s))) {
+        const of = normalizeType(m[1], spec, depth + 1), at = [...m[2].matchAll(/\[\s*(?:(['"])([\w$]+)\1|(number|\d+))\s*\]|\[/g)].map(x => (x[2] ? '#' + x[2] : x[3] ? '[]' : null));
+        return of && NAMED.test(of) && at[0]?.startsWith('#') && !at.includes(null) ? of + at.join('') : null;
+    }
     if ((m = /^([A-Za-z_$][\w$.]*(?:\[\]|\{\})?)\{\}$/.exec(s))) return mapOf(normalizeType(m[1], spec, depth + 1));  // a map of T, as normalised
     if ((m = /^\[\s*\]\s*(.+)$/s.exec(s))) return arrayOf(normalizeType(m[1], spec, depth + 1));        // Go []T
     if ((m = /^map\s*\[[^\]]*\]\s*(.+)$/s.exec(s))) return mapOf(normalizeType(m[1], spec, depth + 1));  // Go map[K]V
@@ -1986,14 +2103,19 @@ export function normalizeType(t, spec, depth = 0) {
     if (spec?.externalRoots?.has(segs[0]) && segs.length > 1 && /::/.test(s)) return '!';
     // `http.Request`: the package tells a type of the repository from a library's (see Resolver)
     if (spec?.qualifiedTypes && segs.length === 2 && /^[A-Za-z_]\w*\.[A-Za-z_]\w*$/.test(s)) return instance ? s + '<>' : s;
-    // `Token.Comment`, `org.x.Outer.Inner`: a nested type keeps its enclosing types, not its package
-    if (spec?.nestedTypes && segs.length >= 2 && segs.every(x => /^[A-Za-z_$][\w$]*$/.test(x))) {
-        let k = segs.length - 1;
-        while (k > 0 && /^[A-Z]/.test(segs[k - 1])) k--;
-        if (k < segs.length - 1) return segs.slice(k).join('.');
-    }
+    if (spec?.typePaths && (segs.length > 1 || s.startsWith('\\')) && NAMED.test(segs.join('.'))) return spec.typePaths === '\\' ? s : segs.join('.');
     s = segs.length ? segs[segs.length - 1] : s;
     return /^[A-Za-z_$][\w$]*$/.test(s) ? s : null;
+}
+
+/** A type's name, with what is written before it. */
+const NAMED = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+
+/** The name of a type with what is written before it (`http` and `Server`: `http.Server`), where the language's types keep it. */
+function withPath(before, name, spec) {
+    if (!before || !(spec.typePaths || spec.qualifiedTypes)) return name;
+    if (spec.typePaths === '\\') return before.replace(/\\$/, '') + '\\' + name; // (PHP: `\Acme\User`, `\DateTime`)
+    return NAMED.test(before) && !(spec.qualifiedTypes && before.includes('.')) ? before + '.' + name : name;
 }
 
 /** @deprecated nominal head only (kept for callers that need a plain name). */
@@ -2003,6 +2125,9 @@ export function cleanTypeName(t, spec) {
 }
 
 const CLASS_KINDS = new Set(['class', 'struct', 'impl', 'object', 'trait', 'interface', 'enum']);
+/** The nearest node of a type around another one. */
+const closest = (node, type) => { let p = node.parent; while (p && p.type !== type) p = p.parent; return p; };
+
 const VALUE_KINDS = new Set(['variable', 'constant', 'field', 'property']);
 const CALLABLE_KINDS = new Set(['function', 'method']);
 const CONSTRUCTOR_NAMES = new Set(['constructor', '__construct']);

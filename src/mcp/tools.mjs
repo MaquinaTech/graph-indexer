@@ -9,7 +9,7 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeQuery } from '../search/tokenize.mjs';
 import { MAX_QUERIES, WANTS_DOCS } from '../search/search.mjs';
-import { loc, clip, codeBlock, symHeader, confWord, matchingLines, plural, completeNote, impactRisk } from './render.mjs';
+import { loc, clip, codeBlock, symHeader, confWord, matchingLines, plural, completeNote, sitesText, impactRisk } from './render.mjs';
 import { textSearch, findFiles, identifierOf, markLiterals } from '../query/textsearch.mjs';
 import { checkChanges } from '../query/check.mjs';
 import { gitSync } from '../util/git.mjs';
@@ -291,9 +291,11 @@ function notFound(intel, target, matches = null) {
         if (broken.length) out.push(`"${owner}" appears in ${plural(broken.length, 'file')} the parser could not fully read, so its declaration may be missing from the index: ${broken.slice(0, 5).map(b => `${b.path}:${b.line}`).join(', ')}${broken.length > 5 ? ', …' : ''}. Read ${broken.length === 1 ? 'it' : 'them'} directly.`);
         return out.join('\n');
     }
+    const unread = intel.filesWithParseErrors(String(target).split(/[.:#/]+/).pop(), { max: 6 });
+    const unreadText = unread.length ? `\nThe name is in code the parser could not read, so it may be defined there: ${unread.map(b => `${b.path}:${b.line}`).join(', ')}.` : '';
     const { results } = intel.search.search(String(target), { limit: 5 });
     const sugg = results.map(r => intel.sym(r.id)).filter(Boolean).map(s => `  ${symHeader(s)}`);
-    return `No symbol named "${target}".` + (sugg.length ? `\nClosest matches:\n${sugg.join('\n')}` : `\nTry ${tn('search_code')} with a description of what it does.`);
+    return `No symbol named "${target}".${unreadText}` + (sugg.length ? `\nClosest matches:\n${sugg.join('\n')}` : `\nTry ${tn('search_code')} with a description of what it does.`);
 }
 
 /**
@@ -308,10 +310,10 @@ function unboundNote(u, s, max = 8) {
     const typeText = u.typeNames.length ? typeList(u.typeNames, true) : null;
     if (!u.plausible.length) {
         const sites = (u.rest ?? []).slice(0, 6).map(r => `${r.path}:${r.line}${r.recv ? ` (${r.recv}.${s.name})` : ''}`);
-        return [`Unbound: ${u.total} other ${what} with receivers of unknown type; ${typeText ? `none is in a file that mentions ${typeText}` : 'none is in a file that imports this one or sits next to it'}, so none is likely to be a call to it${sites.length ? `: ${sites.join(', ')}${u.total > sites.length ? `, … ${u.total - sites.length} more` : ''}` : ''}.`];
+        return [`Unbound: ${u.total} other ${what} with receivers of unknown type; ${typeText ? `none is in a file that mentions ${typeText}${s.lang === 'go' ? ' or imports its package' : ''}` : 'none is in a file that imports this one or sits next to it'}, so none is likely to be a call to it${sites.length ? `: ${sites.join(', ')}${u.total > sites.length ? `, … ${u.total - sites.length} more` : ''}` : ''}.`];
     }
     const one = u.plausible.length === 1;
-    const where = typeText ? `${one ? 'is in a file that mentions' : 'are in files that mention'} ${typeText}` : `${one ? 'is in a file that imports' : 'are in files that import'} this one or next to it`;
+    const where = typeText ? `${one ? 'is in a file that mentions' : 'are in files that mention'} ${typeText}${u.byImport ? ' or import its package' : ''}` : `${one ? 'is in a file that imports' : 'are in files that import'} this one or next to it`;
     const out = [`Possibly missed: ${u.plausible.length} "${s.name}(…)" call${one ? '' : 's'} with ${one ? 'a receiver' : 'receivers'} of unknown type ${where} — check ${one ? 'it' : 'them'}:`];
     for (const r of u.plausible.slice(0, max)) out.push(`  ${r.path}:${r.line}${r.recv ? `  (${r.recv}.${s.name})` : ''}`);
     if (u.plausible.length > max) out.push(`  … ${u.plausible.length - max} more`);
@@ -404,16 +406,27 @@ async function unreadNote(intel, s, { includeTests = true, max = 8 } = {}) {
     await markLiterals(intel, cand, { ident: s.name, maxFiles: 20 });
     const at = cand.filter(m => !m.literal), more = open.length - cand.length;
     const part = r.partial || files.length > UNREAD_FILES ? ' (not every file was looked at)' : '';
+    // the calls taken for a library's: where that is wrong, the definition has a use
+    const outside = CALLABLE_KINDS.has(s.kind) ? intel.outsideNamed(s, null, { includeTests }) : { n: 0 };
+    const taken = outside.n ? [`${outside.n === 1 ? 'One call' : `${outside.n} calls`} of that name ${outside.n === 1 ? 'is' : 'are'} read as ${outside.n === 1 ? 'one' : 'calls'} of something outside the repository${outside.near.length ? `; in files that use this one's: ${sitesText(outside.near, s.name)}` : ', none in a file that uses this one\'s'}.`] : [];
     if (!at.length) {
         const quoted = [...new Set(cand.map(m => `${m.path}:${m.line}`))];
         return [quoted.length ? `No bound references${part}. The name is written only inside strings or comments: ${quoted.slice(0, max).join(', ')}${quoted.length + more > max ? ', …' : ''} — a program that reaches it by its name does so there.`
             : all.length || part ? `No bound references${part}.`
-            : `No bound references, and "${s.name}" is written nowhere else in the indexed ${s.lang} code${includeTests ? '' : ' outside tests'}, strings and comments aside: unused, unless something outside that code reaches it (an entry point, a framework, reflection).`];
+            : `No bound references, and "${s.name}" is written nowhere else in the indexed ${s.lang} code${includeTests ? '' : ' outside tests'}, strings and comments aside: unused, unless something outside that code reaches it (an entry point, a framework, reflection).`, ...taken];
     }
     const out = [`No bound references, but the name is written in code the index does not read as a use of it${part}: a use it cannot follow, or something else of that name. Look here before concluding that it is unused:`];
     for (const m of at.slice(0, max)) out.push(`  ${m.path}:${m.line}  │ ${clip(m.text.trim(), 110)}`);
     if (at.length + more > max) out.push(`  … ${more ? 'at least ' : ''}${at.length + more - max} more`);
-    return out;
+    return [...out, ...taken];
+}
+
+/** Some uses of a field, a constant or a type are bound: the places near them where the name is written and nothing is bound. */
+function unreadNamedNote(intel, s, res, { includeTests = true, max = 6 } = {}) {
+    const known = new Set([...res.groups].flatMap(([p, rows]) => rows.map(r => `${p}:${r.line}`)));
+    const sites = intel.unreadNamed(s, { includeTests }).filter((r, i, all) => !known.has(`${r.path}:${r.line}`) && all.findIndex(x => x.path === r.path && x.line === r.line) === i);
+    if (!sites.length) return [];
+    return [`Written there too and not bound, on a value of unknown type (check before counting them out): ${sitesText(sites.slice(0, max), s.name)}${sites.length > max ? `, … ${sites.length - max} more` : ''}`];
 }
 
 /**
@@ -442,7 +455,7 @@ async function signatureNote(intel, s) {
  * A use listed here is NOT a use of the symbol asked about — the lines are there so that it can be
  * recognised when it turns up in a search, not to be added to the answer.
  */
-function elsewhereNote(res, s) {
+function elsewhereNote(intel, res, s) {
     if (!res.elsewhere?.length) return [];
     const shownN = res.elsewhere.reduce((n, e) => n + e.n, 0);
     const more = res.elsewhereTotal ? { n: res.elsewhereTotal.n - shownN, d: res.elsewhereTotal.d - res.elsewhere.length } : { n: 0, d: 0 };
@@ -457,10 +470,15 @@ function elsewhereNote(res, s) {
         return `  ${e.n} → ${e.qname} (${e.path}:${e.line})${sites.length ? `: ${sites.join(', ')}${e.n > sites.length ? ', …' : ''}` : ''}`;
     };
     const out = [];
-    const twins = res.elsewhere.filter(same), others = res.elsewhere.filter(e => !same(e));
+    const twins = res.elsewhere.filter(same), shapes = res.elsewhere.filter(e => !same(e) && intel.fitsShape(s, intel.sym(e.id))), others = res.elsewhere.filter(e => !same(e) && !shapes.includes(e));
     if (twins.length) {
         out.push(`Possibly the same definition: ${plural(twins.length, 'other declaration')} of ${s.qname} (same name and kind: a declaration and its definition, the parts of a partial class, or one per platform) hold${twins.length === 1 ? 's' : ''} uses the index bound there, not here. They may be uses of ${s.qname} too — count them in after a look:`);
         out.push(...twins.map(line));
+    }
+    if (shapes.length) {
+        const owner = intel.sym(s.parent_id).name;
+        out.push(`Through a type that only describes a shape, which ${owner} has without saying so: these run ${s.qname} when the value is ${owner}'s:`);
+        out.push(...shapes.map(line));
     }
     if (others.length) {
         out.push(`Other uses of the name "${s.name}" are bound to other definitions — not uses of ${s.qname}, leave them out:`);
@@ -701,7 +719,7 @@ async function toolText(intel, { pattern, path: p = null, literal = false, ignor
         if (sm.external) parts.push(`${sm.external} of a "${sm.ident}" outside the repository (a library's or the language's)`);
         if (sm.text) parts.push(`${sm.text} with no reference in the index (comments, strings, import lines, uses of other packages' names)`);
         if (sm.nonCode) parts.push(`${sm.nonCode} in non-code files`);
-        out.push(`"${sm.ident}" across ${r.annotated < r.total ? `the first ${r.annotated} of` : 'all'} ${r.total} matches: ${parts.join(', ')}.`);
+        out.push(`"${sm.ident}" across ${r.annotated < r.total ? `the first ${r.annotated} of` : 'all'} ${r.total} matches: ${parts.join(', ')}${[...sm.targets.values()].some(n => n > r.total) ? ' (uses: a line can hold several)' : ''}.`);
     }
     out.push(...definitionRescue(intel, pattern, literal, r));
     return out.join('\n');
@@ -1029,12 +1047,14 @@ async function toolReferences(intel, args, again = false) {
     } else if (allKinds) out.push(`No references of kind "${kind}"; ${plural(allKinds, 'reference')} of other kinds exist (use kind: "all").`);
     else if (!res.total) out.push(...await unreadNote(intel, s, { includeTests: include_tests }));
     const filteredOut = !res.total && all.total; // the path filter left nothing: the notes below would be about other files
-    const elsewhere = filteredOut ? [] : elsewhereNote(res, s);
+    const elsewhere = filteredOut ? [] : elsewhereNote(intel, res, s);
     out.push(...elsewhere);
     if (!filteredOut) out.push(...unboundNote(res.unbound, s));
+    if (!filteredOut && res.total && !CALLABLE_KINDS.has(s.kind)) out.push(...unreadNamedNote(intel, s, all, { includeTests: include_tests }));
     const gaps = parseGaps(intel, s);
     if (CALLABLE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'call') && all.total && !res.unbound?.total) {
-        out.push(completeNote(s.name, { gaps: gaps.length, includeTests: include_tests, elsewhere: elsewhere.length > 0, outside: intel.outsideNamed(s.name, all, { includeTests: include_tests }) }));
+        const outside = intel.outsideNamed(s, all, { includeTests: include_tests });
+        out.push(completeNote(s.name, { gaps: gaps.length, includeTests: include_tests, elsewhere: elsewhere.length > 0, outside: outside.n, near: outside.near }));
     }
     if (!filteredOut && (!kind || kind === 'all' || kind === 'call')) out.push(...await textOnlyNote(intel, s, { includeTests: include_tests }));
     out.push(...await signatureNote(intel, s));
@@ -1304,6 +1324,9 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
     return out.join('\n');
 }
 
+/** How many changed definitions change_impact looks for unseen uses of. */
+export const BLIND_LOOKED = 60;
+
 async function toolImpact(intel, { symbols = [], files = [], diff = false, depth = 3 }) {
     const seeds = new Set();
     const labels = [];
@@ -1325,9 +1348,18 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     for (const f of files) {
         const rows = intel.store.all(`SELECT s.id FROM symbols s JOIN files fl ON fl.id = s.file_id WHERE fl.path = ? AND (s.parent_id IS NULL OR s.kind IN ('method','function'))`, f.replace(/^\.\//, ''));
         for (const r of rows) seeds.add(r.id);
-        labels.push(f);
+        labels.push(rows.length ? f : `${f} (not in the index, or without definitions)`);
     }
-    if (!seeds.size) return 'Nothing to analyse: pass symbols, files, or diff:true (with uncommitted changes).';
+    const missing = files.filter(f => !intel.store.get('SELECT 1 FROM files WHERE path = ?', f.replace(/^\.\//, '')));
+    // what the diff takes away is no longer in the index: whether something still uses it is what check_changes finds
+    const gone = diff ? await checkChanges(intel, { tests: false }) : null;
+    const goneText = [...(gone?.removed ?? []).map(m => `    ${m.qname} (${m.path})${m.unexported ? ', no longer exported' : ''}: ${plural(m.total + m.imports.length, 'use')} left, the first at ${[...m.uses, ...m.imports].slice(0, 3).map(u => `${u.path}:${u.line}`).join(', ')}`),
+        ...(gone?.imports ?? []).map(m => `    ${m.path}: ${plural(m.total, 'import')} left, the first at ${m.sites.slice(0, 3).map(u => `${u.path}:${u.line}`).join(', ')}`)];
+    if (goneText.length) goneText.splice(0, goneText.length, `taken away by the diff and still used (${tn('check_changes')} lists it all):`, ...goneText.slice(0, 12), ...(goneText.length > 12 ? [`    … ${goneText.length - 12} more`] : []));
+    if (!seeds.size) {
+        if (goneText.length) return [`Impact of changing ${labels.join(', ')}`, ...goneText].join('\n');
+        return missing.length ? `Not in the index: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''} (no such file here, or not one it reads).` : diff && gone?.files ? 'The uncommitted changes touch no definition, and nothing they take away is still used.' : 'Nothing to analyse: pass symbols, files, or diff:true (with uncommitted changes).';
+    }
     const { nodes, fileLevel, truncated, overflow } = intel.dependents([...seeds], { depth, maxNodes: 400 });
     const direct = [], overrides = [], transitive = new Map();
     const tests = new Map();
@@ -1365,7 +1397,9 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     // 1. what has to change with a signature change: direct call sites and overrides
     const siteCount = direct.reduce((n, x) => n + Math.max(1, x.info.sites?.length ?? 0), 0);
     const examples = direct.filter(x => pathRank(x.s.path)).length;
-    out.push(`direct uses (update these if the signature or contract changes): ${plural(siteCount, 'site')} in ${plural(direct.length, 'function')}${examples ? ` (${examples} in examples/docs)` : ''}${truncated ? `; ${overflow} more dependents beyond the analysis limit (examples/docs first to be cut)` : ''}`);
+    const atModule = moduleUses.filter(([, info]) => info.depth === 1), moduleCount = atModule.reduce((n, [, info]) => n + Math.max(1, info.sites?.length ?? 0), 0);
+    out.push(...goneText);
+    out.push(`direct uses (update these if the signature or contract changes): ${plural(siteCount + moduleCount, 'site')}${direct.length || !moduleCount ? ` in ${plural(direct.length, 'function')}` : ''}${moduleCount ? `${direct.length ? ' and' : ''} at module level in ${plural(atModule.length, 'file')}` : ''}${examples ? ` (${examples} in examples/docs)` : ''}${truncated ? `; ${overflow} more dependents beyond the analysis limit (examples/docs first to be cut)` : ''}`);
     direct.sort((a, b) => pathRank(a.s.path) - pathRank(b.s.path) || b.info.conf - a.info.conf || a.s.path.localeCompare(b.s.path));
     let shown = 0;
     for (const { s, info } of direct) {
@@ -1413,14 +1447,15 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     } else out.push('tests: none found that reference the changed code (consider adding one).');
     // 4. what the index cannot see
     const blind = [];
-    for (const s of seedSyms.slice(0, 12)) {
+    for (const s of seedSyms.slice(0, BLIND_LOOKED)) {
         if (s.kind === 'field' || s.kind === 'property') blind.push(`${s.qname}: field/attribute uses are only partly indexed (untyped receivers) — grep "${s.name}"`);
         const u = intel.unboundFor(s.id);
         if (u.plausible.length) blind.push(`${s.qname}: ${u.plausible.length} same-name call site${u.plausible.length === 1 ? '' : 's'} with unknown receiver type in files that mention ${u.typeNames.length ? u.typeNames.join('/') : 'it'} — ${u.plausible.slice(0, 4).map(r => `${r.path}:${r.line}`).join(', ')}${u.plausible.length > 4 ? ', …' : ''}`);
         const sm = intel.stringMentions(s.id);
         if (sm.length) blind.push(`${s.qname}: named as a string (stub/spy/getattr) at ${sm.slice(0, 4).map(m => `${m.path}:${m.line}`).join(', ')}${sm.length > 4 ? `, … ${sm.length - 4} more` : ''}`);
     }
-    if (blind.length) { out.push('not visible to the index (check by hand):'); for (const b of blind) out.push(`    ${b}`); }
+    if (blind.length) { out.push('not visible to the index (check by hand):'); for (const b of blind.slice(0, 20)) out.push(`    ${b}`); if (blind.length > 20) out.push(`    … ${blind.length - 20} more (ask about fewer symbols at a time)`); }
+    if (seedSyms.length > BLIND_LOOKED) out.push(`what the index cannot see was looked for in the first ${BLIND_LOOKED} of the ${seedSyms.length} definitions, not in the rest`);
     const co = intel.coChange([...seedFiles]);
     if (co.length) out.push(`often changed together (git): ${co.map(c => `${c.file} (${c.together}/${c.of})`).join(', ')}`);
     // functions the history changed with these ones, wherever they are: a ranking of where else to look, not a finding
@@ -1428,7 +1463,7 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     if (coSyms.length) out.push(`past commits also changed, with ${seedSyms.length === 1 ? 'it' : 'these'} (likeliest first; a place to look, not a rule): ${coSyms.map(c => `${c.qname} ${c.path}:${c.start_line} (${c.together} of its ${plural(c.commits, 'commit')})`).join(', ')}`);
     const total = direct.length + overrides.length + inheritors.size + transTotal + moduleUses.length;
     const risk = impactRisk({ total, files: affectedFiles.size, blind: blind.length, exported: exported.length }).text;
-    out.push(`risk: ${risk} (${direct.length} direct, ${overrides.length} overrides, ${inheritors.size ? `${inheritors.size} inheriting subclasses, ` : ""}${transTotal} transitive, ${tests.size} test files)`);
+    out.push(`risk: ${risk} (${direct.length + atModule.length} direct, ${overrides.length} overrides, ${inheritors.size ? `${inheritors.size} inheriting subclasses, ` : ""}${transTotal} transitive, ${tests.size} test files)`);
     return out.join('\n');
 }
 
@@ -1476,6 +1511,7 @@ async function toolRename(intel, { symbol, new_name: newName, apply = false, min
     if (r.mentionsCut) left.push(`  the name was looked for in the first 400 of the ${r.mentionsCut} files that use the definition, not the rest`);
     if (left.length) out.push(`not edited — check these by hand:`, ...left);
     else out.push('Every use of the name the index or the text shows in the files that use it was bound and is in the edits.');
+    if (r.byShape) out.push(`An object literal passed where ${r.sym.owner ?? 'the type'} is expected, without naming it, is not seen here: the type checker finds those.`);
     if (r.applied) out.push(`Next: ${tn('check_changes')} verifies the result.`);
     return out.join('\n');
 }
@@ -1509,7 +1545,8 @@ export function formatCheck(r, { base = 'HEAD', files = null } = {}) {
     }
     for (const m of r.removed) {
         problems += m.total + m.imports.length;
-        out.push(`✗ ${m.qname} (${m.kind}, ${m.path}) was removed or renamed but is still used (${m.total}${m.imports.length ? ` + ${plural(m.imports.length, 'import')}` : ''}):`);
+        if (m.unexported) out.push(`✗ ${m.qname} of ${m.path} is no longer exported but still imported:`);
+        else out.push(`✗ ${m.qname} (${m.kind}, ${m.path}) was removed or renamed but is still used (${m.total}${m.imports.length ? ` + ${plural(m.imports.length, 'import')}` : ''}):`);
         for (const u of m.uses) out.push(`    ${u.path}:${u.line}${u.src_qname ? `  in ${u.src_qname}` : ''}${u.recv ? `  (${u.recv}.${m.qname.split('.').pop()})` : ''}`);
         if (m.total > m.uses.length) out.push(`    … ${m.total - m.uses.length} more`);
         for (const i of m.imports.slice(0, 6)) out.push(`    imported at ${i.path}:${i.line}`);
@@ -1688,7 +1725,7 @@ async function toolExplore(intel, { query = '', queries = null, symbols = [], pa
                 for (const m of modules.slice(0, Math.max(0, 8 - shown.length))) shown.push(`module level ${moduleSites(m.file, m.sites)}`);
                 const sites = code.reduce((n, x) => n + lines(x).length, 0) + modules.reduce((n, m) => n + new Set(m.sites).size, 0);
                 const fns = code.length + modules.length + more;
-                facts.push(`called by (${plural(fns, 'caller')}${sites > fns ? `, ${sites} call sites` : ''}${inTests ? `; ${inTests} more in tests, below` : ''}): ${shown.join('; ')}${fns > shown.length ? `; … (${tn('find_references')} for all)` : ''}`);
+                facts.push(`called by (${plural(fns, 'caller')}${sites > fns || more ? `, ${more ? 'at least ' : ''}${sites + more} call sites` : ''}${inTests ? `; ${inTests} more in tests, below` : ''}): ${shown.join('; ')}${fns > shown.length ? `; … (${tn('find_references')} for all)` : ''}`);
             } else if (why.startsWith('handles ')) facts.push(`called by: the web framework, for ${why.slice(8)}`);
             else if (inTests) facts.push(`called by: tests only (${inTests}, below)`);
             else if (!s.is_test) facts.push('called by: no bound callers (entry point, framework-invoked, or dynamic dispatch)');
@@ -1787,18 +1824,19 @@ function fileOutline(intel, rel, maxTokens = 1500) {
     const f = intel.store.get('SELECT lines, lang, is_test FROM files WHERE path = ?', rel);
     const depthOf = new Map();
     const out = [`${rel} — ${f.lang}, ${f.lines} lines, ${plural(rows.length, 'symbol')}${f.is_test ? ', test file' : ''}`];
-    const imports = intel.store.all('SELECT DISTINCT source FROM imports i JOIN files f ON f.id = i.file_id WHERE f.path = ? LIMIT 30', rel).map(r => r.source);
+    const imports = intel.store.all('SELECT DISTINCT source FROM imports i JOIN files f ON f.id = i.file_id WHERE f.path = ? AND source IS NOT NULL LIMIT 30', rel).map(r => r.source);
     if (imports.length) out.push(`imports: ${imports.join(', ')}`);
-    let budget = maxTokens * 4;
+    let budget = maxTokens * 4, nested = 0;
     for (const r of rows) {
         const d = r.parent_id != null ? (depthOf.get(r.parent_id) ?? 0) + 1 : 0;
         depthOf.set(r.id, d);
-        if (r.kind === 'field' && d > 1) continue;
+        if (r.kind === 'field' && d > 1) { nested++; continue; }
         const line = `${String(r.start_line).padStart(5)}-${String(r.end_line).padEnd(5)} ${'  '.repeat(d)}${describe(r)}`;
         budget -= line.length;
         if (budget < 0) { out.push(`… truncated (${rows.length} symbols); raise max_tokens`); break; }
         out.push(line);
     }
+    if (nested) out.push(`(${plural(nested, 'field')} of nested types not listed)`);
     return out.join('\n');
 }
 

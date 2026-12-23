@@ -4,12 +4,12 @@ const QUERY = `
 [(lambda_literal) (anonymous_function)] @scope
 (class_declaration (type_identifier) @name) @def.class
 (object_declaration (type_identifier) @name) @def.object
-(function_declaration (simple_identifier) @name (user_type (type_identifier) @type)) @def.function
+(function_declaration (simple_identifier) @name (user_type) @type) @def.function
 (function_declaration (simple_identifier) @name) @def.function
-(class_body (property_declaration (variable_declaration (simple_identifier) @name (user_type (type_identifier) @type))) @def.property)
+(class_body (property_declaration (variable_declaration (simple_identifier) @name (user_type) @type)) @def.property)
 (class_body (property_declaration (variable_declaration (simple_identifier) @name)) @def.property)
 (source_file (property_declaration (variable_declaration (simple_identifier) @name)) @def.variable)
-(class_parameter (binding_pattern_kind) (simple_identifier) @name (user_type (type_identifier) @type)) @def.property
+(class_parameter (binding_pattern_kind) (simple_identifier) @name (user_type) @type) @def.property
 (class_parameter (binding_pattern_kind) (simple_identifier) @name) @def.property
 (type_alias (type_identifier) @name) @def.type
 (enum_entry (simple_identifier) @name) @def.constant
@@ -22,15 +22,16 @@ const QUERY = `
 (annotation (user_type (type_identifier) @name)) @ref.decorator
 (annotation (constructor_invocation (user_type (type_identifier) @name))) @ref.decorator
 (value_argument (simple_identifier) @name) @ref.value
-(callable_reference (simple_identifier) @name) @ref.value
+(callable_reference . "::" (simple_identifier) @name) @ref.value
+(callable_reference (type_identifier) @recv (simple_identifier) @name) @ref.read
 
 (import_header) @import
 
-(property_declaration (variable_declaration (simple_identifier) @bind.name (user_type (type_identifier) @bind.type))) @bind
+(property_declaration (variable_declaration (simple_identifier) @bind.name (user_type) @bind.type)) @bind
 (property_declaration (variable_declaration (simple_identifier) @bind.name) (call_expression . (simple_identifier) @bind.call)) @bind
-(parameter (simple_identifier) @bind.name (user_type (type_identifier) @bind.type)) @bind
-(class_parameter (simple_identifier) @field.name (user_type (type_identifier) @field.type)) @field
-(class_body (property_declaration (variable_declaration (simple_identifier) @field.name (user_type (type_identifier) @field.type))) @field)
+(parameter (simple_identifier) @bind.name (user_type) @bind.type) @bind
+(class_parameter (simple_identifier) @field.name (user_type) @field.type) @field
+(class_body (property_declaration (variable_declaration (simple_identifier) @field.name (user_type) @field.type)) @field)
 (class_body (property_declaration (variable_declaration (simple_identifier) @field.name) (call_expression . (simple_identifier) @field.call)) @field)
 `;
 
@@ -96,6 +97,12 @@ export const kotlin = {
         return m ? m.namedChildren.filter(c => c.type === 'annotation').map(a => a.text.replace(/^@/, '').split('(')[0]).slice(0, 8) : [];
     },
     fileInfo,
+    // the type an extension function is declared for
+    extensionOf: (sig, name) => new RegExp(`\\bfun\\s+(?:<[^(]*?>\\s*)?([A-Za-z_][\\w.]*)(?:<[^(]*>)?\\??\\.${name}\\s*\\(`).exec(sig)?.[1].split('.').pop() ?? null,
+    nestedTypes: true,
+    typePaths: true,
+    // (`java.util.Date`: one node, its parts side by side)
+    typeQualifier: (name) => (name.parent?.type === 'user_type' ? name.parent.text.slice(0, name.startIndex - name.parent.startIndex).replace(/\s+/g, '').replace(/\.$/, '') || null : null),
     bodyField: null,
     signatureCleanup: (text) => text.replace(/\s*[{=].*$/s, ''),
 };

@@ -71,6 +71,22 @@ VIEWS.ripple = (() => {
             if (per < 15) r += (n.i % 2 ? 1 : -1) * Math.min(12, step * 0.28);
             n.r = r; n.x = center.x + Math.cos(n.a) * r; n.y = center.y + Math.sin(n.a) * r;
         }
+        // where each label goes: outside its node, and moved up or down where another already is
+        const taken = [];
+        for (const n of nodes) {
+            const ca = Math.cos(n.a), sa = Math.sin(n.a);
+            n.align = ca > 0.25 ? 'left' : ca < -0.25 ? 'right' : 'center';
+            n.lx = center.x + ca * (n.r + 12); n.ly = center.y + sa * (n.r + 12) + 4;
+            // no longer than the room up to the edge; the member alone where its whole name does not fit
+            const room = Math.min(34, Math.floor((n.align === 'left' ? w - n.lx : n.align === 'right' ? n.lx : 2 * Math.min(n.lx, w - n.lx)) / 6.7) - 1);
+            const short = n.name.length > room ? n.name.split(' · ')[0].split('.').pop() : n.name;
+            n.text = short.length > room ? short.slice(0, Math.max(3, room - 1)) + '…' : short;
+            if (n.depth > 1 || n.k === 'testfile') continue;
+            const wide = n.text.length * 6.7, from = n.align === 'left' ? n.lx : n.align === 'right' ? n.lx - wide : n.lx - wide / 2;
+            const hits = () => taken.some(b => Math.abs(b.y - n.ly) < 13 && from < b.to + 6 && b.from < from + wide + 6);
+            for (let i = 0; i < 12 && hits(); i++) n.ly += sa < 0 ? -13 : 13;
+            taken.push({ from, to: from + wide, y: n.ly });
+        }
     }
 
     function enter(model) {
@@ -102,7 +118,7 @@ VIEWS.ripple = (() => {
         const all = m.affected ?? (tot.callers + tot.overrides + tot.inheritors + tot.modules);
         hudEls.num.textContent = reached >= drawn.length ? fmt(all) + (m.truncated ? '+' : '') : fmt(reached);
         hudEls.unit.textContent = `affected symbols`;
-        const parts = [`${m.depth} level${m.depth === 1 ? '' : 's'} of callers`];
+        const parts = [`callers up to ${m.depth} level${m.depth === 1 ? '' : 's'} away`];
         if (tot.overrides) parts.push(plural(tot.overrides, 'override'));
         if (tot.inheritors) parts.push(plural(tot.inheritors, 'subclass', 'subclasses'));
         parts.push(plural(tot.tests, 'test file'));
@@ -190,13 +206,10 @@ VIEWS.ripple = (() => {
             c.globalAlpha = 1;
             // labels: the first ring when it is readable, and whatever is under the pointer
             if ((labelAll && n.depth <= 1 && n.k !== 'testfile') || n === hover || n === sel || (lit && lit.has(n) && n.depth <= 2 && lit.size < 8)) {
-                const ca = Math.cos(n.a), outward = n.r + 12;
                 c.globalAlpha = clamp(k * 1.5) * (on ? 0.95 : 0.25);
                 c.font = '11px ui-monospace,Menlo,monospace'; c.fillStyle = on ? COL.text : COL.mut;
-                c.textAlign = ca > 0.25 ? 'left' : ca < -0.25 ? 'right' : 'center';
-                const lx = center.x + Math.cos(n.a) * outward, ly = center.y + Math.sin(n.a) * outward + 4;
-                const text = n.name.length > 34 ? n.name.slice(0, 33) + '…' : n.name;
-                c.fillText(text, lx, ly);
+                c.textAlign = n.align;
+                c.fillText(n.text, n.lx, n.ly);
                 c.globalAlpha = 1;
             }
         }
@@ -296,7 +309,7 @@ VIEWS.ripple = (() => {
         else out.push(el('div', { class: 'note warn' }, 'No test found that references this code.'));
         if (m.blind.length) {
             out.push(el('h4', null, 'Not visible to the index'));
-            for (const b of m.blind) out.push(el('div', { class: 'note warn' }, b.kind === 'string' ? `${b.n} place${b.n === 1 ? '' : 's'} name${b.n === 1 ? 's' : ''} ${b.qname} in a string (stub, spy, getattr)` : `${b.n} same-name call${b.n === 1 ? '' : 's'} on a receiver of unknown type may reach ${b.qname}`));
+            for (const b of m.blind) out.push(el('div', { class: 'note warn' }, b.kind === 'unlooked' ? `Uses the index misses were ${b.qname}` : b.kind === 'string' ? `${b.n} place${b.n === 1 ? '' : 's'} name${b.n === 1 ? 's' : ''} ${b.qname} in a string (stub, spy, getattr)` : `${b.n} same-name call${b.n === 1 ? '' : 's'} on a receiver of unknown type may reach ${b.qname}`));
         }
         out.push(el('h4', null, 'Use'), el('p', null, 'Hover a node to light its path to the change. Click to pin, arrow keys to step, R to replay.'));
         out.push(el('ul', { class: 'sr' }, nodes.slice(0, 200).map(n => el('li', null, `${KIND[n.k]} ${n.name} ${n.path ? loc(n.path, n.line) : ''}`))));
