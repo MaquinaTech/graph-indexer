@@ -53,9 +53,16 @@ export function computeCentrality(store, { personalization = null, damping = 0.8
         rank = next;
     }
     if (personalization) return new Map(g.ids.map((id, i) => [id, rank[i]]));
-    // percentile normalization: robust to the heavy tail
+    // percentile normalization: robust to the heavy tail. Symbols of the same rank (everything nothing refers to, for
+    // one) share the middle of the places they take: which of them was indexed first says nothing about them
     const order = [...rank.keys()].sort((a, b) => rank[a] - rank[b]);
     const pct = new Map();
-    for (let r = 0; r < order.length; r++) pct.set(g.ids[order[r]], n > 1 ? r / (n - 1) : 1);
+    for (let r = 0; r < order.length;) {
+        let e = r;
+        while (e + 1 < order.length && rank[order[e + 1]] === rank[order[r]]) e++;
+        const v = n > 1 ? (r + e) / 2 / (n - 1) : 1;
+        for (let k = r; k <= e; k++) pct.set(g.ids[order[k]], v);
+        r = e + 1;
+    }
     return pct;
 }

@@ -155,9 +155,9 @@ test('Go: a local shadows the package function of the same name from its declara
     assert.ok(!at(refsTo('store/store.go:check'), 'store/store.go', 25), 'a local closure called');
 });
 
-test('Go: implicit implementations count promoted methods and aliases, and compare signatures', () => {
+test('Go: implicit implementations count promoted methods, compare signatures, and an alias is the type it names', () => {
     const impl = (i) => refsTo(i).filter(r => r.kind === 'inherit').map(r => r.src_qname).sort();
-    assert.deepEqual(impl('Handler'), ['Alias', 'Base', 'Engine']); // Alias = shop.Base
+    assert.deepEqual(impl('Handler'), ['Base', 'Engine']); // `type Alias = shop.Base` is Base, listed once (as go/types does)
     assert.deepEqual(impl('AdminHandler'), ['Plain']);
 });
 
@@ -173,7 +173,7 @@ test('Go: reopening the index keeps them', async () => {
     intel = new CodeIntel({ root });
     await intel.open();
     const impl = refsTo('Handler').filter(r => r.kind === 'inherit').map(r => r.src_qname).sort();
-    assert.deepEqual(impl, ['Alias', 'Base', 'Engine']);
+    assert.deepEqual(impl, ['Base', 'Engine']);
 });
 
 test('Go: a name declared again in an inner block does not erase the type it has outside, and table-driven tests are typed', async () => {

@@ -244,3 +244,9 @@ export function describeArity(r) {
     if (r.max === Infinity) return `${r.min}+`;
     return r.min === r.max ? String(r.min) : `${r.min}–${r.max}`;
 }
+
+/** What stands at each place of a pattern or a parameter list, up to a `..`: `_` is a place, though no named node. */
+export function placesOf(list) {
+    const places = list.children.filter(c => (c.isNamed ? !c.type.endsWith('comment') : c.type === '_')), rest = places.findIndex(c => c.type === 'remaining_field_pattern');
+    return rest < 0 ? places : places.slice(0, rest);
+}

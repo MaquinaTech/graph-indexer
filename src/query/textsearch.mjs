@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { withinRoot } from '../util/paths.mjs';
+import { wholeWord } from '../util/regex.mjs';
 import { gitListFiles, ownDirectories, underSkippedDir } from '../index/discover.mjs';
 
 const MAX_FILE_BYTES = 1_500_000;
@@ -98,10 +99,55 @@ export function findFiles(root, pattern, { path: prefix = null } = {}) {
     return listFiles(root).filter(p => (!pre || p === pre || p.startsWith(pre + '/')) && test(p)).sort();
 }
 
+const LITERAL_NODE = /string|comment|heredoc|char_literal|text_block|docstring/;
+// code inside a literal (`${f(x)}`, f"{f(x)}", "#{f(x)}"): not text
+const CODE_IN_LITERAL = /substitution|interpolat|embedded|format_expression/;
+
+/**
+ * Of matches the index has no reference for (`what: 'text'`), which are written inside a string or
+ * a comment: the syntax tree decides, since a line without a reference may still be code (a call
+ * into a library that the index does not keep). Sets `m.literal` on each; parses each file once.
+ */
+export async function markLiterals(intel, matches, { ident, maxFiles = 40 } = {}) {
+    if (!ident) return matches;
+    const { codeSpecForPath } = await import('../parse/languages.mjs');
+    const { prepareLanguage, parseSource } = await import('../parse/extract.mjs');
+    const byFile = new Map();
+    for (const m of matches) if (m.what === 'text' && m.code) (byFile.get(m.path) ?? byFile.set(m.path, []).get(m.path)).push(m);
+    let n = 0;
+    for (const [rel, ms] of byFile) {
+        if (++n > maxFiles) break;
+        const spec = codeSpecForPath(rel);
+        const lines = spec ? intel.fileLines(rel) : null;
+        if (!lines) continue;
+        let tree;
+        try { const { parser } = await prepareLanguage(spec); tree = parseSource(spec, parser, lines.join('\n')); } catch { continue; }
+        if (!tree) continue;
+        const word = new RegExp(`(?<![\\w$])${ident.replace(/[$]/g, '\\$&')}(?![\\w$])(\\s*\\()?`, 'g');
+        const inLiteral = (row, column) => {
+            let node = tree.rootNode.descendantForPosition({ row, column });
+            for (let d = 0; node && d < 6; d++, node = node.parent) {
+                if (CODE_IN_LITERAL.test(node.type)) return false;
+                if (LITERAL_NODE.test(node.type)) return true;
+            }
+            return false;
+        };
+        for (const m of ms) {
+            // every place the name stands on the line — where it is written as a call, those places —
+            // must be text: one occurrence in code makes the line code
+            const occ = [...(lines[m.line - 1] ?? '').matchAll(word)];
+            const at = occ.some(o => o[1]) ? occ.filter(o => o[1]) : occ;
+            m.literal = at.length > 0 && at.every(o => inLiteral(m.line - 1, o.index));
+        }
+        tree.delete?.();
+    }
+    return matches;
+}
+
 /** The identifier a pattern is about (`\bget\(` → get, `Reflector.get` → get), if any. */
 export function identifierOf(pattern, literal) {
     const src = literal ? pattern : pattern.replace(/\\[bBsSdDwW]/g, ' ').replace(/\\(.)/g, '$1').replace(/[()[\]{}^$*+?|]/g, ' ');
-    const words = src.split(/[^A-Za-z0-9_$]+/).filter(w => /^[A-Za-z_$][\w$]*$/.test(w));
+    const words = src.split(/[^\p{L}\p{N}_$]+/u).filter(w => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(w));
     return words.length ? words[words.length - 1] : null;
 }
 
@@ -114,23 +160,29 @@ function rank(p, isTest) {
 /**
  * @returns {{ error?: string, total: number, files: number, shown: object[], summary: object|null, truncated: boolean }}
  */
-export async function textSearch(intel, { pattern, path: prefix = null, literal = false, ignoreCase = false, limit = 60 }) {
+export async function textSearch(intel, { pattern, word = null, path: prefix = null, literal = false, ignoreCase = false, limit = 60, onlyFiles = null, contains = null, deadlineMs = null }) {
     let re;
     try {
-        const src = literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pattern;
-        re = new RegExp(src, ignoreCase ? 'i' : '');
+        // `word`: this exact name as a whole word (what the annotations are about too), whatever characters it has
+        const src = word != null ? wholeWord(word) : literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pattern;
+        re = new RegExp(src, (ignoreCase ? 'i' : '') + (word != null ? 'u' : ''));
     } catch (e) {
         return { error: `Invalid regular expression: ${e.message}. Pass literal: true to search for the text as is.` };
     }
     const root = intel.root;
     const pre = prefix ? String(prefix).replace(/^\.\//, '').replace(/^\/+/, '') : null;
-    const files = listFiles(root).filter(p => !pre || p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/') || p.startsWith(pre));
-    const indexed = new Map(intel.store.all('SELECT id, path, is_test FROM files').map(f => [f.path, f]));
+    // `onlyFiles`: the files to read, for a caller that knows which ones matter (no walk of the tree); `contains`: a text every
+    // match holds, so a file without it is not scanned; `deadlineMs`: stop reading files after this long (the
+    // answer is then a part of the matches: `partial`)
+    const files = onlyFiles ? [...onlyFiles] : listFiles(root).filter(p => !pre || p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/') || p.startsWith(pre));
+    const indexed = new Map(intel.store.all('SELECT id, path, is_test, parse_errors FROM files').map(f => [f.path, f]));
     const matches = [];
     let total = 0, nfiles = 0;
     const ctx = vm.createContext({ re, text: '' });
-    let budget = REGEX_BUDGET_MS;
+    let budget = REGEX_BUDGET_MS, partial = false;
+    const started = performance.now();
     for (const rel of files) {
+        if (deadlineMs != null && performance.now() - started > deadlineMs) { partial = true; break; }
         let text;
         try {
             if (!withinRoot(root, rel)) continue;
@@ -139,6 +191,7 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
             text = fs.readFileSync(path.join(root, rel), 'utf8');
         } catch { continue; }
         if (text.indexOf('\0') >= 0 && text.indexOf('\0') < 8000) continue; // binary
+        if (contains != null && !text.includes(contains)) continue; // what every match holds, checked without the guarded scan
         ctx.text = text;
         let scan;
         const t0 = performance.now();
@@ -156,11 +209,11 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
             if (matches.length < MAX_KEPT) matches.push({ path: rel, line: i + 1, text: scan.lines[i], fileId: f?.id ?? null, isTest: !!f?.is_test, code: !!f });
         }
     }
-    const ident = identifierOf(pattern, literal);
+    const ident = word ?? identifierOf(pattern, literal);
     // annotate: enclosing definition, and what an identifier match refers to
     const byFile = new Map();
     for (const m of matches) (byFile.get(m.path) ?? byFile.set(m.path, []).get(m.path)).push(m);
-    const summary = ident ? { ident, targets: new Map(), defs: 0, unbound: 0, text: 0, nonCode: 0 } : null;
+    const summary = ident ? { ident, targets: new Map(), defs: 0, unbound: 0, external: 0, text: 0, nonCode: 0 } : null;
     for (const [rel, ms] of byFile) {
         const f = indexed.get(rel);
         if (!f) { for (const m of ms) { m.what = 'file'; if (summary) summary.nonCode++; } continue; }
@@ -169,6 +222,8 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
             WHERE r.file_id = ? AND r.name = ?`, f.id, ident) : [];
         const refsAt = new Map();
         for (const r of refs) (refsAt.get(r.line) ?? refsAt.set(r.line, []).get(r.line)).push(r);
+        // uses the index proved to be of nothing in the repository (a library's method, a builtin)
+        const outside = new Set(ident ? intel.store.all('SELECT line FROM refs_unbound WHERE file_id = ? AND name = ?', f.id, ident).map(r => r.line) : []);
         // innermost definition around each matched line, ignoring ones that start on it (inline
         // classes, the def itself): one sweep over the definitions in start order, writing only the
         // matched lines, instead of every definition for every match
@@ -198,10 +253,11 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
                 continue;
             }
             if (rs.length) { m.what = 'unbound'; summary.unbound++; continue; }
+            if (outside.has(m.line)) { m.what = 'external'; summary.external++; continue; }
             m.what = COMMENT_LINE.test(m.text) ? 'comment' : 'text';
             summary.text++;
         }
     }
     matches.sort((a, b) => rank(a.path, a.isTest) + (a.code ? 0 : 1) - (rank(b.path, b.isTest) + (b.code ? 0 : 1)) || a.path.localeCompare(b.path) || a.line - b.line);
-    return { total, files: nfiles, shown: matches.slice(0, limit), all: matches, summary, truncated: total > limit, annotated: matches.length };
+    return { total, files: nfiles, shown: matches.slice(0, limit), all: matches, summary, truncated: total > limit, annotated: matches.length, partial };
 }

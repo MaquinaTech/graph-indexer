@@ -16,6 +16,7 @@ const SCALA_QUERY = `
 (call_expression function: (identifier) @name) @ref.call
 (call_expression function: (field_expression value: (_) @recv field: (identifier) @name)) @ref.call
 (call_expression function: (generic_function function: (identifier) @name)) @ref.call
+(field_expression value: (_) @recv field: (identifier) @name) @ref.read
 (instance_expression (type_identifier) @name) @ref.new
 (instance_expression (generic_type type: (type_identifier) @name)) @ref.new
 (extends_clause type: (type_identifier) @name) @ref.inherit
@@ -56,6 +57,7 @@ export const scala = {
     implicitThis: true,
     selfNames: ['this'],
     externalReceivers: new Set(['System', 'Math', 'Future', 'Option', 'Some', 'Seq', 'List', 'Map', 'Set', 'Vector', 'Array', 'println']),
+    wellKnown: (name, from) => from == null || /^(scala|java)\b/.test(from),
     builtinCalls: new Set(['println', 'print', 'require', 'assert', 'Some', 'None', 'Seq', 'List', 'Map', 'Set', 'Vector', 'Array', 'Option', 'Future']),
     testFile: /(^|\/)src\/test\/|(Spec|Test|Suite)\.scala$/,
     commentTypes: ['comment', 'block_comment'],

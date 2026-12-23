@@ -1,0 +1,379 @@
+[
+  {
+    "id": "qa-fzf-h1-calls-01",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "Find every place in the repository where the method `ColorPair.Merge` (declared in `src/tui/tui.go`, line 484) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Merge`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "src/result.go",
+          "line": 237
+        },
+        {
+          "path": "src/result.go",
+          "line": 239
+        },
+        {
+          "path": "src/tui/tui.go",
+          "line": 471
+        },
+        {
+          "path": "src/tui/tui.go",
+          "line": 477
+        }
+      ]
+    },
+    "meta": {
+      "target": "ColorPair.Merge",
+      "path": "src/tui/tui.go",
+      "line": 484,
+      "grepCallLines": 14,
+      "sameNameNoise": 10,
+      "testCalls": 0
+    }
+  },
+  {
+    "id": "qa-fzf-h1-calls-02",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "Find every place in the repository where the method `BorderShape.Visible` (declared in `src/tui/tui.go`, line 646) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Visible`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "src/options.go",
+          "line": 3909
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 1263
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 1265
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 1618
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 1622
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 1849
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 2499
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 2502
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 2711
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 2782
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 2919
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 3250
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 3767
+        }
+      ]
+    },
+    "meta": {
+      "target": "BorderShape.Visible",
+      "path": "src/tui/tui.go",
+      "line": 646,
+      "grepCallLines": 16,
+      "sameNameNoise": 3,
+      "testCalls": 0
+    }
+  },
+  {
+    "id": "qa-fzf-h1-calls-03",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "Find every place in the repository where the method `AtomicBool.Get` (declared in `src/util/atomicbool.go`, line 26) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Get`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "src/matcher.go",
+          "line": 200
+        },
+        {
+          "path": "src/matcher.go",
+          "line": 228
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 6615
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 6679
+        },
+        {
+          "path": "src/terminal.go",
+          "line": 6837
+        },
+        {
+          "path": "src/util/atomicbool_test.go",
+          "line": 6
+        },
+        {
+          "path": "src/util/atomicbool_test.go",
+          "line": 14
+        }
+      ]
+    },
+    "meta": {
+      "target": "AtomicBool.Get",
+      "path": "src/util/atomicbool.go",
+      "line": 26,
+      "grepCallLines": 61,
+      "sameNameNoise": 54,
+      "testCalls": 2
+    }
+  },
+  {
+    "id": "qa-fzf-h1-callers-01",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "I plan to change the behaviour of the method `Terminal.hasHeaderWindow` (declared in `src/terminal.go`, line 2492). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "src/terminal.go",
+          "start": 1603,
+          "end": 1640,
+          "name": "Terminal.extraLines",
+          "level": 1
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 1804,
+          "end": 1877,
+          "name": "Terminal.separatedByBorder",
+          "level": 1
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 2643,
+          "end": 3371,
+          "name": "Terminal.resizeWindows",
+          "level": 1
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 3765,
+          "end": 3808,
+          "name": "Terminal.resizeIfNeeded",
+          "level": 1
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 1642,
+          "end": 1647,
+          "name": "Terminal.MaxFitAndPad",
+          "level": 2
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 6576,
+          "end": 9017,
+          "name": "Terminal.Loop",
+          "level": 2
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 1773,
+          "end": 1778,
+          "name": "Terminal.separatorLength",
+          "level": 2
+        },
+        {
+          "path": "src/terminal.go",
+          "start": 5558,
+          "end": 5566,
+          "name": "Terminal.printAll",
+          "level": 2
+        }
+      ]
+    },
+    "meta": {
+      "target": "Terminal.hasHeaderWindow",
+      "path": "src/terminal.go",
+      "line": 2492,
+      "level1": 4,
+      "total": 8
+    }
+  },
+  {
+    "id": "qa-fzf-h1-callers-02",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "I plan to change the behaviour of the method `Chars.IsBytes` (declared in `src/util/chars.go`, line 179). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "src/algo/algo.go",
+          "start": 420,
+          "end": 472,
+          "name": "asciiFuzzyIndex",
+          "level": 1
+        },
+        {
+          "path": "src/algo/algo.go",
+          "start": 722,
+          "end": 959,
+          "name": "FuzzyMatchV2",
+          "level": 1
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 232,
+          "end": 237,
+          "name": "Chars.optionalRunes",
+          "level": 1
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 254,
+          "end": 256,
+          "name": "Chars.String",
+          "level": 1
+        },
+        {
+          "path": "src/algo/algo.go",
+          "start": 1022,
+          "end": 1101,
+          "name": "FuzzyMatchV1",
+          "level": 2
+        },
+        {
+          "path": "src/algo/algo.go",
+          "start": 1120,
+          "end": 1225,
+          "name": "exactMatchNaive",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 195,
+          "end": 197,
+          "name": "Chars.Runes",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 203,
+          "end": 230,
+          "name": "Chars.NumLines",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 239,
+          "end": 244,
+          "name": "Chars.Get",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 246,
+          "end": 251,
+          "name": "Chars.Length",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 339,
+          "end": 344,
+          "name": "Chars.ToString",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 348,
+          "end": 358,
+          "name": "Chars.ToRunes",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 360,
+          "end": 368,
+          "name": "Chars.CopyRunes",
+          "level": 2
+        },
+        {
+          "path": "src/util/chars.go",
+          "start": 370,
+          "end": 383,
+          "name": "Chars.Prepend",
+          "level": 2
+        },
+        {
+          "path": "src/options.go",
+          "start": 728,
+          "end": 821,
+          "name": "defaultOptions",
+          "level": 2,
+          "optional": true
+        },
+        {
+          "path": "src/options.go",
+          "start": 957,
+          "end": 965,
+          "name": "parseAlgo",
+          "level": 2,
+          "optional": true
+        }
+      ]
+    },
+    "meta": {
+      "target": "Chars.IsBytes",
+      "path": "src/util/chars.go",
+      "line": 179,
+      "level1": 4,
+      "total": 14
+    }
+  }
+]

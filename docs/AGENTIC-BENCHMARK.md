@@ -237,6 +237,152 @@ same tasks, run at the same time.
 
 ## Results
 
+### The review on a larger model, against a fixed reminder (2026-12-22): 102 tasks, 400 sessions
+
+Does the review below help Sonnet 5.6 too, and does what the index and the history know add anything to a reminder that knows nothing of the
+repository? **It helps, and what helps is the reminder. The index adds nothing to it, and the review as it was did worse than five fixed
+lines.** Since then graph-indexer says those five lines and nothing else. The protocol was fixed before the first session, and what changed later is at its end with the reason
+([bench/changes/PREREG-sonnet.md](../bench/changes/PREREG-sonnet.md)); the rows, the readings and the report are in
+[bench/changes/results/2026-12-22-sonnet](../bench/changes/results/2026-12-22-sonnet).
+
+**Setup.** Claude Code 2.1.354 with Sonnet 5.6 at medium effort, asked in the same way as in the test below, with the dependencies of 11 of the 17 repositories
+installed. 17 other public repositories (5 TypeScript, 4 Python, 2 Go, 2 Rust, JavaScript, Java, Kotlin, Swift) and 102 of their commits, later than what the model knows and drawn
+at random. Claude Code makes the change once (`cc`), and from where that session ends, on the same files, it goes on with each of three notices: what differs between them comes from the words.
+
+- `generic`: a [fixed reminder](../bench/changes/generic_stop.mjs) to go over the request, sentence by sentence, and over "tests for the new behaviour; the documents, translations,
+  changelogs and configuration that speak of what changed".
+- `review`: what graph-indexer said (commit fe59c03). The same, with that list cut to "any document you have opened that it leaves out of date" where there are a hundred commits to count, and then
+  what the history and the index name.
+- `wide`: the whole list, and then what the history and the index name.
+
+Opus 5.6 is given what each one did on top of the same change, unnamed, twice. It lists what a maintainer would still ask for in the change of `cc` (weight 2 if the merge would wait for it, 1 if
+not), which of those things each one settles, and what each one did that would have to be corrected.
+
+| 102 tasks | `generic` | `review` | `wide` |
+|---|---|---|---|
+| settled, of what was missing | **54 %** | 35 % | 47 % |
+| faults added, weight a task | 0.18 | 0.08 | 0.16 |
+| **net, over `cc`** | **+1.09** [+0.83, +1.36] | +0.75 [+0.53, +0.98] | +0.94 [+0.71, +1.19] |
+| **net, over `generic`** | | **−0.34** [−0.57, −0.11], p .011 | −0.15 [−0.29, −0.005], p .054 |
+| tasks better than `generic`, worse, the same | | 20, 44, 38 | 9, 19, 74 |
+| net over `generic` where the history or the index names something (44) | | −0.41 [−0.73, −0.09] | −0.23 [−0.52, +0.06] |
+| tasks in which it changed something | 72 | 53 | 68 |
+| cost of the session, over `cc` ($0.56) | ×1.17 | ×1.13 | ×1.18 |
+
+(Intervals: 95 %, resampling tasks; resampling whole repositories gives the same signs. p after Holm over the two.)
+
+- **Both questions have an answer** by the rule fixed beforehand. A review at the end helps Sonnet. The index adds nothing worth its cost: at best, `wide` is level with the reminder. The signs are the same in the first 50 tasks and in
+  the 52 added later (`review` −0.52 and −0.17, `wide` −0.15 and −0.14; the 52 would not decide by themselves), and without the five tasks whose `cc` session the clock stopped (−0.36 and −0.16).
+- **What `review` lacks is the list** that was [cut after the test below](#what-was-cut-after-the-test) to make it cheaper. After `generic` the sessions went on to 20 test files and 41
+  documents they had not touched; after `review`, to 2 and 26. With the list back (`wide`) the net is +0.20 [−0.01, +0.41] better. The cut saved 3 % of the cost of a session and was a mistake.
+- **What was missing is mostly small.** 400 of the 441 things listed would be mentioned and not hold the merge; 22 of the 102 tasks had one that would, in one reading or the other. Alone, Sonnet covers every file of the
+  commit in 85 % of the tasks, and touches tests in all 61 whose commit did.
+- **Installed as `init` left it** (`new`: a session of its own with the server, the instructions and `review`; 69 tasks) it cannot be told from Claude Code alone. Read by Haiku 5.5 in both orders: more complete
+  in 24 and less in 17 (+0.09 [−0.07, +0.25]), more correct in 18 and less in 20 (−0.03 [−0.19, +0.13]). By Opus 5.6 in one order, 43 of them: 18 and 9 (+0.21 [−0.02, +0.44]), 19 and 13 (+0.14
+  [−0.12, +0.40]). Cost ×1.05 [0.97, 1.13]. In 65 of the 69 sessions the agent asked the index nothing.
+- **More is touched than the maintainers touched**, with any of the three: of the files changed, the commit had 70 % of those of `cc`, and 65 to 67 % after a notice.
+- **The reader was checked.** In ten of its readings, drawn at random and set against the code, the 28 things it called missing were missing, the 45 it called settled were settled, and its 9 faults were
+  faults. The two readings of a task never took opposite sides between two notices.
+- **What it does not say.** How the whole install does with the reminder alone: that was not run. One model at one effort, headless, one request a session; no hidden tests; four repositories without their dependencies; 26 of the 69 pairs of `new` not read by Opus, because the money ran out;
+  in 33 tasks `cc` was paid by a plan and `new` by an API key. On Haiku 5.5 the reminder was compared only in development ([n1](#how-it-was-arrived-at-development-7-other-repositories)), where what the
+  repository knows did about half.
+
+### The review at the end of a change (final, 2026-12-22): 82 tasks, 328 sessions
+
+Does a change come out more complete with graph-indexer, and at least as right? The question is new here: the rounds below asked how an
+agent finds code. The protocol was fixed before the first session ([bench/changes/PREREG.md](../bench/changes/PREREG.md)); the rows, the readings with
+their reasons and the script that gives these figures are in [bench/changes](../bench/changes).
+
+**Setup.** Claude Code 2.1.354 with Haiku 5.5, headless, in the repository as it was before a real commit, with its history up to there and its
+own instructions. "This version" is the build of `7a14cdb`, whose review named what the history and the index point to; it no longer does (the test
+above). 14 public repositories created after the model's knowledge ends (4 TypeScript, 3 Python, 2 Go, 2 Rust, Java, Kotlin, Swift), chosen by a rule
+and never read or used while building this. 84 commits drawn at random, whatever they changed besides code (money ran out before the last two); the request is written from the commit by a model that is not
+shown its documents. Arms: Claude Code alone (`cc`, two sessions a task), an internal build of 3.3 (`8fddc62`, never published) as its `init --hooks` installs it, and this version as its
+`init` does.
+
+| 82 tasks | `cc` | internal build | this version | this version against `cc` |
+|---|---|---|---|---|
+| read blind: which change is more **complete** | | | 40 better, 15 worse, 27 even | **+0.29** [+0.14, +0.43], p .0004 |
+| read blind: which change is more **correct** | | | 36 better, 24 worse, 22 even | +0.16 [−0.01, +0.33], p .08 |
+| every file of the real commit covered, and tests if it had | 0.665 | 0.573 | 0.720 | +0.055 [−0.01, +0.12], p .16 |
+| tests touched, where the commit touched them (43) | 0.90 | 0.81 | **0.98** | +0.08 [+0.02, +0.16] |
+| documents and data files of the commit covered (34) | 0.41 | 0.30 | **0.60** | **+0.19** [+0.10, +0.30], p .0005 |
+| source files of the commit covered | 0.946 | 0.925 | 0.946 | 0.00 |
+| hidden tests of the commit all passed (20) | 0.65 | 0.60 | 0.75 | |
+| of the files touched, the share the commit touched | 0.886 | 0.876 | 0.763 | **−0.12** [−0.16, −0.08] |
+| cost of a session | $0.058 | $0.045 | $0.083 | ×1.42 [1.21, 1.70] |
+| … without the price step above 100,000 tokens | $0.038 | $0.035 | $0.049 | ×1.30 [1.21, 1.40] |
+| turns; wall clock | 24.1; 161 s | 23.1; 136 s | 30.5; 194 s | ×1.27; ×1.21 |
+
+(Intervals: 95 %, resampling tasks. Readings: Haiku 5.5, both orders, from −1 to +1.)
+
+- **The bar fixed beforehand was not met whole.** It asked for the first and the third row together, and the third could be chance. Where the real commit
+  changed documents or data (34 tasks) the whole change went from 0.29 to 0.44; where it did not (48), there was nothing to win (0.93 and 0.92).
+  That split was looked at afterwards.
+- **A stronger reader agrees.** Opus 5.5, with the code before the change at hand, read 28 of the pairs drawn at random, blind: more complete in 12
+  and less in 4, more correct in 9 and less in 4.
+- **The internal build made changes less complete than no tool at all**: −0.09 [−0.16, −0.03] on whole changes, p .015, and the blind readings lean the same way
+  (complete −0.11 [−0.26, +0.04], correct −0.12 [−0.28, +0.04]), for 0.78 of the cost. This version against it: whole changes +0.15 [+0.07, +0.22],
+  p .001; read blind, more complete in 41 and less in 13 (+0.33 [+0.19, +0.47], p < .0001), more correct in 33 and less in 16 (+0.19 [+0.04, +0.34], p .02);
+  and 1.82 times its cost [1.50, 2.22].
+  Looked at afterwards: hiding a project's `AGENTS.md` (see the CHANGELOG; 29 tasks) is not what did it, the drop was larger where there was a
+  `CLAUDE.md` and nothing was hidden (36 tasks, 0.64 to 0.44).
+- **What it costs.** A quarter more turns, at the end, when the context is longest. And more documents than the maintainers touched: 49 in 82
+  sessions against 14 a round of `cc`. 17 of the 49 were touched before the review spoke, 7 were named by it, and 25 came after its general
+  reminder.
+- **Questions about structure are still answered from the index.** With the new instructions Haiku answered the 11 nestjs questions of `qa-nestjs-r7`
+  exactly, one session each (`rq1`): 1.3 calls to the index and 0.1 greps a question. To write a change it seldom asks: in 7 of these 82 sessions, against
+  67 of 83 with the internal build.
+- **The model and the way of working are one of each**: Haiku 5.5, headless, one request a session. Nothing here says how much a larger model gains.
+
+#### What was cut after the test
+
+After it the review asked for less: the table above is of the text before the cut. **Measured afterwards on Sonnet 5.6, the cut made it worse**
+([102 tasks](#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)), and neither text is in the product any more. The reasons there were came from
+the transcripts of those 82 sessions, and of the 100 of `n1` below that had the review or its reminder.
+
+- After the review spoke a session took 6.3 more turns, and half of what they cost was reading the session again, once a turn. 14 % went to turns that
+  printed the diff the agent had just written. The sessions that printed it corrected their code no more often than the others (46 of 127, 19 of 51), so
+  it was no longer asked for.
+- 17 % went to documents nobody had named. Read blind, the changes that touched one the commit had not were the more complete ones in 16 and the less in 7
+  (8 even), and about as right (better in 8, worse in 11, even in 12): more documents than the maintainers touched is mostly not a fault, so what is cut is the search. Leaving
+  apart one catalog, 10 of the 11 that were in the commit had been opened before the review spoke: it asked from then on about the documents the agent had opened, and
+  named the ones the history points to. The general reminder of tests, documents, translations and changelogs stayed where there were fewer than 100
+  commits to count, since there it was all there was to say.
+- In one session that reminder found what the history should have named: 40 translations of one text. Commits over more than 25 files were not counted, and
+  those were such. The languages of one text counted as one file from then on
+  ([on past commits](BENCHMARKS.md#what-a-change-leaves-out-the-rules-on-past-commits)).
+
+#### How it was arrived at (development, 7 other repositories)
+
+Haiku 5.5, real commits of repositories created after the model's knowledge, the same way of asking and reading. These rounds were
+looked at while the product changed, so they are not a proof; they are why it is as it is.
+
+| round | tasks | build | against Claude Code alone |
+|---|---|---|---|
+| c1 | 24, whose commit changed documents or data | everything the internal build installs, and a first review at the end | documents and data covered .20 → .63; blind reading: complete +.04, **correct −.42 [−.67, −.15]** |
+| m1 | 28 drawn at random | the same with a command that ran the tests, recommended by the instructions | documents and data .30 → .64, cost ×0.62; **tests written where the commit had some .75 → .35**; correct −.18 [−.46, +.11] |
+| n1 | 50 | `G`: only a reminder at the end, the same words without anything of the repository | whole change .34 → .48, documents and data .42 → .67, tests .76 → .82; complete +.22 [.00, .45], correct −.03 |
+| n1 | 50 | `S`: only the review at the end, with what the repository knows | whole change .34 → **.54** [+.10, +.32], documents and data .42 → **.81**, tests .76 → **.95**; complete **+.28 [.08, .47]**, correct +.08; cost ×1.37 |
+| n1 | 50 | the whole new install: that review, the server, the shorter instructions | whole change .34 → .50, documents and data .42 → .73, tests .76 → .89; complete +.28 [.07, .48], correct +.01; cost ×1.57 |
+| n1 | 22 | `R`: a reviewer sub-agent with a fresh context at the end | worse than `S`: complete −.32, documents and data .49 against .84, cost ×1.41 |
+
+- **What the internal build put in front of the agent made its code less right.** Four readers of a stronger model (Opus 5.5) with the code
+  before the change at hand read the 24 pairs of c1 without knowing which was which: on what is correct the tool was better in 2,
+  plain Claude Code in 10, neither in 12; Haiku's reading had never given the opposite verdict. What they pointed at: the second
+  constructor, the other way into the same behaviour, the rule that a later one overrides. Why is not proved; the sessions
+  began from the map and from `explore`, and in m1 read a quarter less text before their first edit. So nothing speaks now until
+  the change is written.
+- **Half of the gain is being asked, half is what the repository knows.** The reminder alone does part of it (`G`); the facts add the
+  tests and the documents (`S`). That is Haiku 5.5; on Sonnet 5.6 the facts added nothing, and there is one text for every model.
+- **A measure can hide the harm it does not look at.** "Complete change" first left tests apart, and went up in the round where the
+  agents stopped writing them. The blind reading showed it.
+- **Tried and left out**: a command that runs the tests a change can reach and compares with the code before it (told of it, the agents wrote
+  fewer tests; an independent review found 15 ways for it to say something false; and in 16 plain sessions whose tests could be run it had
+  nothing to find, few to settle it: in the final test 10 of the 50 plain sessions that could be graded fail a test of the commit that
+  passed before); past commits like the task as a starting point (the first one right in 16 %); duplicated functions (0.5–5 % of
+  callables); texts taken out of the code that documents still say (right in 3 of 5, spoke in 5 commits of 150).
+
 Four rounds (88 tasks, 359 graded runs), two later comparisons on earlier tasks (83 runs), a
 round of delegated questions on 24 new ones (72 runs), rounds of real Claude Code sessions, and
 a round against three other tools (215 runs), two pilots on issues (94 runs) and a pilot of two
@@ -307,6 +453,101 @@ models (128 runs). In short:
   issue with the rules alone, and none with graph-indexer; on the 24 delegated questions every
   arm missed 4, all of them two-level caller questions. In real sessions the usual model without
   graph-indexer missed 3 of 12 questions, all two-level caller questions, and with it none.
+
+### A local model on a Mac mini, six setups (g33n, 2026-12-12 to 19): 36 tasks, 216 sessions
+
+Claude Code driven by Gemma 4 26B-A4B (4-bit, MLX) on a Mac mini M2 with 24 GB: 19 code questions (nestjs, caddy), 11 refactors over several files
+(nestjs, caddy) and 6 issues newer than the model (sqlglot). One session per task and arm, 90 minutes at most, each tool as its own installer leaves
+it. graph-indexer is a build of 3.3 of 2026-12-10 (`a849d40`), without the work on the five languages that came after.
+
+| arm | solved (36) | questions (19) | F1 of the questions | refactors (11) | issues (6) | median minutes | median input tokens |
+|---|---|---|---|---|---|---|---|
+| graph-indexer | **22** | **16** | **0.92** | 6 | 0 | **12** | **566k** |
+| zvec-grep 0.3.1 | 21 | 13 | 0.77 | **8** | 0 | 42 | 926k |
+| CodeGraph 1.6.7 | 16 | 11 | 0.88 | 5 | 0 | 19 | 685k |
+| Claude Code alone | 16 | 11 | 0.74 | 5 | 0 | 18 | 972k |
+| codebase-memory-mcp 0.13.0 | 15 | 11 | 0.71 | 4 | 0 | 34 | 877k |
+| Serena 2.1.0 | 7 | 4 | 0.42 | 3 | 0 | 30 | 962k |
+
+- **It points one way and does not prove it.** Against Claude Code alone, graph-indexer solved 8 tasks the other did not and missed 2 the other solved
+  (exact McNemar, p .11). Against zvec-grep it is a tie (6 and 5), and zvec-grep solved more refactors. With one run per task, one or two tasks are noise.
+- The issues tell nothing apart: nobody solved any.
+- Fourteen sessions ended because the model wrote a tool call as text (1 of Claude Code alone, 2 of graph-indexer, 2 of CodeGraph, 3 of each of the others), and count as failures.
+  Serena gives its line numbers from 0 and the model copied them: two of its questions would be right one line further on.
+- Claude Code updated itself during the week (2.1.346 to 2.1.353), alike in every arm.
+
+### Finding the files a change will touch, nine setups (ext1, 2026-12-21): 160 tasks, 1,420 sessions
+
+Claude Code with Haiku 5.5 gets the request of a real commit in one of eight public repositories it does not know, and says which files it would change. Acc@5: one of the first
+five is right. An internal build of 3.3 (`8fddc62`). The protocol was fixed beforehand.
+
+| arm | Acc@5 | against Claude Code alone [95 %] | cost of a session [95 %] | sessions that called the tool |
+|---|---|---|---|---|
+| claude-context | **81.3 %** | +7.5 [3.1, 12.5] | ×1.01 [0.97, 1.06] | 1 % |
+| CodeGraphContext (140 tasks) | 78.6 % | 0.0 [−5.7, 5.7] | ×1.07 [1.02, 1.12] | 0 % |
+| graph-indexer | 77.5 % | +3.8 [−2.5, 10.0] | **×0.91** [0.85, 0.97] | 97 % |
+| codebase-memory-mcp 0.13.0 | 75.0 % | +1.3 [−3.8, 6.3] | ×1.03 [0.99, 1.07] | 4 % |
+| Serena 2.1.0 | 74.4 % | +0.6 [−4.4, 5.6] | ×1.13 [1.07, 1.19] | 74 % |
+| zvec-grep 0.3.1 | 74.4 % | +0.6 [−5.0, 6.3] | ×0.99 [0.94, 1.05] | 36 % |
+| Claude Code alone | 73.8 % | | $0.0075 | |
+| Claude Code's LSP plugin | 73.8 % | 0.0 [−5.0, 5.0] | ×0.99 [0.95, 1.04] | 0 % |
+| CodeGraph 1.6.7 | 67.5 % | −6.3 [−12.5, 0.0] | ×1.21 [1.14, 1.29] | 82 % |
+
+- **No tool is shown to find the files better than Claude Code alone.** The only significant difference is that of claude-context, whose tool was called in 2 of its 160
+  sessions: it cannot be the tool, and it says how much noise there is.
+- **graph-indexer makes the session 9 % cheaper**, and against CodeGraph it is right in more tasks (+10.0 points, p .037 after Holm) and costs 25 % less.
+- A fault of the harness deleted the instructions two of the arms had installed in two of the repositories; both were run again in every arm. With the first sessions instead, graph-indexer is at −1.9
+  [−8.1, 4.4] against Claude Code alone and ×0.92 of its cost, and its lead over CodeGraph does not outlive the correction (+7.5, p .30).
+- CodeGraphContext could not index the largest repository (31 GB of memory after 66 minutes). Six sessions of zvec-grep were cut at ten minutes.
+
+### Exact uses and callers, five languages, four setups (q33, 2026-12-23): 40 questions, 304 sessions
+
+Claude Code 2.1.357 with Haiku 5.5 on the ten repositories of [the arena](BENCHMARKS.md#the-arena-of-2026-12-23-seven-tools-ten-repositories), none of them used to build
+graph-indexer. Four questions in each: two ask for every use of a function or method, two for its callers and the callers of those. They were drawn at random and answered by the
+compiler or type checker of the language ([`gen-qa-judge.mjs`](../bench/agentic/gen-qa-judge.mjs), [`qa-arena.json`](../bench/agentic/tasks/qa-arena.json)), and fixed, with the
+protocol, before any session: one run of everything, a second if the first cost $7 or less, and *questions answered exactly* as the first measure. graph-indexer is the code of 3.3.0 but for
+one sentence of `call_graph`, below.
+
+**Four questions turned out not to measure anything.** In clash-verge-rev, the project's own `CLAUDE.md` asks Anthropic's models to stop any contribution task, and Haiku declined the two
+that say "I plan to change…" in 7 of 8 sessions. In termux-app and jadx, one question each has uses in test files the judge did not read, and every setup lost it for listing them.
+All four were found after the first run, were left out of the second, and are counted in the first table only. In one of
+them (clash-verge-rev) only one session did not decline, CodeGraph's, and it answered exactly.
+
+First run, the 40 questions as fixed (160 sessions):
+
+| setup | exact | mean F1 | cost of a session | time | called the tool |
+|---|---|---|---|---|---|
+| graph-indexer 3.3.0 | 34 of 40 | .918 | $0.0053 | 10.1 s | 38 |
+| codebase-memory-mcp 0.13.0 | 34 of 40 | .908 | $0.0084 | 20.9 s | 9 |
+| CodeGraph 1.6.7 | 31 of 40 | **.930** | $0.0096 | 23.0 s | 14 |
+| Claude Code alone | 31 of 40 | .909 | $0.0078 | 20.4 s | |
+
+Both runs, the 36 valid questions (288 sessions, 72 per setup):
+
+| setup | exact | mean F1 | cost of a session | time | tokens | called the tool |
+|---|---|---|---|---|---|---|
+| graph-indexer 3.3.0 | 67 | .995 | **$0.0053** | **9.7 s** | **120k** | 72 |
+| codebase-memory-mcp 0.13.0 | **68** | .987 | $0.0088 | 22.1 s | 207k | 19 |
+| CodeGraph 1.6.7 | 63 | .984 | $0.0098 | 23.5 s | 221k | 26 |
+| Claude Code alone | 61 | .979 | $0.0081 | 21.9 s | 191k | |
+
+| graph-indexer against | only it exact | only the other | p (McNemar, Holm) | cost [95 %] | time [95 %] |
+|---|---|---|---|---|---|
+| Claude Code alone | 9 | 3 | .44 | ×0.68 [0.61, 0.76] | ×0.48 [0.41, 0.56] |
+| CodeGraph | 7 | 3 | .69 | ×0.56 [0.51, 0.62] | ×0.45 [0.38, 0.53] |
+| codebase-memory-mcp | 4 | 5 | 1 | ×0.62 [0.57, 0.68] | ×0.48 [0.41, 0.55] |
+
+(Cost and time: ratio of paired geometric means, as the protocol says, with a bootstrap over the questions. In the first run alone the cost against Claude Code is ×0.70 and in the second ×0.67.)
+
+- **No difference in exact answers is shown.** With grep and a few reads Haiku answers most of these questions, so there is little to gain in accuracy. The p counts both runs of a question as separate; with each
+  run alone it is no smaller than .38.
+- **The cost and the time are lower, by a wide margin and in both runs.** The agent asks graph-indexer once or twice and writes the answer; CodeGraph was called in 36 % of its sessions and codebase-memory-mcp in 26 %, and
+  their instructions and tools are paid for in all of them.
+- Five of graph-indexer's sessions were not exact. Four are the same two questions in both runs. In yt-dlp it lists a base class's method that reaches the caller by overriding, which pyright does
+  not count. In stable-diffusion-webui it missed a caller of a caller (`modules.sd_vae.refresh_vae_list()`, a module imported inside the function) **and called the list complete**: `call_graph` checked only
+  the first level. That sentence was corrected after the round, in the version published, and the answer now lists the call it cannot bind; nothing else changed and the sessions were not run again.
+- Not in this round: Serena. The sessions loaded the machine owner's general instructions for Claude Code (language and way of working, nothing about these tools), alike in every setup.
+- From this round on, CodeGraph's and codebase-memory-mcp's installer, index, server and hooks run in the benchmarks' sandbox. In earlier rounds only the agent's shell did.
 
 ### Issues as written: `explore` offline and in real sessions (issue1p, issue2): 47 tasks, 94 runs
 
@@ -1403,10 +1644,22 @@ tens of dollars, billed to the account the `claude` CLI is logged in with (a sub
 or `ANTHROPIC_API_KEY`); the runs are graded where they ran, since the answers and edits stay in
 the work area.
 
-**Against other tools (protocol item 10).** Install the pinned builds as
-[BENCHMARKS.md](BENCHMARKS.md#the-arena-other-tools-measured-the-same-way) says (CodeGraph and
-codebase-memory-mcp under `bench/arena/.tools`; Serena with
-`python3 -m venv $GI_AGENTIC_WORK/tools/serena-venv && $GI_AGENTIC_WORK/tools/serena-venv/bin/pip install serena-agent==1.7.0 uv`),
+**Against other tools (protocol item 10).** Install the builds `competitors.mjs` names, each as its
+own documentation does, into `bench/arena/.tools` (git-ignored) and `$GI_AGENTIC_WORK/tools`
+(`--ignore-scripts` for the npm packages whose scripts are not needed; the checksums or provenance
+below are checked, not assumed):
+
+```sh
+npm i --prefix bench/arena/.tools/codegraph --ignore-scripts @colbymchenry/codegraph@1.6.7   # npm audit signatures
+# codebase-memory-mcp 0.13.0: darwin-arm64 tarball and checksums.txt of the v0.13.0 release into bench/arena/.tools/cbm,
+# shasum -a 256 -c --ignore-missing checksums.txt, tar xzf into bench/arena/.tools/cbm/x
+npm i --prefix bench/arena/.tools/zvec --ignore-scripts @zvec/zvec-grep@0.3.1 @zvec/zvec-grep-darwin-arm64@0.3.1
+ZG_INSTALL_ACCELERATOR=cpu node bench/arena/.tools/zvec/node_modules/@zvec/zvec-grep/install.cjs  # the postinstall: verifies and copies the payload
+python3.12 -m venv $GI_AGENTIC_WORK/tools/serena-venv-2.1.0
+$GI_AGENTIC_WORK/tools/serena-venv-2.1.0/bin/pip install --only-binary=:all: --no-binary=proxy_tools serena-agent==2.1.0 uv
+GOBIN=$GI_AGENTIC_WORK/tools/gopls-bin go install golang.org/x/tools/gopls@latest              # Serena's Go server
+```
+
 then:
 
 ```sh

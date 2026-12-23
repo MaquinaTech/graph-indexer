@@ -1,0 +1,623 @@
+======== report.py sonnet tasks/sonnet.json --pairs cc:generic,cc:review,cc:wide,generic:review,generic:wide --forks generic,review,wide
+
+tasks 102 sessions {'cc': 102, 'generic': 102, 'new': 69, 'review': 102, 'wide': 102} | cut by the clock or the money {'cc': 5, 'generic': 5, 'new': 3, 'review': 5, 'wide': 5} | installer failed {}
+tasks with every session 102 of 17 repositories
+                      cc   generic    review      wide
+whole             0.8529    0.8824    0.8725    0.8922
+tests             1.0000    1.0000    1.0000    1.0000
+complete          0.8529    0.8824    0.8725    0.8922
+companions        0.8417    0.9083    0.8750    0.9167
+companionsAll     0.8000    0.8667    0.8333    0.9000
+source            0.9616    0.9665    0.9665    0.9665
+recall            0.9420    0.9551    0.9502    0.9570
+precision         0.7049    0.6591    0.6658    0.6533
+extraDocs         0.6961    1.0980    0.9412    1.1569
+nothing           0.0000    0.0000    0.0000    0.0000
+cost              0.5619    0.6569    0.6352    0.6611
+flat              0.0000    0.0000    0.0000    0.0000
+turns            17.3922   20.4902   19.9020   20.6275
+wall            287.6745  328.0255  315.3520  333.8980
+
+--- generic against cc
+  whole          n 102  0.8529 -> 0.8824  +0.029 [+0.000, +0.069] by repository [+0.000, +0.059] p 0.2454
+  tests          n  61  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n 102  0.8529 -> 0.8824  +0.029 [+0.000, +0.069] by repository [+0.000, +0.059] p 0.2454
+  companions     n  30  0.8417 -> 0.9083  +0.067 [+0.000, +0.167] by repository [+0.000, +0.167] p 0.5071
+  companionsAll  n  30  0.8000 -> 0.8667  +0.067 [+0.000, +0.167] by repository [+0.000, +0.167] p 0.5071
+  source         n 102  0.9616 -> 0.9665  +0.005 [+0.000, +0.015] by repository [+0.000, +0.015] p 1.0000
+  recall         n 102  0.9420 -> 0.9551  +0.013 [+0.000, +0.029] by repository [+0.000, +0.028] p 0.2454
+  precision      n 102  0.7049 -> 0.6591  -0.046 [-0.068, -0.027] by repository [-0.068, -0.026] p 0.0002
+  extraDocs      n 102  0.6961 -> 1.0980  +0.402 [+0.265, +0.549] by repository [+0.225, +0.627] p 0.0002
+  nothing        n 102  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n 102  0.5619 -> 0.6569  x+1.169 [+1.151, +1.188] by repository [+1.138, +1.200]
+  turns          n 102  17.3922 -> 20.4902  x+1.178 [+1.161, +1.196] by repository [+1.153, +1.205]
+  wall           n 102  287.6745 -> 328.0255  x+1.140 [+1.100, +1.194] by repository [+1.077, +1.217]
+
+--- review against cc
+  whole          n 102  0.8529 -> 0.8725  +0.020 [+0.000, +0.049] by repository [+0.000, +0.049] p 0.4911
+  tests          n  61  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n 102  0.8529 -> 0.8725  +0.020 [+0.000, +0.049] by repository [+0.000, +0.049] p 0.4911
+  companions     n  30  0.8417 -> 0.8750  +0.033 [+0.000, +0.100] by repository [+0.000, +0.118] p 1.0000
+  companionsAll  n  30  0.8000 -> 0.8333  +0.033 [+0.000, +0.100] by repository [+0.000, +0.118] p 1.0000
+  source         n 102  0.9616 -> 0.9665  +0.005 [+0.000, +0.015] by repository [+0.000, +0.015] p 1.0000
+  recall         n 102  0.9420 -> 0.9502  +0.008 [+0.000, +0.021] by repository [+0.000, +0.021] p 0.4911
+  precision      n 102  0.7049 -> 0.6658  -0.039 [-0.057, -0.023] by repository [-0.059, -0.021] p 0.0002
+  extraDocs      n 102  0.6961 -> 0.9412  +0.245 [+0.137, +0.363] by repository [+0.127, +0.382] p 0.0002
+  nothing        n 102  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n 102  0.5619 -> 0.6352  x+1.130 [+1.115, +1.146] by repository [+1.109, +1.152]
+  turns          n 102  17.3922 -> 19.9020  x+1.144 [+1.128, +1.162] by repository [+1.122, +1.169]
+  wall           n 102  287.6745 -> 315.3520  x+1.096 [+1.064, +1.141] by repository [+1.052, +1.158]
+
+--- wide against cc
+  whole          n 102  0.8529 -> 0.8922  +0.039 [+0.010, +0.078] by repository [+0.010, +0.078] p 0.1265
+  tests          n  61  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n 102  0.8529 -> 0.8922  +0.039 [+0.010, +0.078] by repository [+0.010, +0.078] p 0.1265
+  companions     n  30  0.8417 -> 0.9167  +0.075 [+0.000, +0.175] by repository [+0.000, +0.172] p 0.2582
+  companionsAll  n  30  0.8000 -> 0.9000  +0.100 [+0.000, +0.233] by repository [+0.000, +0.188] p 0.2582
+  source         n 102  0.9616 -> 0.9665  +0.005 [+0.000, +0.015] by repository [+0.000, +0.015] p 1.0000
+  recall         n 102  0.9420 -> 0.9570  +0.015 [+0.002, +0.032] by repository [+0.002, +0.030] p 0.1265
+  precision      n 102  0.7049 -> 0.6533  -0.052 [-0.073, -0.032] by repository [-0.073, -0.031] p 0.0002
+  extraDocs      n 102  0.6961 -> 1.1569  +0.461 [+0.294, +0.647] by repository [+0.284, +0.667] p 0.0002
+  nothing        n 102  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n 102  0.5619 -> 0.6611  x+1.177 [+1.154, +1.202] by repository [+1.144, +1.208]
+  turns          n 102  17.3922 -> 20.6275  x+1.186 [+1.166, +1.208] by repository [+1.159, +1.215]
+  wall           n 102  287.6745 -> 333.8980  x+1.161 [+1.099, +1.249] by repository [+1.083, +1.255]
+
+--- review against generic
+  whole          n 102  0.8824 -> 0.8725  -0.010 [-0.029, +0.000] by repository [-0.029, +0.000] p 1.0000
+  tests          n  61  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n 102  0.8824 -> 0.8725  -0.010 [-0.029, +0.000] by repository [-0.029, +0.000] p 1.0000
+  companions     n  30  0.9083 -> 0.8750  -0.033 [-0.100, +0.000] by repository [-0.107, +0.000] p 1.0000
+  companionsAll  n  30  0.8667 -> 0.8333  -0.033 [-0.100, +0.000] by repository [-0.107, +0.000] p 1.0000
+  source         n 102  0.9665 -> 0.9665  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n 102  0.9551 -> 0.9502  -0.005 [-0.015, +0.000] by repository [-0.015, +0.000] p 1.0000
+  precision      n 102  0.6591 -> 0.6658  +0.007 [-0.011, +0.025] by repository [-0.011, +0.023] p 0.4674
+  extraDocs      n 102  1.0980 -> 0.9412  -0.157 [-0.275, -0.039] by repository [-0.294, -0.039] p 0.0150
+  nothing        n 102  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n 102  0.6569 -> 0.6352  x+0.967 [+0.954, +0.979] by repository [+0.956, +0.976]
+  turns          n 102  20.4902 -> 19.9020  x+0.971 [+0.958, +0.984] by repository [+0.959, +0.982]
+  wall           n 102  328.0255 -> 315.3520  x+0.961 [+0.931, +0.986] by repository [+0.928, +0.986]
+
+--- wide against generic
+  whole          n 102  0.8824 -> 0.8922  +0.010 [+0.000, +0.029] by repository [+0.000, +0.029] p 1.0000
+  tests          n  61  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n 102  0.8824 -> 0.8922  +0.010 [+0.000, +0.029] by repository [+0.000, +0.029] p 1.0000
+  companions     n  30  0.9083 -> 0.9167  +0.008 [+0.000, +0.025] by repository [+0.000, +0.021] p 1.0000
+  companionsAll  n  30  0.8667 -> 0.9000  +0.033 [+0.000, +0.100] by repository [+0.000, +0.086] p 1.0000
+  source         n 102  0.9665 -> 0.9665  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n 102  0.9551 -> 0.9570  +0.002 [+0.000, +0.006] by repository [+0.000, +0.006] p 1.0000
+  precision      n 102  0.6591 -> 0.6533  -0.006 [-0.018, +0.005] by repository [-0.020, +0.006] p 0.3402
+  extraDocs      n 102  1.0980 -> 1.1569  +0.059 [-0.069, +0.216] by repository [-0.069, +0.216] p 0.5861
+  nothing        n 102  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n 102  0.6569 -> 0.6611  x+1.006 [+0.992, +1.023] by repository [+0.997, +1.017]
+  turns          n 102  20.4902 -> 20.6275  x+1.007 [+0.995, +1.019] by repository [+0.996, +1.018]
+  wall           n 102  328.0255 -> 333.8980  x+1.018 [+0.986, +1.059] by repository [+0.993, +1.054]
+
+what the turns after the notice did, over the same session before it
+  review: tasks 102; changed something 53; files of the commit missing before 20; of them, code 2; of them, doc 1; of them, touched after 3; other files touched after: code 24; other files touched after: doc 25; other files touched after: test 2; said 95; with the words of another arm 6; added a task $0.0733, 2.5 turns, 28 s, 1986 tokens written
+  generic: tasks 102; changed something 72; files of the commit missing before 20; of them, code 2; of them, doc 2; of them, touched after 4; other files touched after: code 22; other files touched after: data 2; other files touched after: doc 39; other files touched after: test 16; said 97; with the words of another arm 33; added a task $0.0950, 3.1 turns, 40 s, 2829 tokens written
+  wide: tasks 102; changed something 68; files of the commit missing before 20; of them, code 2; of them, doc 3; of them, touched after 5; other files touched after: code 19; other files touched after: data 8; other files touched after: doc 39; other files touched after: test 13; said 95; with the words of another arm 31; added a task $0.0992, 3.2 turns, 46 s, 2624 tokens written
+
+weighed by claude-opus-5-6: what each notice settled of what was missing, and what it spoiled
+  tasks 102; what a maintainer would still ask for in the change of `cc`: 3.05 of weight a task (77 of 79 with something)
+  generic  settles 1.270 (54 % of what was missing), faults 0.181, net +1.088 [+0.828, +1.363] by repository [+0.730, +1.466] p 0.0000
+  review   settles 0.828 (35 % of what was missing), faults 0.083, net +0.745 [+0.525, +0.975] by repository [+0.539, +0.961] p 0.0000
+  wide     settles 1.103 (47 % of what was missing), faults 0.162, net +0.941 [+0.711, +1.191] by repository [+0.681, +1.221] p 0.0000
+  review less generic: -0.343 [-0.574, -0.108] by repository [-0.549, -0.127] p 0.0056; review better in 20, generic in 44, the same in 38
+  wide less generic: -0.147 [-0.294, -0.005] by repository [-0.309, -0.010] p 0.0538; wide better in 9, generic in 19, the same in 74
+  wide less review: +0.196 [-0.010, +0.412] by repository [+0.049, +0.333] p 0.0772; wide better in 33, review in 18, the same in 51
+ where the index names something, 44 tasks
+  tasks 44; what a maintainer would still ask for in the change of `cc`: 3.40 of weight a task (35 of 35 with something)
+  generic  settles 1.398 (52 % of what was missing), faults 0.250, net +1.148 [+0.750, +1.557] by repository [+0.716, +1.578] p 0.0000
+  review   settles 0.841 (31 % of what was missing), faults 0.102, net +0.739 [+0.420, +1.045] by repository [+0.372, +1.102] p 0.0001
+  wide     settles 1.125 (42 % of what was missing), faults 0.205, net +0.920 [+0.614, +1.250] by repository [+0.568, +1.337] p 0.0000
+  review less generic: -0.409 [-0.727, -0.091] by repository [-0.730, -0.098] p 0.0203; review better in 9, generic in 21, the same in 14
+  wide less generic: -0.227 [-0.523, +0.057] by repository [-0.510, +0.026] p 0.1570; wide better in 9, generic in 17, the same in 18
+  wide less review: +0.182 [-0.057, +0.455] by repository [-0.049, +0.487] p 0.2037; wide better in 12, review in 7, the same in 25
+ where it names nothing
+  tasks 58; what a maintainer would still ask for in the change of `cc`: 2.77 of weight a task (42 of 44 with something)
+  generic  settles 1.172 (56 % of what was missing), faults 0.129, net +1.043 [+0.707, +1.405] by repository [+0.629, +1.556] p 0.0000
+  review   settles 0.819 (39 % of what was missing), faults 0.069, net +0.750 [+0.457, +1.078] by repository [+0.440, +1.141] p 0.0000
+  wide     settles 1.086 (52 % of what was missing), faults 0.129, net +0.957 [+0.629, +1.310] by repository [+0.543, +1.455] p 0.0000
+  review less generic: -0.293 [-0.629, +0.052] by repository [-0.627, +0.045] p 0.1096; review better in 11, generic in 23, the same in 24
+  wide less generic: -0.086 [-0.224, +0.000] by repository [-0.300, +0.000] p 0.4979; wide better in 0, generic in 2, the same in 56
+  wide less review: +0.207 [-0.112, +0.517] by repository [-0.102, +0.482] p 0.2330; wide better in 21, review in 11, the same in 26
+ the review where the index names something, the generic words where it does not
+  tasks 102; what a maintainer would still ask for in the change of `cc`: 3.05 of weight a task (77 of 79 with something)
+  generic  settles 1.270 (54 % of what was missing), faults 0.181, net +1.088 [+0.828, +1.363] by repository [+0.730, +1.466] p 0.0000
+  mixed    settles 1.029 (44 % of what was missing), faults 0.118, net +0.912 [+0.676, +1.157] by repository [+0.598, +1.235] p 0.0000
+  mixed less generic: -0.176 [-0.319, -0.039] by repository [-0.333, -0.034] p 0.0205; mixed better in 9, generic in 21, the same in 72
+  two readings of review less generic: the same sign in 90 of 102, opposite in 0
+  two readings of wide less generic: the same sign in 95 of 102, opposite in 0
+  review less generic: -0.343 [-0.574, -0.108] by repository [-0.549, -0.127] p 0.0056, after Holm over 2: 0.0112 -> worse
+  wide less generic: -0.147 [-0.294, -0.005] by repository [-0.309, -0.010] p 0.0538, after Holm over 2: 0.0538 -> nothing worth it
+
+======== report.py sonnet tasks/sonnet.json --pairs cc:new
+
+tasks 102 sessions {'cc': 102, 'generic': 102, 'new': 69, 'review': 102, 'wide': 102} | cut by the clock or the money {'cc': 5, 'generic': 5, 'new': 3, 'review': 5, 'wide': 5} | installer failed {}
+tasks with every session 69 of 17 repositories
+                      cc       new
+whole             0.8406    0.7971
+tests             1.0000    0.9767
+complete          0.8406    0.8116
+companions        0.8026    0.7851
+companionsAll     0.7368    0.6842
+source            0.9534    0.9481
+recall            0.9287    0.9198
+precision         0.7097    0.6893
+extraDocs         0.7391    0.7681
+nothing           0.0000    0.0000
+cost              0.5810    0.6097
+flat              0.0000    0.0000
+turns            17.0870   18.5652
+wall            291.4043  298.4681
+
+--- new against cc (MAIN)
+  whole          n  69  0.8406 -> 0.7971  -0.043 [-0.116, +0.014] by repository [-0.088, +0.000] p 0.3754
+  tests          n  43  1.0000 -> 0.9767  -0.023 [-0.070, +0.000] by repository [-0.086, +0.000] p 1.0000
+  complete       n  69  0.8406 -> 0.8116  -0.029 [-0.101, +0.043] by repository [-0.087, +0.029] p 0.6863
+  companions     n  19  0.8026 -> 0.7851  -0.018 [-0.053, +0.000] by repository [-0.050, +0.000] p 1.0000
+  companionsAll  n  19  0.7368 -> 0.6842  -0.053 [-0.158, +0.000] by repository [-0.150, +0.000] p 1.0000
+  source         n  69  0.9534 -> 0.9481  -0.005 [-0.033, +0.022] by repository [-0.027, +0.016] p 0.7956
+  recall         n  69  0.9287 -> 0.9198  -0.009 [-0.037, +0.019] by repository [-0.031, +0.014] p 0.6121
+  precision      n  69  0.7097 -> 0.6893  -0.020 [-0.050, +0.008] by repository [-0.051, +0.006] p 0.1622
+  extraDocs      n  69  0.7391 -> 0.7681  +0.029 [-0.101, +0.174] by repository [-0.101, +0.176] p 0.8405
+  nothing        n  69  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  69  0.5810 -> 0.6097  x+1.049 [+0.970, +1.130] by repository [+0.991, +1.115]
+  turns          n  69  17.0870 -> 18.5652  x+1.087 [+1.023, +1.154] by repository [+1.040, +1.145]
+  wall           n  69  291.4043 -> 298.4681  x+1.024 [+0.899, +1.167] by repository [+0.906, +1.121]
+  read blind by haiku-5-5, complete  n  69  new better 24  cc better 17  neither 28  balance +0.094 [-0.065, +0.254] by repository [-0.059, +0.250] p 0.2846  same answer in both orders 44 of 69
+  read blind by haiku-5-5, correct   n  69  new better 18  cc better 20  neither 31  balance -0.029 [-0.188, +0.130] by repository [-0.203, +0.147] p 0.7910  same answer in both orders 40 of 69
+  read blind by opus-5-6, complete  n  43  new better 18  cc better 9  neither 16  balance +0.209 [-0.023, +0.442] by repository [-0.048, +0.444] p 0.1233  same answer in both orders 0 of 0
+  read blind by opus-5-6, correct   n  43  new better 19  cc better 13  neither 11  balance +0.140 [-0.116, +0.395] by repository [-0.071, +0.356] p 0.3766  same answer in both orders 0 of 0
+
+what the turns after the notice did, over the same session before it
+  review: tasks 69; changed something 35; files of the commit missing before 16; of them, code 2; of them, touched after 2; other files touched after: code 12; other files touched after: doc 17; other files touched after: test 1; said 65; with the words of another arm 5; added a task $0.0749, 2.5 turns, 32 s, 2015 tokens written
+  generic: tasks 69; changed something 50; files of the commit missing before 16; of them, code 2; of them, doc 1; of them, touched after 3; other files touched after: code 10; other files touched after: doc 27; other files touched after: test 13; said 66; with the words of another arm 24; added a task $0.0987, 3.2 turns, 44 s, 2937 tokens written
+  wide: tasks 69; changed something 45; files of the commit missing before 16; of them, code 2; of them, doc 2; of them, touched after 4; other files touched after: code 12; other files touched after: data 6; other files touched after: doc 28; other files touched after: test 11; said 65; with the words of another arm 20; added a task $0.1056, 3.3 turns, 54 s, 2794 tokens written
+
+======== the same as the first, over the first 50 tasks drawn ("first" in tasks.json)
+
+tasks 50 sessions {'cc': 50, 'generic': 50, 'new': 50, 'review': 50, 'wide': 50} | cut by the clock or the money {'cc': 1, 'generic': 1, 'new': 2, 'review': 1, 'wide': 1} | installer failed {}
+tasks with every session 50 of 17 repositories
+                      cc   generic    review      wide
+whole             0.8000    0.8400    0.8200    0.8600
+tests             1.0000    1.0000    1.0000    1.0000
+complete          0.8000    0.8400    0.8200    0.8600
+companions        0.7115    0.7885    0.7115    0.8077
+companionsAll     0.6154    0.6923    0.6154    0.7692
+source            0.9423    0.9523    0.9523    0.9523
+recall            0.9083    0.9283    0.9183    0.9323
+precision         0.6914    0.6616    0.6661    0.6551
+extraDocs         0.8000    1.2000    1.0800    1.3400
+nothing           0.0000    0.0000    0.0000    0.0000
+cost              0.5578    0.6557    0.6325    0.6646
+flat              0.0000    0.0000    0.0000    0.0000
+turns            16.5600   19.8400   19.1000   19.9800
+wall            279.7660  327.4540  315.2900  340.0600
+
+--- generic against cc
+  whole          n  50  0.8000 -> 0.8400  +0.040 [+0.000, +0.100] by repository [+0.000, +0.100] p 0.5059
+  tests          n  33  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  50  0.8000 -> 0.8400  +0.040 [+0.000, +0.100] by repository [+0.000, +0.100] p 0.5059
+  companions     n  13  0.7115 -> 0.7885  +0.077 [+0.000, +0.231] by repository [+0.000, +0.231] p 1.0000
+  companionsAll  n  13  0.6154 -> 0.6923  +0.077 [+0.000, +0.231] by repository [+0.000, +0.231] p 1.0000
+  source         n  50  0.9423 -> 0.9523  +0.010 [+0.000, +0.030] by repository [+0.000, +0.031] p 1.0000
+  recall         n  50  0.9083 -> 0.9283  +0.020 [+0.000, +0.050] by repository [+0.000, +0.050] p 0.5059
+  precision      n  50  0.6914 -> 0.6616  -0.030 [-0.051, -0.011] by repository [-0.053, -0.010] p 0.0052
+  extraDocs      n  50  0.8000 -> 1.2000  +0.400 [+0.200, +0.640] by repository [+0.137, +0.740] p 0.0007
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.5578 -> 0.6557  x+1.176 [+1.150, +1.206] by repository [+1.144, +1.214]
+  turns          n  50  16.5600 -> 19.8400  x+1.198 [+1.173, +1.226] by repository [+1.174, +1.226]
+  wall           n  50  279.7660 -> 327.4540  x+1.170 [+1.108, +1.251] by repository [+1.086, +1.287]
+
+--- review against cc
+  whole          n  50  0.8000 -> 0.8200  +0.020 [+0.000, +0.060] by repository [+0.000, +0.061] p 1.0000
+  tests          n  33  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  50  0.8000 -> 0.8200  +0.020 [+0.000, +0.060] by repository [+0.000, +0.061] p 1.0000
+  companions     n  13  0.7115 -> 0.7115  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  companionsAll  n  13  0.6154 -> 0.6154  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  source         n  50  0.9423 -> 0.9523  +0.010 [+0.000, +0.030] by repository [+0.000, +0.031] p 1.0000
+  recall         n  50  0.9083 -> 0.9183  +0.010 [+0.000, +0.030] by repository [+0.000, +0.031] p 1.0000
+  precision      n  50  0.6914 -> 0.6661  -0.025 [-0.045, -0.010] by repository [-0.048, -0.008] p 0.0005
+  extraDocs      n  50  0.8000 -> 1.0800  +0.280 [+0.100, +0.500] by repository [+0.080, +0.520] p 0.0042
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.5578 -> 0.6325  x+1.134 [+1.114, +1.156] by repository [+1.114, +1.155]
+  turns          n  50  16.5600 -> 19.1000  x+1.153 [+1.132, +1.176] by repository [+1.130, +1.181]
+  wall           n  50  279.7660 -> 315.2900  x+1.127 [+1.071, +1.204] by repository [+1.061, +1.218]
+
+--- wide against cc
+  whole          n  50  0.8000 -> 0.8600  +0.060 [+0.000, +0.140] by repository [+0.000, +0.122] p 0.2534
+  tests          n  33  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  50  0.8000 -> 0.8600  +0.060 [+0.000, +0.140] by repository [+0.000, +0.122] p 0.2534
+  companions     n  13  0.7115 -> 0.8077  +0.096 [+0.000, +0.269] by repository [+0.000, +0.232] p 0.4939
+  companionsAll  n  13  0.6154 -> 0.7692  +0.154 [+0.000, +0.385] by repository [+0.000, +0.286] p 0.4939
+  source         n  50  0.9423 -> 0.9523  +0.010 [+0.000, +0.030] by repository [+0.000, +0.031] p 1.0000
+  recall         n  50  0.9083 -> 0.9323  +0.024 [+0.000, +0.054] by repository [+0.000, +0.053] p 0.2534
+  precision      n  50  0.6914 -> 0.6551  -0.036 [-0.058, -0.017] by repository [-0.060, -0.016] p 0.0005
+  extraDocs      n  50  0.8000 -> 1.3400  +0.540 [+0.260, +0.880] by repository [+0.220, +0.920] p 0.0002
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.5578 -> 0.6646  x+1.192 [+1.154, +1.235] by repository [+1.152, +1.235]
+  turns          n  50  16.5600 -> 19.9800  x+1.207 [+1.175, +1.243] by repository [+1.173, +1.247]
+  wall           n  50  279.7660 -> 340.0600  x+1.216 [+1.101, +1.380] by repository [+1.088, +1.422]
+
+--- review against generic
+  whole          n  50  0.8400 -> 0.8200  -0.020 [-0.060, +0.000] by repository [-0.061, +0.000] p 1.0000
+  tests          n  33  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  50  0.8400 -> 0.8200  -0.020 [-0.060, +0.000] by repository [-0.061, +0.000] p 1.0000
+  companions     n  13  0.7885 -> 0.7115  -0.077 [-0.231, +0.000] by repository [-0.231, +0.000] p 1.0000
+  companionsAll  n  13  0.6923 -> 0.6154  -0.077 [-0.231, +0.000] by repository [-0.231, +0.000] p 1.0000
+  source         n  50  0.9523 -> 0.9523  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  50  0.9283 -> 0.9183  -0.010 [-0.030, +0.000] by repository [-0.031, +0.000] p 1.0000
+  precision      n  50  0.6616 -> 0.6661  +0.004 [-0.011, +0.021] by repository [-0.009, +0.020] p 0.6098
+  extraDocs      n  50  1.2000 -> 1.0800  -0.120 [-0.260, +0.020] by repository [-0.280, +0.021] p 0.1787
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.6557 -> 0.6325  x+0.965 [+0.945, +0.982] by repository [+0.945, +0.981]
+  turns          n  50  19.8400 -> 19.1000  x+0.963 [+0.941, +0.983] by repository [+0.944, +0.981]
+  wall           n  50  327.4540 -> 315.2900  x+0.963 [+0.911, +1.006] by repository [+0.906, +1.006]
+
+--- wide against generic
+  whole          n  50  0.8400 -> 0.8600  +0.020 [+0.000, +0.060] by repository [+0.000, +0.061] p 1.0000
+  tests          n  33  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  50  0.8400 -> 0.8600  +0.020 [+0.000, +0.060] by repository [+0.000, +0.061] p 1.0000
+  companions     n  13  0.7885 -> 0.8077  +0.019 [+0.000, +0.058] by repository [+0.000, +0.047] p 1.0000
+  companionsAll  n  13  0.6923 -> 0.7692  +0.077 [+0.000, +0.231] by repository [+0.000, +0.188] p 1.0000
+  source         n  50  0.9523 -> 0.9523  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  50  0.9283 -> 0.9323  +0.004 [+0.000, +0.012] by repository [+0.000, +0.012] p 1.0000
+  precision      n  50  0.6616 -> 0.6551  -0.006 [-0.013, -0.001] by repository [-0.013, -0.001] p 0.0610
+  extraDocs      n  50  1.2000 -> 1.3400  +0.140 [+0.000, +0.400] by repository [+0.000, +0.408] p 0.5104
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.6557 -> 0.6646  x+1.014 [+0.986, +1.044] by repository [+0.993, +1.036]
+  turns          n  50  19.8400 -> 19.9800  x+1.007 [+0.986, +1.030] by repository [+0.989, +1.032]
+  wall           n  50  327.4540 -> 340.0600  x+1.038 [+0.975, +1.120] by repository [+0.990, +1.120]
+
+what the turns after the notice did, over the same session before it
+  review: tasks 50; changed something 27; files of the commit missing before 15; of them, code 2; of them, touched after 2; other files touched after: code 8; other files touched after: doc 14; said 48; with the words of another arm 4; added a task $0.0747, 2.5 turns, 36 s, 2018 tokens written
+  generic: tasks 50; changed something 37; files of the commit missing before 15; of them, code 2; of them, doc 1; of them, touched after 3; other files touched after: code 6; other files touched after: doc 20; other files touched after: test 9; said 49; with the words of another arm 16; added a task $0.0979, 3.3 turns, 48 s, 2866 tokens written
+  wide: tasks 50; changed something 33; files of the commit missing before 15; of them, code 2; of them, doc 2; of them, touched after 4; other files touched after: code 8; other files touched after: data 6; other files touched after: doc 21; other files touched after: test 8; said 48; with the words of another arm 15; added a task $0.1068, 3.4 turns, 60 s, 2691 tokens written
+
+weighed by claude-opus-5-6: what each notice settled of what was missing, and what it spoiled
+  tasks 50; what a maintainer would still ask for in the change of `cc`: 3.21 of weight a task (38 of 40 with something)
+  generic  settles 1.440 (56 % of what was missing), faults 0.120, net +1.320 [+0.910, +1.760] by repository [+0.814, +1.867] p 0.0000
+  review   settles 0.860 (33 % of what was missing), faults 0.060, net +0.800 [+0.500, +1.120] by repository [+0.480, +1.143] p 0.0000
+  wide     settles 1.270 (49 % of what was missing), faults 0.100, net +1.170 [+0.790, +1.580] by repository [+0.735, +1.676] p 0.0000
+  review less generic: -0.520 [-0.820, -0.240] by repository [-0.816, -0.220] p 0.0013; review better in 8, generic in 24, the same in 18
+  wide less generic: -0.150 [-0.320, -0.010] by repository [-0.337, +0.000] p 0.0882; wide better in 2, generic in 8, the same in 40
+  wide less review: +0.370 [+0.110, +0.660] by repository [+0.150, +0.608] p 0.0108; wide better in 19, review in 8, the same in 23
+ where the index names something, 20 tasks
+  tasks 20; what a maintainer would still ask for in the change of `cc`: 3.94 of weight a task (16 of 16 with something)
+  generic  settles 1.575 (50 % of what was missing), faults 0.100, net +1.475 [+0.850, +2.150] by repository [+0.750, +2.125] p 0.0005
+  review   settles 0.900 (29 % of what was missing), faults 0.000, net +0.900 [+0.475, +1.350] by repository [+0.474, +1.324] p 0.0024
+  wide     settles 1.250 (40 % of what was missing), faults 0.050, net +1.200 [+0.650, +1.800] by repository [+0.632, +1.850] p 0.0006
+  review less generic: -0.575 [-0.975, -0.150] by repository [-0.955, -0.111] p 0.0239; review better in 3, generic in 11, the same in 6
+  wide less generic: -0.275 [-0.625, +0.025] by repository [-0.619, +0.056] p 0.1697; wide better in 2, generic in 7, the same in 11
+  wide less review: +0.300 [-0.050, +0.675] by repository [+0.000, +0.636] p 0.1612; wide better in 7, review in 3, the same in 10
+ where it names nothing
+  tasks 30; what a maintainer would still ask for in the change of `cc`: 2.73 of weight a task (22 of 24 with something)
+  generic  settles 1.350 (62 % of what was missing), faults 0.133, net +1.217 [+0.683, +1.783] by repository [+0.571, +1.924] p 0.0001
+  review   settles 0.833 (38 % of what was missing), faults 0.100, net +0.733 [+0.350, +1.200] by repository [+0.276, +1.229] p 0.0004
+  wide     settles 1.283 (59 % of what was missing), faults 0.133, net +1.150 [+0.633, +1.717] by repository [+0.500, +1.850] p 0.0001
+  review less generic: -0.483 [-0.900, -0.117] by repository [-0.828, -0.136] p 0.0273; review better in 5, generic in 13, the same in 12
+  wide less generic: -0.067 [-0.200, +0.000] by repository [-0.231, +0.000] p 1.0000; wide better in 0, generic in 1, the same in 29
+  wide less review: +0.417 [+0.050, +0.833] by repository [+0.071, +0.743] p 0.0499; wide better in 12, review in 5, the same in 13
+ the review where the index names something, the generic words where it does not
+  tasks 50; what a maintainer would still ask for in the change of `cc`: 3.21 of weight a task (38 of 40 with something)
+  generic  settles 1.440 (56 % of what was missing), faults 0.120, net +1.320 [+0.910, +1.760] by repository [+0.814, +1.867] p 0.0000
+  mixed    settles 1.170 (46 % of what was missing), faults 0.080, net +1.090 [+0.730, +1.480] by repository [+0.640, +1.600] p 0.0000
+  mixed less generic: -0.230 [-0.420, -0.050] by repository [-0.451, -0.030] p 0.0221; mixed better in 3, generic in 11, the same in 36
+  two readings of review less generic: the same sign in 45 of 50, opposite in 0
+  two readings of wide less generic: the same sign in 47 of 50, opposite in 0
+  review less generic: -0.520 [-0.820, -0.240] by repository [-0.816, -0.220] p 0.0013, after Holm over 2: 0.0026 -> worse
+  wide less generic: -0.150 [-0.320, -0.010] by repository [-0.337, +0.000] p 0.0882, after Holm over 2: 0.0882 -> nothing worth it
+
+======== the same, over the other 52
+
+tasks 52 sessions {'cc': 52, 'generic': 52, 'new': 19, 'review': 52, 'wide': 52} | cut by the clock or the money {'cc': 4, 'generic': 4, 'new': 1, 'review': 4, 'wide': 4} | installer failed {}
+tasks with every session 52 of 17 repositories
+                      cc   generic    review      wide
+whole             0.9038    0.9231    0.9231    0.9231
+tests             1.0000    1.0000    1.0000    1.0000
+complete          0.9038    0.9231    0.9231    0.9231
+companions        0.9412    1.0000    1.0000    1.0000
+companionsAll     0.9412    1.0000    1.0000    1.0000
+source            0.9801    0.9801    0.9801    0.9801
+recall            0.9744    0.9808    0.9808    0.9808
+precision         0.7179    0.6568    0.6655    0.6516
+extraDocs         0.5962    1.0000    0.8077    0.9808
+nothing           0.0000    0.0000    0.0000    0.0000
+cost              0.5659    0.6580    0.6377    0.6577
+flat              0.0000    0.0000    0.0000    0.0000
+turns            18.1923   21.1154   20.6731   21.2500
+wall            295.2788  328.5750  315.4115  327.9731
+
+--- generic against cc
+  whole          n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  tests          n  28  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  companions     n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  companionsAll  n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  source         n  52  0.9801 -> 0.9801  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  52  0.9744 -> 0.9808  +0.006 [+0.000, +0.019] by repository [+0.000, +0.020] p 1.0000
+  precision      n  52  0.7179 -> 0.6568  -0.061 [-0.099, -0.031] by repository [-0.093, -0.031] p 0.0002
+  extraDocs      n  52  0.5962 -> 1.0000  +0.404 [+0.231, +0.596] by repository [+0.250, +0.574] p 0.0002
+  nothing        n  52  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  52  0.5659 -> 0.6580  x+1.163 [+1.137, +1.189] by repository [+1.127, +1.195]
+  turns          n  52  18.1923 -> 21.1154  x+1.161 [+1.139, +1.183] by repository [+1.132, +1.191]
+  wall           n  52  295.2788 -> 328.5750  x+1.113 [+1.069, +1.178] by repository [+1.056, +1.216]
+
+--- review against cc
+  whole          n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  tests          n  28  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  companions     n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  companionsAll  n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  source         n  52  0.9801 -> 0.9801  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  52  0.9744 -> 0.9808  +0.006 [+0.000, +0.019] by repository [+0.000, +0.020] p 1.0000
+  precision      n  52  0.7179 -> 0.6655  -0.052 [-0.084, -0.026] by repository [-0.085, -0.025] p 0.0002
+  extraDocs      n  52  0.5962 -> 0.8077  +0.212 [+0.115, +0.327] by repository [+0.113, +0.314] p 0.0005
+  nothing        n  52  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  52  0.5659 -> 0.6377  x+1.127 [+1.106, +1.151] by repository [+1.099, +1.155]
+  turns          n  52  18.1923 -> 20.6731  x+1.136 [+1.112, +1.164] by repository [+1.110, +1.165]
+  wall           n  52  295.2788 -> 315.4115  x+1.068 [+1.043, +1.111] by repository [+1.035, +1.130]
+
+--- wide against cc
+  whole          n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  tests          n  28  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  52  0.9038 -> 0.9231  +0.019 [+0.000, +0.058] by repository [+0.000, +0.059] p 1.0000
+  companions     n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  companionsAll  n  17  0.9412 -> 1.0000  +0.059 [+0.000, +0.176] by repository [+0.000, +0.188] p 1.0000
+  source         n  52  0.9801 -> 0.9801  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  52  0.9744 -> 0.9808  +0.006 [+0.000, +0.019] by repository [+0.000, +0.020] p 1.0000
+  precision      n  52  0.7179 -> 0.6516  -0.066 [-0.104, -0.035] by repository [-0.108, -0.029] p 0.0002
+  extraDocs      n  52  0.5962 -> 0.9808  +0.385 [+0.231, +0.558] by repository [+0.226, +0.569] p 0.0002
+  nothing        n  52  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  52  0.5659 -> 0.6577  x+1.162 [+1.136, +1.188] by repository [+1.126, +1.195]
+  turns          n  52  18.1923 -> 21.2500  x+1.168 [+1.143, +1.194] by repository [+1.139, +1.198]
+  wall           n  52  295.2788 -> 327.9731  x+1.111 [+1.067, +1.175] by repository [+1.055, +1.211]
+
+--- review against generic
+  whole          n  52  0.9231 -> 0.9231  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  tests          n  28  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  52  0.9231 -> 0.9231  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  companions     n  17  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  companionsAll  n  17  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  source         n  52  0.9801 -> 0.9801  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  52  0.9808 -> 0.9808  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  precision      n  52  0.6568 -> 0.6655  +0.009 [-0.023, +0.040] by repository [-0.020, +0.039] p 0.6006
+  extraDocs      n  52  1.0000 -> 0.8077  -0.192 [-0.385, -0.019] by repository [-0.333, -0.059] p 0.0697
+  nothing        n  52  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  52  0.6580 -> 0.6377  x+0.969 [+0.952, +0.987] by repository [+0.957, +0.983]
+  turns          n  52  21.1154 -> 20.6731  x+0.979 [+0.964, +0.996] by repository [+0.967, +0.994]
+  wall           n  52  328.5750 -> 315.4115  x+0.960 [+0.929, +0.984] by repository [+0.916, +0.987]
+
+--- wide against generic
+  whole          n  52  0.9231 -> 0.9231  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  tests          n  28  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  52  0.9231 -> 0.9231  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  companions     n  17  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  companionsAll  n  17  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  source         n  52  0.9801 -> 0.9801  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  52  0.9808 -> 0.9808  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  precision      n  52  0.6568 -> 0.6516  -0.005 [-0.029, +0.015] by repository [-0.033, +0.017] p 0.6763
+  extraDocs      n  52  1.0000 -> 0.9808  -0.019 [-0.192, +0.135] by repository [-0.208, +0.157] p 1.0000
+  nothing        n  52  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  52  0.6580 -> 0.6577  x+1.000 [+0.990, +1.009] by repository [+0.993, +1.006]
+  turns          n  52  21.1154 -> 21.2500  x+1.006 [+0.995, +1.018] by repository [+0.997, +1.016]
+  wall           n  52  328.5750 -> 327.9731  x+0.998 [+0.989, +1.009] by repository [+0.991, +1.004]
+
+what the turns after the notice did, over the same session before it
+  review: tasks 52; changed something 26; files of the commit missing before 5; of them, doc 1; of them, touched after 1; other files touched after: code 16; other files touched after: doc 11; other files touched after: test 2; said 47; with the words of another arm 2; added a task $0.0719, 2.5 turns, 20 s, 1956 tokens written
+  wide: tasks 52; changed something 35; files of the commit missing before 5; of them, doc 1; of them, touched after 1; other files touched after: code 11; other files touched after: data 2; other files touched after: doc 18; other files touched after: test 5; said 47; with the words of another arm 16; added a task $0.0919, 3.1 turns, 33 s, 2560 tokens written
+  generic: tasks 52; changed something 35; files of the commit missing before 5; of them, doc 1; of them, touched after 1; other files touched after: code 16; other files touched after: data 2; other files touched after: doc 19; other files touched after: test 7; said 48; with the words of another arm 17; added a task $0.0921, 2.9 turns, 33 s, 2794 tokens written
+
+weighed by claude-opus-5-6: what each notice settled of what was missing, and what it spoiled
+  tasks 52; what a maintainer would still ask for in the change of `cc`: 2.88 of weight a task (39 of 39 with something)
+  generic  settles 1.106 (51 % of what was missing), faults 0.240, net +0.865 [+0.558, +1.192] by repository [+0.481, +1.269] p 0.0000
+  review   settles 0.798 (37 % of what was missing), faults 0.106, net +0.692 [+0.375, +1.019] by repository [+0.481, +0.912] p 0.0001
+  wide     settles 0.942 (44 % of what was missing), faults 0.221, net +0.721 [+0.481, +0.981] by repository [+0.462, +0.990] p 0.0000
+  review less generic: -0.173 [-0.519, +0.192] by repository [-0.520, +0.183] p 0.3750; review better in 12, generic in 20, the same in 20
+  wide less generic: -0.144 [-0.385, +0.087] by repository [-0.346, +0.039] p 0.2839; wide better in 7, generic in 11, the same in 34
+  wide less review: +0.029 [-0.288, +0.337] by repository [-0.225, +0.288] p 0.9058; wide better in 14, review in 10, the same in 28
+ where the index names something, 24 tasks
+  tasks 24; what a maintainer would still ask for in the change of `cc`: 2.95 of weight a task (19 of 19 with something)
+  generic  settles 1.250 (54 % of what was missing), faults 0.375, net +0.875 [+0.396, +1.396] by repository [+0.405, +1.391] p 0.0030
+  review   settles 0.792 (34 % of what was missing), faults 0.188, net +0.604 [+0.146, +1.021] by repository [+0.104, +1.083] p 0.0189
+  wide     settles 1.021 (44 % of what was missing), faults 0.333, net +0.688 [+0.417, +0.979] by repository [+0.411, +1.000] p 0.0002
+  review less generic: -0.271 [-0.729, +0.188] by repository [-0.792, +0.180] p 0.3064; review better in 6, generic in 10, the same in 8
+  wide less generic: -0.188 [-0.646, +0.271] by repository [-0.545, +0.160] p 0.4929; wide better in 7, generic in 10, the same in 7
+  wide less review: +0.083 [-0.229, +0.479] by repository [-0.229, +0.522] p 0.7918; wide better in 5, review in 4, the same in 15
+ where it names nothing
+  tasks 28; what a maintainer would still ask for in the change of `cc`: 2.83 of weight a task (20 of 20 with something)
+  generic  settles 0.982 (49 % of what was missing), faults 0.125, net +0.857 [+0.464, +1.286] by repository [+0.435, +1.391] p 0.0001
+  review   settles 0.804 (40 % of what was missing), faults 0.036, net +0.768 [+0.339, +1.250] by repository [+0.380, +1.241] p 0.0018
+  wide     settles 0.875 (43 % of what was missing), faults 0.125, net +0.750 [+0.393, +1.161] by repository [+0.354, +1.250] p 0.0002
+  review less generic: -0.089 [-0.607, +0.464] by repository [-0.712, +0.500] p 0.8028; review better in 6, generic in 10, the same in 12
+  wide less generic: -0.107 [-0.321, +0.000] by repository [-0.387, +0.000] p 1.0000; wide better in 0, generic in 1, the same in 27
+  wide less review: -0.018 [-0.518, +0.446] by repository [-0.571, +0.556] p 1.0000; wide better in 9, review in 6, the same in 13
+ the review where the index names something, the generic words where it does not
+  tasks 52; what a maintainer would still ask for in the change of `cc`: 2.88 of weight a task (39 of 39 with something)
+  generic  settles 1.106 (51 % of what was missing), faults 0.240, net +0.865 [+0.558, +1.192] by repository [+0.481, +1.269] p 0.0000
+  mixed    settles 0.894 (41 % of what was missing), faults 0.154, net +0.740 [+0.423, +1.048] by repository [+0.373, +1.132] p 0.0000
+  mixed less generic: -0.125 [-0.346, +0.087] by repository [-0.353, +0.087] p 0.3107; mixed better in 6, generic in 10, the same in 36
+  two readings of review less generic: the same sign in 45 of 52, opposite in 0
+  two readings of wide less generic: the same sign in 48 of 52, opposite in 0
+  wide less generic: -0.144 [-0.385, +0.087] by repository [-0.346, +0.039] p 0.2839, after Holm over 2: 0.5679 -> nothing worth it
+  review less generic: -0.173 [-0.519, +0.192] by repository [-0.520, +0.183] p 0.3750, after Holm over 2: 0.5679 -> nothing worth it
+
+======== the same, without the five tasks whose `cc` session the clock stopped
+
+tasks 97 sessions {'cc': 97, 'generic': 97, 'new': 66, 'review': 97, 'wide': 97} | cut by the clock or the money {'new': 1} | installer failed {}
+tasks with every session 97 of 17 repositories
+                      cc   generic    review      wide
+whole             0.8454    0.8763    0.8660    0.8866
+tests             1.0000    1.0000    1.0000    1.0000
+complete          0.8454    0.8763    0.8660    0.8866
+companions        0.8304    0.9018    0.8661    0.9107
+companionsAll     0.7857    0.8571    0.8214    0.8929
+source            0.9596    0.9648    0.9648    0.9648
+recall            0.9390    0.9527    0.9476    0.9548
+precision         0.7123    0.6641    0.6711    0.6580
+extraDocs         0.6804    1.1031    0.9381    1.1649
+nothing           0.0000    0.0000    0.0000    0.0000
+cost              0.5503    0.6502    0.6274    0.6546
+flat              0.0000    0.0000    0.0000    0.0000
+turns            17.3918   20.6495   20.0309   20.7938
+wall            225.1361  267.5670  254.2402  273.7423
+
+--- generic against cc
+  whole          n  97  0.8454 -> 0.8763  +0.031 [+0.000, +0.072] by repository [+0.000, +0.064] p 0.2514
+  tests          n  57  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  97  0.8454 -> 0.8763  +0.031 [+0.000, +0.072] by repository [+0.000, +0.064] p 0.2514
+  companions     n  28  0.8304 -> 0.9018  +0.071 [+0.000, +0.179] by repository [+0.000, +0.182] p 0.5031
+  companionsAll  n  28  0.7857 -> 0.8571  +0.071 [+0.000, +0.179] by repository [+0.000, +0.182] p 0.5031
+  source         n  97  0.9596 -> 0.9648  +0.005 [+0.000, +0.015] by repository [+0.000, +0.016] p 1.0000
+  recall         n  97  0.9390 -> 0.9527  +0.014 [+0.000, +0.031] by repository [+0.000, +0.029] p 0.2514
+  precision      n  97  0.7123 -> 0.6641  -0.048 [-0.072, -0.029] by repository [-0.071, -0.028] p 0.0002
+  extraDocs      n  97  0.6804 -> 1.1031  +0.423 [+0.278, +0.577] by repository [+0.245, +0.656] p 0.0002
+  nothing        n  97  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  97  0.5503 -> 0.6502  x+1.181 [+1.165, +1.200] by repository [+1.162, +1.206]
+  turns          n  97  17.3918 -> 20.6495  x+1.187 [+1.172, +1.205] by repository [+1.168, +1.212]
+  wall           n  97  225.1361 -> 267.5670  x+1.188 [+1.146, +1.235] by repository [+1.139, +1.236]
+
+--- review against cc
+  whole          n  97  0.8454 -> 0.8660  +0.021 [+0.000, +0.052] by repository [+0.000, +0.051] p 0.5091
+  tests          n  57  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  97  0.8454 -> 0.8660  +0.021 [+0.000, +0.052] by repository [+0.000, +0.051] p 0.5091
+  companions     n  28  0.8304 -> 0.8661  +0.036 [+0.000, +0.107] by repository [+0.000, +0.125] p 1.0000
+  companionsAll  n  28  0.7857 -> 0.8214  +0.036 [+0.000, +0.107] by repository [+0.000, +0.125] p 1.0000
+  source         n  97  0.9596 -> 0.9648  +0.005 [+0.000, +0.015] by repository [+0.000, +0.016] p 1.0000
+  recall         n  97  0.9390 -> 0.9476  +0.009 [+0.000, +0.022] by repository [+0.000, +0.021] p 0.5091
+  precision      n  97  0.7123 -> 0.6711  -0.041 [-0.061, -0.024] by repository [-0.062, -0.023] p 0.0002
+  extraDocs      n  97  0.6804 -> 0.9381  +0.258 [+0.155, +0.381] by repository [+0.134, +0.398] p 0.0002
+  nothing        n  97  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  97  0.5503 -> 0.6274  x+1.140 [+1.127, +1.154] by repository [+1.127, +1.155]
+  turns          n  97  17.3918 -> 20.0309  x+1.152 [+1.136, +1.169] by repository [+1.132, +1.176]
+  wall           n  97  225.1361 -> 254.2402  x+1.129 [+1.093, +1.176] by repository [+1.093, +1.163]
+
+--- wide against cc
+  whole          n  97  0.8454 -> 0.8866  +0.041 [+0.010, +0.082] by repository [+0.010, +0.078] p 0.1252
+  tests          n  57  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  97  0.8454 -> 0.8866  +0.041 [+0.010, +0.082] by repository [+0.010, +0.078] p 0.1252
+  companions     n  28  0.8304 -> 0.9107  +0.080 [+0.000, +0.188] by repository [+0.000, +0.185] p 0.2597
+  companionsAll  n  28  0.7857 -> 0.8929  +0.107 [+0.000, +0.250] by repository [+0.000, +0.200] p 0.2597
+  source         n  97  0.9596 -> 0.9648  +0.005 [+0.000, +0.015] by repository [+0.000, +0.016] p 1.0000
+  recall         n  97  0.9390 -> 0.9548  +0.016 [+0.002, +0.033] by repository [+0.003, +0.031] p 0.1252
+  precision      n  97  0.7123 -> 0.6580  -0.054 [-0.077, -0.034] by repository [-0.077, -0.033] p 0.0002
+  extraDocs      n  97  0.6804 -> 1.1649  +0.485 [+0.320, +0.680] by repository [+0.301, +0.693] p 0.0002
+  nothing        n  97  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  97  0.5503 -> 0.6546  x+1.190 [+1.168, +1.214] by repository [+1.169, +1.212]
+  turns          n  97  17.3918 -> 20.7938  x+1.196 [+1.176, +1.217] by repository [+1.173, +1.223]
+  wall           n  97  225.1361 -> 273.7423  x+1.216 [+1.142, +1.315] by repository [+1.142, +1.307]
+
+--- review against generic
+  whole          n  97  0.8763 -> 0.8660  -0.010 [-0.031, +0.000] by repository [-0.032, +0.000] p 1.0000
+  tests          n  57  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  97  0.8763 -> 0.8660  -0.010 [-0.031, +0.000] by repository [-0.032, +0.000] p 1.0000
+  companions     n  28  0.9018 -> 0.8661  -0.036 [-0.107, +0.000] by repository [-0.115, +0.000] p 1.0000
+  companionsAll  n  28  0.8571 -> 0.8214  -0.036 [-0.107, +0.000] by repository [-0.115, +0.000] p 1.0000
+  source         n  97  0.9648 -> 0.9648  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  97  0.9527 -> 0.9476  -0.005 [-0.015, +0.000] by repository [-0.016, +0.000] p 1.0000
+  precision      n  97  0.6641 -> 0.6711  +0.007 [-0.012, +0.026] by repository [-0.011, +0.024] p 0.4709
+  extraDocs      n  97  1.1031 -> 0.9381  -0.165 [-0.289, -0.041] by repository [-0.307, -0.045] p 0.0172
+  nothing        n  97  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  97  0.6502 -> 0.6274  x+0.965 [+0.951, +0.978] by repository [+0.954, +0.974]
+  turns          n  97  20.6495 -> 20.0309  x+0.970 [+0.956, +0.983] by repository [+0.958, +0.981]
+  wall           n  97  267.5670 -> 254.2402  x+0.950 [+0.916, +0.982] by repository [+0.915, +0.980]
+
+--- wide against generic
+  whole          n  97  0.8763 -> 0.8866  +0.010 [+0.000, +0.031] by repository [+0.000, +0.032] p 1.0000
+  tests          n  57  1.0000 -> 1.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  complete       n  97  0.8763 -> 0.8866  +0.010 [+0.000, +0.031] by repository [+0.000, +0.032] p 1.0000
+  companions     n  28  0.9018 -> 0.9107  +0.009 [+0.000, +0.027] by repository [+0.000, +0.023] p 1.0000
+  companionsAll  n  28  0.8571 -> 0.8929  +0.036 [+0.000, +0.107] by repository [+0.000, +0.091] p 1.0000
+  source         n  97  0.9648 -> 0.9648  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  recall         n  97  0.9527 -> 0.9548  +0.002 [+0.000, +0.006] by repository [+0.000, +0.006] p 1.0000
+  precision      n  97  0.6641 -> 0.6580  -0.006 [-0.019, +0.005] by repository [-0.020, +0.006] p 0.3344
+  extraDocs      n  97  1.1031 -> 1.1649  +0.062 [-0.072, +0.227] by repository [-0.074, +0.227] p 0.5986
+  nothing        n  97  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  97  0.6502 -> 0.6546  x+1.007 [+0.991, +1.024] by repository [+0.996, +1.018]
+  turns          n  97  20.6495 -> 20.7938  x+1.007 [+0.995, +1.020] by repository [+0.996, +1.019]
+  wall           n  97  267.5670 -> 273.7423  x+1.023 [+0.982, +1.075] by repository [+0.991, +1.067]
+
+what the turns after the notice did, over the same session before it
+  review: tasks 97; changed something 53; files of the commit missing before 20; of them, code 2; of them, doc 1; of them, touched after 3; other files touched after: code 24; other files touched after: doc 25; other files touched after: test 2; said 95; with the words of another arm 3; added a task $0.0771, 2.6 turns, 29 s, 2089 tokens written
+  generic: tasks 97; changed something 72; files of the commit missing before 20; of them, code 2; of them, doc 2; of them, touched after 4; other files touched after: code 22; other files touched after: data 2; other files touched after: doc 39; other files touched after: test 16; said 97; with the words of another arm 28; added a task $0.0999, 3.3 turns, 42 s, 2975 tokens written
+  wide: tasks 97; changed something 68; files of the commit missing before 20; of them, code 2; of them, doc 3; of them, touched after 5; other files touched after: code 19; other files touched after: data 8; other files touched after: doc 39; other files touched after: test 13; said 95; with the words of another arm 29; added a task $0.1043, 3.4 turns, 49 s, 2760 tokens written
+
+weighed by claude-opus-5-6: what each notice settled of what was missing, and what it spoiled
+  tasks 97; what a maintainer would still ask for in the change of `cc`: 3.05 of weight a task (77 of 79 with something)
+  generic  settles 1.335 (54 % of what was missing), faults 0.191, net +1.144 [+0.871, +1.423] by repository [+0.792, +1.531] p 0.0000
+  review   settles 0.871 (35 % of what was missing), faults 0.088, net +0.784 [+0.557, +1.021] by repository [+0.582, +1.000] p 0.0000
+  wide     settles 1.160 (47 % of what was missing), faults 0.170, net +0.990 [+0.747, +1.242] by repository [+0.728, +1.271] p 0.0000
+  review less generic: -0.361 [-0.608, -0.119] by repository [-0.574, -0.139] p 0.0057; review better in 20, generic in 44, the same in 33
+  wide less generic: -0.155 [-0.309, -0.010] by repository [-0.321, -0.015] p 0.0539; wide better in 9, generic in 19, the same in 69
+  wide less review: +0.206 [-0.005, +0.428] by repository [+0.056, +0.351] p 0.0824; wide better in 33, review in 18, the same in 46
+ where the index names something, 44 tasks
+  tasks 44; what a maintainer would still ask for in the change of `cc`: 3.40 of weight a task (35 of 35 with something)
+  generic  settles 1.398 (52 % of what was missing), faults 0.250, net +1.148 [+0.750, +1.557] by repository [+0.716, +1.578] p 0.0000
+  review   settles 0.841 (31 % of what was missing), faults 0.102, net +0.739 [+0.420, +1.045] by repository [+0.372, +1.102] p 0.0001
+  wide     settles 1.125 (42 % of what was missing), faults 0.205, net +0.920 [+0.614, +1.250] by repository [+0.568, +1.337] p 0.0000
+  review less generic: -0.409 [-0.727, -0.091] by repository [-0.730, -0.098] p 0.0203; review better in 9, generic in 21, the same in 14
+  wide less generic: -0.227 [-0.523, +0.057] by repository [-0.510, +0.026] p 0.1570; wide better in 9, generic in 17, the same in 18
+  wide less review: +0.182 [-0.057, +0.455] by repository [-0.049, +0.487] p 0.2037; wide better in 12, review in 7, the same in 25
+ where it names nothing
+  tasks 53; what a maintainer would still ask for in the change of `cc`: 2.77 of weight a task (42 of 44 with something)
+  generic  settles 1.283 (56 % of what was missing), faults 0.142, net +1.142 [+0.783, +1.528] by repository [+0.713, +1.656] p 0.0000
+  review   settles 0.896 (39 % of what was missing), faults 0.075, net +0.821 [+0.500, +1.179] by repository [+0.491, +1.222] p 0.0000
+  wide     settles 1.189 (52 % of what was missing), faults 0.142, net +1.047 [+0.698, +1.425] by repository [+0.618, +1.551] p 0.0000
+  review less generic: -0.321 [-0.689, +0.047] by repository [-0.671, +0.052] p 0.1072; review better in 11, generic in 23, the same in 19
+  wide less generic: -0.094 [-0.245, +0.000] by repository [-0.333, +0.000] p 0.5027; wide better in 0, generic in 2, the same in 51
+  wide less review: +0.226 [-0.123, +0.575] by repository [-0.122, +0.519] p 0.2335; wide better in 21, review in 11, the same in 21
+ the review where the index names something, the generic words where it does not
+  tasks 97; what a maintainer would still ask for in the change of `cc`: 3.05 of weight a task (77 of 79 with something)
+  generic  settles 1.335 (54 % of what was missing), faults 0.191, net +1.144 [+0.871, +1.423] by repository [+0.792, +1.531] p 0.0000
+  mixed    settles 1.082 (44 % of what was missing), faults 0.124, net +0.959 [+0.711, +1.216] by repository [+0.643, +1.287] p 0.0000
+  mixed less generic: -0.186 [-0.340, -0.041] by repository [-0.347, -0.037] p 0.0198; mixed better in 9, generic in 21, the same in 67
+  two readings of review less generic: the same sign in 85 of 97, opposite in 0
+  two readings of wide less generic: the same sign in 90 of 97, opposite in 0
+  review less generic: -0.361 [-0.608, -0.119] by repository [-0.574, -0.139] p 0.0057, after Holm over 2: 0.0115 -> worse
+  wide less generic: -0.155 [-0.309, -0.010] by repository [-0.321, -0.015] p 0.0539, after Holm over 2: 0.0539 -> nothing worth it
+
+======== report.py --pairs cc:new, over the first 50 tasks drawn
+
+tasks 50 sessions {'cc': 50, 'generic': 50, 'new': 50, 'review': 50, 'wide': 50} | cut by the clock or the money {'cc': 1, 'generic': 1, 'new': 2, 'review': 1, 'wide': 1} | installer failed {}
+tasks with every session 50 of 17 repositories
+                      cc       new
+whole             0.8000    0.8000
+tests             1.0000    0.9697
+complete          0.8000    0.8200
+companions        0.7115    0.6859
+companionsAll     0.6154    0.5385
+source            0.9423    0.9590
+recall            0.9083    0.9200
+precision         0.6914    0.6824
+extraDocs         0.8000    0.8200
+nothing           0.0000    0.0000
+cost              0.5578    0.5575
+flat              0.0000    0.0000
+turns            16.5600   17.7400
+wall            279.7660  271.1000
+
+--- new against cc (MAIN)
+  whole          n  50  0.8000 -> 0.8000  +0.000 [-0.060, +0.060] by repository [-0.059, +0.060] p 1.0000
+  tests          n  33  1.0000 -> 0.9697  -0.030 [-0.091, +0.000] by repository [-0.107, +0.000] p 1.0000
+  complete       n  50  0.8000 -> 0.8200  +0.020 [-0.040, +0.100] by repository [-0.041, +0.083] p 1.0000
+  companions     n  13  0.7115 -> 0.6859  -0.026 [-0.077, +0.000] by repository [-0.077, +0.000] p 1.0000
+  companionsAll  n  13  0.6154 -> 0.5385  -0.077 [-0.231, +0.000] by repository [-0.231, +0.000] p 1.0000
+  source         n  50  0.9423 -> 0.9590  +0.017 [+0.000, +0.043] by repository [+0.000, +0.042] p 0.4859
+  recall         n  50  0.9083 -> 0.9200  +0.012 [-0.010, +0.040] by repository [-0.010, +0.038] p 0.4859
+  precision      n  50  0.6914 -> 0.6824  -0.009 [-0.037, +0.022] by repository [-0.033, +0.017] p 0.5601
+  extraDocs      n  50  0.8000 -> 0.8200  +0.020 [-0.160, +0.200] by repository [-0.146, +0.196] p 1.0000
+  nothing        n  50  0.0000 -> 0.0000  +0.000 [+0.000, +0.000] by repository [+0.000, +0.000] p 1.0000
+  cost           n  50  0.5578 -> 0.5575  x+0.999 [+0.910, +1.093] by repository [+0.922, +1.084]
+  turns          n  50  16.5600 -> 17.7400  x+1.071 [+0.994, +1.152] by repository [+1.010, +1.142]
+  wall           n  50  279.7660 -> 271.1000  x+0.969 [+0.827, +1.105] by repository [+0.801, +1.068]
+  read blind by haiku-5-5, complete  n  50  new better 20  cc better 11  neither 19  balance +0.160 [-0.030, +0.340] by repository [+0.000, +0.333] p 0.1273  same answer in both orders 32 of 50
+  read blind by haiku-5-5, correct   n  50  new better 15  cc better 13  neither 22  balance +0.050 [-0.140, +0.240] by repository [-0.140, +0.245] p 0.6908  same answer in both orders 29 of 50
+  read blind by opus-5-6, complete  n  43  new better 18  cc better 9  neither 16  balance +0.209 [-0.023, +0.442] by repository [-0.048, +0.444] p 0.1233  same answer in both orders 0 of 0
+  read blind by opus-5-6, correct   n  43  new better 19  cc better 13  neither 11  balance +0.140 [-0.116, +0.395] by repository [-0.071, +0.356] p 0.3766  same answer in both orders 0 of 0
+
+what the turns after the notice did, over the same session before it
+  review: tasks 50; changed something 27; files of the commit missing before 15; of them, code 2; of them, touched after 2; other files touched after: code 8; other files touched after: doc 14; said 48; with the words of another arm 4; added a task $0.0747, 2.5 turns, 36 s, 2018 tokens written
+  generic: tasks 50; changed something 37; files of the commit missing before 15; of them, code 2; of them, doc 1; of them, touched after 3; other files touched after: code 6; other files touched after: doc 20; other files touched after: test 9; said 49; with the words of another arm 16; added a task $0.0979, 3.3 turns, 48 s, 2866 tokens written
+  wide: tasks 50; changed something 33; files of the commit missing before 15; of them, code 2; of them, doc 2; of them, touched after 4; other files touched after: code 8; other files touched after: data 6; other files touched after: doc 21; other files touched after: test 8; said 48; with the words of another arm 15; added a task $0.1068, 3.4 turns, 60 s, 2691 tokens written

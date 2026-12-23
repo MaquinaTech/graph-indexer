@@ -78,14 +78,17 @@ export function dump(store) {
     }
     const fields = new Map();
     for (const f of store.all('SELECT fl.path, f.owner_qname, f.name, f.type FROM fields f JOIN files fl ON fl.id = f.file_id')) fields.set(`${f.path}:${f.owner_qname}:${f.name}`, f.type);
+    // the references that bind to nothing, and the interface a call of one of those goes through
+    const unbound = new Map();
+    for (const r of store.all('SELECT f.path, r.line, r.col, r.kind, r.name, r.recv_type, r.via FROM refs_unbound r JOIN files f ON f.id = r.file_id')) unbound.set(`${r.path}:${r.line}:${r.col}:${r.kind}:${r.name}`, JSON.stringify([r.recv_type, r.via?.replace(/#(\d+)/g, (_, id) => `#${symKey.get(+id) ?? '?' + id}`)]));
     const files = new Map(store.all('SELECT path, lang, hash, package, is_test, parse_errors FROM files').map(f => [f.path, JSON.stringify([f.lang, f.hash, f.package, f.is_test, f.parse_errors])]));
-    return { files, symbols: symFacts, refs, imports, fields };
+    return { files, symbols: symFacts, refs, imports, fields, unbound };
 }
 
 /** Differences between an updated index (a) and a fresh one (b). */
 export function compare(a, b) {
-    const out = { files: [], symbols: [], imports: [], fields: [], refs: { missing: [], extra: [], rebound: [], unboundStale: [], boundStale: [], conf: [] }, totals: { refs: b.refs.size, bound: 0 } };
-    for (const table of ['files', 'symbols', 'imports', 'fields']) {
+    const out = { files: [], symbols: [], imports: [], fields: [], unbound: [], refs: { missing: [], extra: [], rebound: [], unboundStale: [], boundStale: [], conf: [] }, totals: { refs: b.refs.size, bound: 0 } };
+    for (const table of ['files', 'symbols', 'imports', 'fields', 'unbound']) {
         for (const [k, v] of b[table]) { const w = a[table].get(k); if (w === undefined) out[table].push({ key: k, how: 'missing' }); else if (w !== v) out[table].push({ key: k, how: 'differs', fresh: v, updated: w }); }
         for (const k of a[table].keys()) if (!b[table].has(k)) out[table].push({ key: k, how: 'extra' });
     }
@@ -105,7 +108,7 @@ export function compare(a, b) {
 }
 
 export function divergent(d) {
-    return d.files.length + d.symbols.length + d.imports.length + d.fields.length + Object.values(d.refs).reduce((n, l) => n + l.length, 0);
+    return d.files.length + d.symbols.length + d.imports.length + d.fields.length + d.unbound.length + Object.values(d.refs).reduce((n, l) => n + l.length, 0);
 }
 
 async function freshDump(root, dbPath) {
@@ -135,7 +138,7 @@ async function run(fixture) {
     git(repo, 'worktree', 'add', '--detach', '--force', wt, chain[0]);
     const dbA = path.join(WORK, `${fixture}.updated.db`), dbB = path.join(WORK, `${fixture}.fresh.db`);
     for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbA + suffix, { force: true });
-    const res = { fixture, mode: MODE, order: ORDER, commits: 0, divergentCommits: 0, refs: 0, bound: 0, facts: { files: 0, symbols: 0, imports: 0, fields: 0, missing: 0, extra: 0, rebound: 0, unboundStale: 0, boundStale: 0, conf: 0 }, worst: [], examples: [], updateMs: 0, freshMs: 0, updates: 0, dependents: 0, maxDependents: 0, slowestMs: 0 };
+    const res = { fixture, mode: MODE, order: ORDER, commits: 0, divergentCommits: 0, refs: 0, bound: 0, facts: { files: 0, symbols: 0, imports: 0, fields: 0, unbound: 0, missing: 0, extra: 0, rebound: 0, unboundStale: 0, boundStale: 0, conf: 0 }, worst: [], examples: [], updateMs: 0, freshMs: 0, updates: 0, dependents: 0, maxDependents: 0, slowestMs: 0 };
     try {
         const store = new Store(dbA);
         let ix = new Indexer({ root: wt, store });
@@ -187,12 +190,12 @@ async function run(fixture) {
             if (n) {
                 res.divergentCommits++;
                 res.worst.push({ sha: sha.slice(0, 10), facts: n });
-                for (const t of ['files', 'symbols', 'imports', 'fields']) res.facts[t] += d[t].length;
+                for (const t of ['files', 'symbols', 'imports', 'fields', 'unbound']) res.facts[t] += d[t].length;
                 for (const [k, l] of Object.entries(d.refs)) {
                     res.facts[k] += l.length;
                     for (const row of l.slice(0, 3)) if (res.examples.length < MAX_EXAMPLES * 6) res.examples.push({ sha: sha.slice(0, 10), kind: k, ...row });
                 }
-                for (const t of ['symbols', 'imports', 'fields']) for (const row of d[t].slice(0, 2)) if (res.examples.length < MAX_EXAMPLES * 6) res.examples.push({ sha: sha.slice(0, 10), kind: t, ...row });
+                for (const t of ['symbols', 'imports', 'fields', 'unbound']) for (const row of d[t].slice(0, 2)) if (res.examples.length < MAX_EXAMPLES * 6) res.examples.push({ sha: sha.slice(0, 10), kind: t, ...row });
                 // a divergence carried forward would be counted again at every later commit: start over
                 store.reset();
                 ix = new Indexer({ root: wt, store });
@@ -221,7 +224,7 @@ if (isMain) {
         const refFacts = f.missing + f.extra + f.rebound + f.unboundStale + f.boundStale;
         console.log(`${fx} (${MODE}${MODE === 'file' ? ', ' + ORDER : ''}): ${r.commits} commits, ${r.divergentCommits} leave the updated index different from a fresh one`);
         console.log(`  references: ${refFacts} of ${r.refs} differ — bound to another definition ${f.rebound}, bound where fresh is unbound ${f.boundStale}, unbound where fresh is bound ${f.unboundStale}, missing ${f.missing}, extra ${f.extra}; confidence only ${f.conf}`);
-        console.log(`  symbols ${f.symbols}, imports ${f.imports}, field types ${f.fields}, files ${f.files}; update ${(r.updateMs / r.commits).toFixed(0)} ms per commit against ${(r.freshMs / r.commits).toFixed(0)} ms fresh`);
+        console.log(`  symbols ${f.symbols}, imports ${f.imports}, field types ${f.fields}, files ${f.files}, uses of nothing in the repository ${f.unbound}; update ${(r.updateMs / r.commits).toFixed(0)} ms per commit against ${(r.freshMs / r.commits).toFixed(0)} ms fresh`);
         if (r.updates) console.log(`  ${r.updates} updates: ${(r.dependents / r.updates).toFixed(1)} other files resolved again on average, ${r.maxDependents} at most; slowest update ${r.slowestMs} ms`);
         const shown = new Map();
         for (const e of r.examples) { const n = shown.get(e.kind) ?? 0; if (n >= (verbose ? MAX_EXAMPLES : 2)) continue; shown.set(e.kind, n + 1); console.log(`    [${e.kind}] ${e.sha} ${e.key}${e.how ? ' ' + e.how : ''}${e.fresh !== undefined ? `\n        fresh:   ${e.fresh}` : ''}${e.updated !== undefined ? `\n        updated: ${e.updated}` : ''}`); }

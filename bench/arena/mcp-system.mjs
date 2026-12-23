@@ -1,69 +1,101 @@
 /**
- * Another code-intelligence tool as a system in the arena: started through its own MCP server,
- * asked for the uses of each sampled symbol with the tool and arguments its entry in the systems
- * file names, and scored on the `path:line` locations its answer contains.
+ * A code-intelligence tool as the arena sees it: started through its own MCP server, asked for the uses of a declaration with
+ * the tool and the arguments its entry in systems.json names, and read by the rules that entry states.
  *
- * Nothing about another tool is assumed here: its entry in bench/arena/systems.json says how to
- * start it, how to index, which tool answers "where is X used", and which arguments that tool takes,
- * with placeholders filled per symbol. `node bench/arena/arena.mjs tools --system NAME` lists the
- * tools a server exposes, to write that entry from what it actually offers.
+ * Nothing about a tool is assumed here. `node bench/arena/arena.mjs tools --system NAME` lists what a server offers, to
+ * write its entry from that:
  *
- *   { "name": "…", "command": "…", "args": ["…"], "env": {},
- *     "index": { "command": "…", "args": ["…"] },
- *     "references": { "tool": "…", "arguments": { "symbol": "{name}", "file": "{path}" }, "stopAt": "regex" } }
+ *   { "name": "…", "command": "…", "args": ["…"], "env": {}, "pass": ["PATH"],
+ *     "index": { "command": "…", "args": ["…"] }, "indexDir": "{repo}/.tool",
+ *     "references": { "tool": "…", "arguments": { "symbol": "{name}", "file": "{path}" }, "rows": "regex" } }
  *
- * `ignoreLines` (optional) matches single lines that are not part of that list.
- * `stopAt` (optional) is the first line of the notes that follow the tool's own list of uses (candidates
- * it does not claim): locations from that line on are not scored. Declared per tool, in the open.
+ * Asking:
+ *   pass      the variables of this environment the tool is given (language servers on PATH, module caches)
+ *   calls     instead of `tool` and `arguments`, a list of `{ tool, arguments }` for a tool that needs several to answer:
+ *             their answers are put together and their sizes added
+ *   lookup    a call made first, for a tool that knows each symbol by an identifier of its own: its `rows` read that answer
+ *             (groups `id`, and `line` or `start` and `end`), and the row at the declaration's line gives `{id}`
+ *   keepHome  its home folder holds settings and no index: `speed` does not give it a new one for each run
+ *   fresh     what the entry changes for the step `fresh`, where every tool has its own way of following edits switched on:
+ *             `args` and `env` of the server, `alongside`, a command kept running beside it, or `skip`, why it is not measured
+ *   pages     `{ "argument": "offset", "step": 100, "more": "regex" }`: the same call again, further on, while the answer
+ *             matches `more`
+ * Placeholders: {name} (symbol name), {qname} (Class.method), {owner} (enclosing class, or empty), {path}
+ * (repository-relative file), {abspath}, {line} (declaration line), {repo} (repository root), {repoName} (its directory
+ * name), {gi} (this graph-indexer checkout), {home} (the tool's own home folder), {lang} (the repository's language).
  *
- * Placeholders: {name} (symbol name), {qname} (Class.method), {owner} (enclosing class, or empty),
- * {path} (repository-relative file), {abspath}, {line} (declaration line), {repo} (repository root),
- * {repoName} (its directory name), {gi} (this graph-indexer checkout).
+ * Reading, always for the repository's own files:
+ *   (nothing)  every `path:line` the answer names, in the shapes tools write them (`locationsIn`)
+ *   rows       a regular expression for the answer's own rows instead: groups `file` (or `head`, a row naming the file of the
+ *              rows after it), and `line`, `lines` ("12, 40") or `start` and `end`; `"zeroBased": true` counts lines from 0
+ *   through    a regular expression for the rows that say themselves that they reach the symbol through a base type or an
+ *              interface: a claim that a judge which follows the definition alone neither confirms nor denies
+ *   definition an answer with a list for each definition of the name: a regular expression for the heading of a list (groups
+ *              `file` and `line`); the list of the definition nearest the one asked about is read, and not the others'
+ *   stopAt     the first line of the notes that follow the list of uses (candidates the tool does not claim)
+ *   ignoreLines  single lines that are not part of that list
+ *   around     each row names one use of a referencing function, which stands for all of them
+ * A row that names a function, or a line of it without the symbol's name (the first of a call written over several), and not
+ * the lines of the uses, is read in the tool's favour, as what an agent sees when it opens the function: the uses there are
+ * all found, and it is one mistake where there are none.
  *
- * Some tools answer with the referencing declarations, not with the lines of the uses. Such an answer
- * is read the way an agent reads it, as for graph-indexer 2.x: a declaration's lines are those inside
- * it that contain the name as a word, outside comments and string literals.
- *   - a range in the answer (`src/a.ts:10-24`, or a JSON row `["src/a.ts", null, 10, 24]`) is read so;
- *   - `"enclosing": true` says each `path:line` the answer names is the first line of a referencing
- *     declaration; its extent is the declaration's extent in the parsed source (`extentOf`), and a
- *     file named at line 1 with no declaration there stands for the whole file (module scope).
- * The answer's size is measured on its text content (what an agent reads), structured content only
- * when there is no text.
+ * Every tool, graph-indexer included, runs in the benchmarks' sandbox (bench/agentic/sandbox.sb): no network, writes only to
+ * the repository it is given and to a home folder of its own, and none of the user's environment.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { escapeRegExp } from '../../src/util/regex.mjs';
+import { sandboxed, WORK, slug } from '../agentic/lib.mjs';
+import { wordOf } from '../judges/common.mjs';
 
 const GI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export const CHARS_PER_TOKEN = 2.63; // tool results, measured on real transcripts (bench/agentic/anatomy.mjs)
 
-export function loadSystems(file) {
-    const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return (cfg.systems ?? []).filter(s => !s.disabled);
+/** The entries of a systems file; `only` (comma-separated beginnings of names) keeps some. */
+export function loadSystems(file, only = '') {
+    const some = only.split(',').filter(Boolean);
+    return (JSON.parse(fs.readFileSync(file, 'utf8')).systems ?? []).filter(s => !s.disabled && (!some.length || some.some(o => s.name.startsWith(o))));
 }
 
 export const fill = (v, vars) => typeof v === 'string' ? v.replace(/\{gi\}/g, GI).replace(/\{repoName\}/g, vars.repo ? path.basename(vars.repo) : '{repoName}').replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m))
     : Array.isArray(v) ? v.map(x => fill(x, vars)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, vars)])) : v;
 
-/** Build (or refresh) a system's index of `repo`; returns the wall time in ms. */
-export function indexWith(sys, repo) {
-    if (!sys.index) return null;
-    const t = Date.now();
-    const r = spawnSync(fill(sys.index.command, { repo }), fill(sys.index.args ?? [], { repo }), { cwd: repo, encoding: 'utf8', env: { ...process.env, ...fill(sys.env ?? {}, { repo }) }, timeout: 7_200_000, maxBuffer: 1 << 28 });
-    if (r.status !== 0) throw new Error(`${sys.name}: indexing failed (${r.status}): ${(r.stderr || r.stdout || '').slice(-400)}`);
-    return Date.now() - t;
+/** The folder a tool takes for its user's home, kept from one run to the next (`apart` gives another, empty). */
+export function homeOf(sys, apart = '') {
+    const dir = path.join(WORK, 'sandbox-cache', 'home', slug(sys.name) + apart);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
 }
 
-/** A line without its comment and the contents of its string literals (a rough cut, in the tools' favour). */
-const codeOnly = (l) => /^\s*(\*|\/\*|\/\/|#)/.test(l) ? '' : l.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\s(\/\/|#).*$/, '');
+/** The command line that runs `command args` in the sandbox, and the environment it is given. */
+function confined(sys, command, args, { repo, lang = '', home = homeOf(sys) }) {
+    const vars = { repo, home, lang }, quote = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
+    return {
+        line: 'exec ' + sandboxed('exec ' + [fill(command, vars), ...fill(args ?? [], vars)].map(quote).join(' '), { checkout: repo }),
+        env: {
+            PATH: [path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'), HOME: vars.home, TMPDIR: process.env.TMPDIR ?? '/tmp', LANG: 'en_US.UTF-8',
+            ...Object.fromEntries((sys.pass ?? []).filter(k => process.env[k]).map(k => [k, process.env[k]])), ...fill(sys.env ?? {}, vars),
+        },
+    };
+}
+
+/** Builds (or refreshes) a tool's index; returns the wall time in ms, null for a tool with nothing to build. */
+export function indexWith(sys, where) {
+    if (!sys.index) return null;
+    const run = confined(sys, sys.index.command, sys.index.args, where), t = performance.now();
+    const r = spawnSync('/bin/bash', ['-c', run.line], { cwd: where.repo, encoding: 'utf8', env: run.env, timeout: 7_200_000, maxBuffer: 1 << 28 });
+    if (r.status !== 0) throw new Error(`${sys.name}: indexing failed (${r.status ?? r.signal}): ${(r.stderr || r.stdout || '').slice(-400)}`);
+    return performance.now() - t;
+}
 
 /** A minimal MCP client over stdio (newline-delimited JSON-RPC). */
-export async function startSystem(sys, repo) {
-    const child = spawn(fill(sys.command, { repo }), fill(sys.args ?? [], { repo }), { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...fill(sys.env ?? {}, { repo }) } });
-    let buf = '', next = 1;
+export async function startSystem(sys, where) {
+    const run = confined(sys, sys.command, sys.args, where), beside = sys.alongside && confined(sys, sys.alongside.command, sys.alongside.args, where);
+    const helper = beside && spawn('/bin/bash', ['-c', beside.line], { cwd: where.repo, stdio: 'ignore', env: beside.env });
+    const child = spawn('/bin/bash', ['-c', run.line], { cwd: where.repo, stdio: ['pipe', 'pipe', 'pipe'], env: run.env });
+    let buf = '', next = 1, stopped = false;
     const pending = new Map();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => {
@@ -77,7 +109,6 @@ export async function startSystem(sys, repo) {
         }
     });
     child.stderr.on('data', () => {});
-    let stopped = false;
     const failed = new Promise((_, reject) => child.on('exit', (code) => { if (!stopped) reject(new Error(`${sys.name}: server exited (${code})`)); }));
     failed.catch(() => {});
     const request = (method, params) => Promise.race([failed, new Promise((resolve, reject) => {
@@ -87,115 +118,140 @@ export async function startSystem(sys, repo) {
     })]);
     await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'graph-indexer-arena', version: '1' } });
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-    /** `all`: text content plus structured content serialised; `read`: what an agent reads. */
-    async function callRaw(name, args) {
-        const r = await request('tools/call', { name, arguments: args });
-        const text = (r.content ?? []).map(c => c.text ?? '').join('\n'), structured = r.structuredContent ? JSON.stringify(r.structuredContent) : '';
-        return { all: [text, structured].join('\n'), read: text.trim() ? text : structured };
-    }
     return {
         listTools: async () => (await request('tools/list', {})).tools ?? [],
-        /** The answer as text: text content, plus structured content serialised. */
-        call: async (name, args) => (await callRaw(name, args)).all,
-        callRaw,
-        stop: () => { stopped = true; child.kill(); },
+        /** `all`: text content plus structured content serialised; `read`: what an agent reads. */
+        async call(name, args) {
+            const r = await request('tools/call', { name, arguments: args });
+            const text = (r.content ?? []).map(c => c.text ?? '').join('\n'), structured = r.structuredContent ? JSON.stringify(r.structuredContent) : '';
+            return { all: [text, structured].join('\n'), read: text.trim() ? text : structured, failed: !!r.isError };
+        },
+        stop: () => { stopped = true; child.kill(); helper?.kill(); },
     };
 }
 
-/**
- * Every `path:line` an answer names, for the repository's files: `src/a.ts:12`, `src/a.ts:12:5`,
- * `"file": "src/a.ts", "line": 12` (JSON), absolute paths under the repository included.
- * With `range(file, start, end)`, ranges are read too (`src/a.ts:10-24`, and JSON rows
- * `["src/a.ts", line]` or `["src/a.ts", null, start, end]`): `range` returns the lines to count.
- */
-export function locationsIn(text, root, files, range = null) {
-    const out = new Set();
-    const rel = (p) => { let r = p.replace(/\\/g, '/'); if (r.startsWith(root + '/')) r = r.slice(root.length + 1); return r.replace(/^\.\//, ''); };
-    if (range) {
-        for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)-(\d+)\b/g)) { const f = rel(m[1]); if (files.has(f)) for (const l of range(f, +m[2], +m[3])) out.add(`${f}:${l}`); }
-        text = text.replace(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)-(\d+)\b/g, '');
-        for (const m of text.matchAll(/\[[^\[\]{}]*\]/g)) {
-            let row; try { row = JSON.parse(m[0]); } catch { continue; }
-            const num = (v) => v != null && v !== '' && /^\d+$/.test(String(v)) ? Number(v) : null;
-            for (let i = 0; i < row.length; i++) {
-                if (typeof row[i] !== 'string' || !files.has(rel(row[i]))) continue;
-                const f = rel(row[i]);
-                if (num(row[i + 1]) != null) out.add(`${f}:${num(row[i + 1])}`);
-                else if (num(row[i + 2]) != null && num(row[i + 3]) != null) for (const l of range(f, num(row[i + 2]), num(row[i + 3]))) out.add(`${f}:${l}`);
-            }
+/** The identifier of the symbol declared at `line`, from the rows of a lookup's answer. */
+function pickId(text, lookup, line) {
+    const from = lookup.zeroBased ? 1 : 0;
+    const rows = [...text.matchAll(new RegExp(lookup.rows, 'gm'))].map(m => m.groups).map(g => ({ id: g.id, start: Number(g.line ?? g.start ?? NaN) + from, end: Number(g.line ?? g.end ?? NaN) + from }));
+    const at = rows.filter(r => r.start <= line && line <= r.end).sort((a, b) => (a.end - a.start) - (b.end - b.start));
+    return (at[0] ?? rows[0])?.id;
+}
+
+/** Asks a tool where a declaration is used: the answer's text, and how many characters of it there are to read. */
+export async function ask(srv, refs, d, repo) {
+    const vars = { name: d.name, qname: d.qname, owner: d.qname.split('.').slice(0, -1).pop() ?? '', path: d.path, abspath: path.join(repo, d.path), line: d.line, repo };
+    const answers = [];
+    if (refs.lookup) {
+        const r = await srv.call(refs.lookup.tool, fill(refs.lookup.arguments ?? {}, vars));
+        answers.push({ ...r, all: '' });
+        vars.id = pickId(r.read, refs.lookup, d.line);
+    }
+    if (!refs.lookup || vars.id) for (const c of refs.calls ?? [refs]) {
+        const args = fill(c.arguments ?? {}, vars);
+        for (let from = 0; ; from += refs.pages.step) {
+            const r = await srv.call(c.tool, from ? { ...args, [refs.pages.argument]: from } : args);
+            answers.push(r);
+            if (!refs.pages || !new RegExp(refs.pages.more).test(r.read)) break;
         }
     }
-    for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)/g)) { const f = rel(m[1]); if (files.has(f)) out.add(`${f}:${m[2]}`); }
-    for (const m of text.matchAll(/"(?:file|path|filePath|file_path)"\s*:\s*"([^"]+)"[^{}]*?"(?:line|startLine|start_line|lineNumber)"\s*:\s*(\d+)/g)) { const f = rel(m[1]); if (files.has(f)) out.add(`${f}:${m[2]}`); }
+    return { text: answers.map(a => a.all).join('\n'), size: answers.reduce((n, a) => n + a.read.length, 0) };
+}
+
+/**
+ * A line without its comment: a rough cut, in the tools' favour. Strings stay, because a template, an f-string or a format
+ * string holds code; a name in one that is no use counts for nobody (only the lines the judge lists are given to a function's row).
+ */
+const codeOnly = (l) => /^\s*(\*|\/\*|\/\/|#)/.test(l) ? '' : l.replace(/\s(\/\/|#).*$/, '');
+
+/** Whether a line writes the name in a comment and nowhere else: some judges read comments and some do not, so none is asked. */
+export function onlyInComment(line, word, language) {
+    const l = line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, x => x[0] + ' '.repeat(x.length - 2) + x[0]);
+    const at = l.search(language === 'python' ? /#/ : /\/\/|\/\*|^\s*\*(?=[\s/]|$)/);
+    return at >= 0 && word.test(line.slice(at)) && !word.test(line.slice(0, at));
+}
+
+/**
+ * Every `path:line` a text names, for the repository's files: `src/a.ts:12`, `src/a.ts:12:5`, `"file": "src/a.ts", "line": 12`
+ * (JSON), absolute paths under the repository included, and ranges (`src/a.ts:10-24`, and JSON rows `["src/a.ts", line]` or
+ * `["src/a.ts", null, start, end]`), which are given to `span`.
+ */
+function locationsIn(text, rel, files, span) {
+    const out = new Set(), add = (f, l) => { if (files.has(f)) out.add(`${f}:${l}`); };
+    const RANGE = /([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)-(\d+)\b/g;
+    for (const m of text.matchAll(RANGE)) if (files.has(rel(m[1]))) span(rel(m[1]), +m[2], +m[3]);
+    text = text.replace(RANGE, '');
+    for (const m of text.matchAll(/\[[^\[\]{}]*\]/g)) {
+        let row; try { row = JSON.parse(m[0]); } catch { continue; }
+        const num = (v) => v != null && v !== '' && /^\d+$/.test(String(v)) ? Number(v) : null;
+        row.forEach((x, i) => {
+            const f = typeof x === 'string' ? rel(x) : '';
+            if (!files.has(f)) return;
+            if (num(row[i + 1]) != null) add(f, num(row[i + 1]));
+            else if (num(row[i + 2]) != null && num(row[i + 3]) != null) span(f, num(row[i + 2]), num(row[i + 3]));
+        });
+    }
+    for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+)/g)) add(rel(m[1]), m[2]);
+    for (const m of text.matchAll(/([\w./@~+-]+\.[A-Za-z]{1,5}):(\d+(?:,\d+)+)/g)) for (const n of m[2].split(',')) add(rel(m[1]), n);
+    for (const m of text.matchAll(/"(?:file|path|filePath|file_path)"\s*:\s*"([^"]+)"[^{}]*?"(?:line|startLine|start_line|lineNumber)"\s*:\s*(\d+)/g)) add(rel(m[1]), m[2]);
     // grouped by file: a line naming a file, then indented lines that start with a line number
     let cur = null;
     for (const l of text.split('\n')) {
-        const head = /^(\S+)(?:\s{2,}.*)?$/.exec(l);
-        if (head && files.has(rel(head[1]))) { cur = rel(head[1]); continue; }
-        const row = /^\s+(?:L)?(\d+)\b/.exec(l);
-        if (cur && row) out.add(`${cur}:${row[1]}`);
+        const head = /^(\S+)(?:\s{2,}.*)?$/.exec(l), row = /^\s+(?:L)?(\d+)\b/.exec(l);
+        if (head && files.has(rel(head[1]))) cur = rel(head[1]);
+        else if (cur && row) add(cur, row[1]);
         else if (!/^\s/.test(l)) cur = null;
     }
     return out;
 }
 
 /**
- * Each configured system's answer for every sampled symbol: { name → Map(symbol id → Set of
- * `path:line`) }, plus the size of its answers in tokens. Failures are reported, not hidden.
+ * The uses an answer claims, read by its entry's rules: `at`, a Set of `path:line`; `through`, those of them the answer
+ * marks as reached through a base type; and `spans`, the lines with the name in each function it names instead of a line. `src` holds the repository's side: { root, files, linesOf, aroundOf }.
  */
-export async function answersOf(systems, { root, sample, files, fileRe = null, declLine = (s) => `${s.path}:${s.name_line}`, linesOf = null, extentOf = null }) {
-    const out = {};
-    for (const sys of systems) {
-        const per = new Map(), sizes = [];
-        let errors = 0;
-        let srv;
-        try { srv = await startSystem(sys, root); } catch (e) { console.log(`${sys.name}: could not start (${e.message})`); continue; }
-        try {
-            for (const s of sample) {
-                const owner = s.qname?.includes('.') ? s.qname.slice(0, s.qname.lastIndexOf('.')).split('.').pop() : '';
-                const vars = { name: s.name, qname: s.qname ?? s.name, owner, path: s.path, abspath: path.join(root, s.path), line: s.name_line, repo: root };
-                let text = '', read = '';
-                try { ({ all: text, read } = await srv.callRaw(sys.references.tool, fill(sys.references.arguments ?? {}, vars))); } catch { errors++; }
-                sizes.push(read.length / CHARS_PER_TOKEN);
-                // `stopAt`: where the answer's own list ends and notes about candidates begin
-                // `ignoreLines`: single lines that are not part of the list (a note naming other definitions)
-                const stop = sys.references.stopAt ? new RegExp(sys.references.stopAt) : null, skip = sys.references.ignoreLines ? new RegExp(sys.references.ignoreLines) : null;
-                const all = text.split('\n'), end = stop ? all.findIndex(l => stop.test(l)) : -1;
-                const claimed = (end >= 0 ? all.slice(0, end) : all).filter(l => !skip?.test(l)).join('\n');
-                // a declaration's lines are those inside it that contain the name as a word
-                const word = new RegExp(`(^|[^\\w$])${escapeRegExp(s.name)}(?![\\w$])`);
-                const within = linesOf ? (f, a, b) => { const ls = linesOf(f), r = []; for (let i = Math.max(1, a); i <= Math.min(ls.length, b); i++) if (word.test(codeOnly(ls[i - 1]))) r.push(i); return r; } : null;
-                let locs = locationsIn(claimed, root, files, within);
-                if (sys.references.enclosing && within && extentOf) {
-                    const expanded = new Set();
-                    for (const x of locs) {
-                        const i = x.lastIndexOf(':'), f = x.slice(0, i), l = Number(x.slice(i + 1));
-                        const e = extentOf(f, l) ?? (l === 1 ? [1, Infinity] : [l, l]);
-                        for (const k of within(f, e[0], e[1])) expanded.add(`${f}:${k}`);
-                    }
-                    locs = expanded;
-                }
-                locs.delete(declLine(s));
-                per.set(s.id, fileRe ? new Set([...locs].filter(x => fileRe.test(x.slice(0, x.lastIndexOf(':'))))) : locs);
-            }
-        } finally { srv.stop(); }
-        if (errors) console.log(`${sys.name}: ${errors} of ${sample.length} calls failed`);
-        sizes.sort((a, b) => a - b);
-        out[sys.name] = { per, medianTokens: Math.round(sizes[sizes.length >> 1] ?? 0) };
+export function readAnswer(refs, text, d, { root, files, linesOf, aroundOf }) {
+    const rel = (p) => { const f = p.replace(/\\/g, '/'); return (f.startsWith(root + '/') ? f.slice(root.length + 1) : f).replace(/^\.\//, ''); };
+    const word = wordOf(d.name);
+    const within = (f, a, b) => { const ls = linesOf(f), out = []; for (let i = Math.max(1, a); i <= Math.min(ls.length, b); i++) if (word.test(codeOnly(ls[i - 1]))) out.push(i); return out; };
+    const stop = refs.stopAt && new RegExp(refs.stopAt), ignore = refs.ignoreLines && new RegExp(refs.ignoreLines);
+    if (stop || ignore) {
+        const all = text.split('\n'), end = stop ? all.findIndex(l => stop.test(l)) : -1;
+        text = (end >= 0 ? all.slice(0, end) : all).filter(l => !ignore?.test(l)).join('\n');
     }
-    return out;
-}
-
-/**
- * `linesOf` and `extentOf` for answersOf, from the repository's files and the parsed declarations in
- * graph-indexer's index (a declaration's extent is syntax, the same for any parser).
- */
-export function sourceOf(intel, root) {
-    const cache = new Map();
-    const linesOf = (f) => { let l = cache.get(f); if (!l) { l = fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), 'utf8').split('\n') : []; cache.set(f, l); } return l; };
-    const extentOf = (f, line) => {
-        const r = intel.store.all('SELECT s.start_line, s.end_line FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND (s.start_line = ? OR s.name_line = ?) ORDER BY (s.start_line = ?) DESC, s.end_line - s.start_line DESC LIMIT 1', f, line, line, line)[0];
-        return r ? [r.start_line, r.end_line] : null;
-    };
-    return { linesOf, extentOf };
+    if (refs.definition) {
+        const heads = [...text.matchAll(new RegExp(refs.definition, 'gm'))].map((m, i, all) => ({ from: m.index, to: all[i + 1]?.index ?? text.length, far: rel(m.groups.file) === d.path ? Math.abs(Number(m.groups.line) - d.line) : Infinity }));
+        const own = heads.filter(h => h.far < Infinity).sort((a, b) => a.far - b.far)[0];
+        if (heads.length) text = own ? text.slice(own.from, own.to) : '';
+    }
+    let at = new Set();
+    const through = new Set(), spans = [];
+    // (what is written in a file outside its functions, which have rows of their own)
+    const wholeFile = (f) => spans.push(within(f, 1, Infinity).filter(n => !aroundOf(f, n)).map(n => `${f}:${n}`));
+    const span = (f, a, b) => { if (!a && !b) return wholeFile(f); const lines = within(f, a, b); spans.push((lines.length ? lines : [Math.max(1, a)]).map(l => `${f}:${l}`)); };
+    if (!refs.rows) at = locationsIn(text, rel, files, span);
+    else {
+        const from = refs.zeroBased ? 1 : 0, marked = refs.through && new RegExp(refs.through);
+        let head = null;
+        for (const m of text.matchAll(new RegExp(refs.rows, 'gm'))) {
+            const g = m.groups;
+            if (g.head) { head = rel(g.head); continue; }
+            const f = g.file ? rel(g.file) : head;
+            if (!files.has(f)) continue;
+            const lines = g.line || g.lines ? (g.line ?? g.lines).match(/\d+/g).map(n => Number(n) + from) : [];
+            if (g.start && g.end) span(f, Number(g.start) + from, Number(g.end) + from);
+            else if ('start' in g) wholeFile(f); // a row that names a file and no lines of it
+            const end = text.indexOf('\n', m.index + m[0].length), whole = marked && text.slice(m.index, end < 0 ? undefined : end);
+            for (const n of lines) { at.add(`${f}:${n}`); if (whole && marked.test(whole)) through.add(`${f}:${n}`); }
+        }
+    }
+    for (const x of [...at]) {
+        const i = x.lastIndexOf(':'), f = x.slice(0, i), n = Number(x.slice(i + 1)), named = word.test(linesOf(f)[n - 1] ?? ''), e = refs.around || !named ? aroundOf(f, n) : null;
+        if (e) {
+            const lines = [...new Set([...within(f, e[0], e[1]), ...named ? [n] : []])];
+            spans.push((lines.length ? lines : [e[0]]).map(l => `${f}:${l}`)); at.delete(x);
+        } else if (refs.around && named) { // (outside every function: the row's function is the file itself)
+            spans.push([n, ...within(f, 1, Infinity).filter(l => l !== n && !aroundOf(f, l))].map(l => `${f}:${l}`)); at.delete(x);
+        }
+    }
+    return { at, through, spans };
 }

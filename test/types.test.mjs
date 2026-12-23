@@ -9,14 +9,19 @@ import { makeRepo, rmrf } from './helpers.mjs';
 test('normalizeType: optional unions, wrappers, collections, qualifiers', () => {
     const n = (t, spec = typescript) => normalizeType(t, spec);
     assert.equal(n('Foo | undefined'), 'Foo');
-    assert.equal(n('null | ns.Foo'), 'Foo');
-    assert.equal(n('Foo | Bar'), null);
+    assert.equal(n('null | ns.Foo'), 'ns.Foo', 'what is written before a name says which Foo it is');
+    assert.equal(n('Foo | Bar'), '|Foo|Bar', 'one of them');
+    assert.equal(n('string | Foo'), 'Foo', 'the one that has members of the repository');
+    assert.equal(n('Foo | Foo[]'), 'Foo');
+    assert.equal(n(`'auto' | 'none' | Foo`), 'Foo', 'a value is no type');
+    assert.equal(n(`'auto' | 'none'`), null);
     assert.equal(n('Promise<Foo>'), 'Foo');
     assert.equal(n('Promise<Foo[]>'), 'Foo[]');
     assert.equal(n('ReadonlyArray<Foo>'), 'Foo[]');
     assert.equal(n('Foo[]'), 'Foo[]');
     assert.equal(n('Map<string, Foo>'), 'Foo{}');
-    assert.equal(n('Record<string, Foo[]>'), null, 'nested collections are not guessed');
+    assert.equal(n('Record<string, Foo[]>'), 'Foo[]{}');
+    assert.equal(n('Record<string, Foo[][]>'), null, 'two levels at most');
     assert.equal(n('dict[str, Foo]', python), 'Foo{}');
     assert.equal(n('(a: Foo) => Bar'), null);
     assert.equal(n('Optional[Foo]', python), 'Foo');
@@ -480,4 +485,140 @@ test('go: constants and variables declared with a type carry it', async (t) => {
     t.after(() => { intel.close(); rmrf(root); });
     const s = intel.findSymbols('SortOpt.IsValid').matches[0];
     assert.deepEqual([...intel.references(s.id).groups.values()].flat().filter(r => r.kind === 'call').map(r => r.line), [11]);
+});
+
+test('TypeScript: the keys of an object literal are uses of the members of the type it is written against', async (t) => {
+    const root = makeRepo({
+        'src/options.ts': [
+            `export interface Retry { times: number; delay?: number }`,
+            `export interface Options { url: string; retry?: Retry; hooks?: Hook[]; verbose?: boolean }`,
+            `export interface Hook { name: string; run(): void }`,
+            `export interface Extra { tag: string }`,
+            `export class Client {`,
+            `  constructor(options: Partial<Options> & Extra) {}`,
+            `  configure(options: Options) {}`,
+            `  current: Options;`,
+            `}`,
+            `export function create(options: Options, ...hooks: Hook[]) { return new Client({ ...options, tag: 'a' }); }`,
+            `export function Configured(options: Options) { return (target: unknown) => {}; }`,
+        ].join('\n') + '\n',
+        'src/use.ts': [
+            `import { Options, Client, Hook, create, Configured } from './options';`,
+            `const typed: Options = { url: 'a', retry: { times: 1 } };`,
+            `const client = new Client({ url: 'b', tag: 'x' });`,
+            `client.configure({ url: 'c', hooks: [{ name: 'h', run() {} }] });`,
+            `create({ url: 'd' }, { name: 'rest', run() {} });`,
+            `export function build(verbose: boolean): Options {`,
+            `  return { url: 'e', verbose };`,
+            `}`,
+            `export const arrow = (): Promise<Options> => Promise.resolve({ url: 'not typed by the syntax' });`,
+            `export const cast = { url: 'f' } as Options;`,
+            `client.current = { url: 'g' };`,
+            `@Configured({ url: 'h' })`,
+            `export class Service {}`,
+            `const loose = { url: 'no type', times: 2 };`,
+            `const spread = [typed];`,
+            `create(...spread, { url: 'after a spread: not counted', name: 'x' });`,
+        ].join('\n') + '\n',
+    });
+    const ix = new CodeIntel({ root });
+    await ix.open();
+    t.after(() => { ix.close(); rmrf(root); });
+    const at = (target) => {
+        const s = ix.findSymbols(target).matches[0];
+        assert.ok(s, `symbol ${target} not found`);
+        return [...ix.references(s.id).groups.values()].flat().filter(r => r.path === 'src/use.ts' && r.kind === 'read').map(r => r.line).sort((a, b) => a - b);
+    };
+    // an annotation, a constructor's parameter (through Partial<> and an intersection), a method's,
+    // a function's, a declared return type, a cast, an assignment to a typed field, a decorator's
+    assert.deepEqual(at('Options.url'), [2, 3, 4, 5, 7, 10, 11, 12]);
+    assert.deepEqual(at('Extra.tag'), [3]);
+    // a literal inside a literal, an element of an array, an argument of a rest parameter
+    assert.deepEqual(at('Retry.times'), [2]);
+    assert.deepEqual(at('Options.hooks'), [4]);
+    assert.deepEqual(at('Hook.name'), [4, 5]);
+    // `{ verbose }` sets the member and reads the value of that name
+    assert.deepEqual(at('Options.verbose'), [7]);
+});
+
+test('TypeScript: a union alias gives a member to the alternative that declares it, and a literal to the one its keys name', async (t) => {
+    const root = makeRepo({
+        'src/provider.ts': [
+            `export interface ClassProvider { provide: string; useClass: Function; scope?: number }`,
+            `export interface ValueProvider { provide: string; useValue: unknown }`,
+            `export type Provider = ClassProvider | ValueProvider;`,
+            `export interface Meta { providers?: Provider[]; limit?: number }`,
+            `export function register(meta: Meta) {}`,
+            `export function read(p: Provider) { return p.provide; }`,
+        ].join('\n') + '\n',
+        'src/use.ts': [
+            `import { register, Provider, Meta } from './provider';`,
+            `register({ providers: [{ provide: 'a', useValue: 1 }, { provide: 'b', useClass: Object }] });`,
+            `const list: Provider[] = [];`,
+            `list.push({ provide: 'c', useValue: 2 });`,
+            `const one: Provider = { provide: 'd' } as any;`,
+            `export function limitOf(meta: Meta) {`,
+            `  const { limit, providers: all } = meta;`,
+            `  return limit;`,
+            `}`,
+            `export const pick = ({ limit }: Meta) => limit;`,
+            `declare const expect: any;`,
+            `expect(list).to.have.limit(2);`,
+        ].join('\n') + '\n',
+    });
+    const ix = new CodeIntel({ root });
+    await ix.open();
+    t.after(() => { ix.close(); rmrf(root); });
+    const at = (target) => {
+        const s = ix.findSymbols(target).matches[0];
+        assert.ok(s, `symbol ${target} not found`);
+        return [...ix.references(s.id).groups.values()].flat().filter(r => r.path === 'src/use.ts').map(r => r.line).sort((a, b) => a - b);
+    };
+    // a member one alternative declares; `provide`, which both do, goes with the literal's other keys
+    assert.deepEqual(at('ValueProvider.useValue'), [2, 4]);
+    assert.deepEqual(at('ClassProvider.useClass'), [2]);
+    assert.deepEqual(at('ValueProvider.provide'), [2, 4]);
+    assert.deepEqual(at('ClassProvider.provide'), [2]);
+    // …and is nobody's where nothing tells (`{ provide: 'd' }`, `p.provide`)
+    assert.equal(ix.store.get(`SELECT COUNT(*) AS n FROM refs r JOIN files f ON f.id = r.file_id WHERE f.path = 'src/provider.ts' AND r.name = 'provide' AND r.dst_id IS NOT NULL`).n, 0);
+    // destructuring reads the members; a call is not a use of a field declared as a number
+    assert.deepEqual(at('Meta.limit'), [7, 10]);
+    assert.deepEqual(at('Meta.providers'), [2, 7]);
+});
+
+test('TypeScript: the fields of a type written in place are found at the calls and in the destructuring', async (t) => {
+    const root = makeRepo({
+        'src/a.ts': [
+            `export const expr = ({ field, name }: { field: string; name: string }) => field + name;`,
+            `export function plain({ size }: { size: number }) { return size; }`,
+            `export class Svc {`,
+            `  run({ userId }: { userId: string }) { return userId; }`,
+            `  go(params: { workspaceId: string }) { return params; }`,
+            `}`,
+            `export interface Args { context: { settings: number; label: string } }`,
+            `export function make(args: Args) {}`,
+        ].join('\n') + '\n',
+        'src/b.ts': [
+            `import { expr, plain, Svc, make } from './a';`,
+            `expr({ field: 'a', name: 'b' });`,
+            `plain({ size: 1 });`,
+            `const s = new Svc();`,
+            `s.run({ userId: 'u' });`,
+            `s.go({ workspaceId: 'w' });`,
+            `make({ context: { settings: 1, label: 'x' } });`,
+        ].join('\n') + '\n',
+    });
+    const ix = new CodeIntel({ root });
+    await ix.open();
+    t.after(() => { ix.close(); rmrf(root); });
+    const at = (target) => {
+        const s = ix.findSymbols(target).matches[0];
+        assert.ok(s, `symbol ${target} not found`);
+        return [...ix.references(s.id).groups.values()].flat().map(r => `${r.path.slice(4)}:${r.line}`).sort();
+    };
+    assert.deepEqual(at('expr.field'), ['a.ts:1', 'b.ts:2']);
+    assert.deepEqual(at('plain.size'), ['a.ts:2', 'b.ts:3']);
+    assert.deepEqual(at('Svc.run.userId'), ['a.ts:4', 'b.ts:5']);
+    assert.deepEqual(at('Svc.go.workspaceId'), ['b.ts:6']);
+    assert.deepEqual(at('Args.context.settings'), ['b.ts:7']);
 });

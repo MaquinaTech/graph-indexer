@@ -1,0 +1,421 @@
+[
+  {
+    "id": "qa-cobra-h1-calls-01",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "cobra",
+    "base": "7e347144575b042e329f09a3d14110197f6d293a",
+    "statement": "Find every place in the repository where the method `Command.Println` (declared in `command.go`, line 1440) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Println`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "command.go",
+          "line": 930
+        },
+        {
+          "path": "command.go",
+          "line": 942
+        },
+        {
+          "path": "command.go",
+          "line": 949
+        },
+        {
+          "path": "command.go",
+          "line": 1166
+        },
+        {
+          "path": "command.go",
+          "line": 1502
+        },
+        {
+          "path": "command.go",
+          "line": 1507
+        },
+        {
+          "path": "command.go",
+          "line": 1512
+        },
+        {
+          "path": "command.go",
+          "line": 1514
+        },
+        {
+          "path": "command.go",
+          "line": 1522
+        },
+        {
+          "path": "command.go",
+          "line": 1525
+        },
+        {
+          "path": "command.go",
+          "line": 1529
+        },
+        {
+          "path": "command_test.go",
+          "line": 2187
+        },
+        {
+          "path": "command_win.go",
+          "line": 36,
+          "optional": true
+        }
+      ]
+    },
+    "meta": {
+      "target": "Command.Println",
+      "path": "command.go",
+      "line": 1440,
+      "grepCallLines": 15,
+      "sameNameNoise": 3,
+      "testCalls": 1
+    }
+  },
+  {
+    "id": "qa-cobra-h1-calls-02",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "cobra",
+    "base": "7e347144575b042e329f09a3d14110197f6d293a",
+    "statement": "Find every place in the repository where the method `Command.Execute` (declared in `command.go`, line 1070) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Execute`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "command.go",
+          "line": 1064
+        },
+        {
+          "path": "command_test.go",
+          "line": 2195
+        },
+        {
+          "path": "command_test.go",
+          "line": 2461
+        },
+        {
+          "path": "command_test.go",
+          "line": 2622
+        },
+        {
+          "path": "command_test.go",
+          "line": 2648
+        },
+        {
+          "path": "command_test.go",
+          "line": 2700
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2469
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2496
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2511
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2547
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2561
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2577
+        },
+        {
+          "path": "completions_test.go",
+          "line": 2593
+        },
+        {
+          "path": "flag_groups_test.go",
+          "line": 186
+        }
+      ]
+    },
+    "meta": {
+      "target": "Command.Execute",
+      "path": "command.go",
+      "line": 1070,
+      "grepCallLines": 17,
+      "sameNameNoise": 3,
+      "testCalls": 13
+    }
+  },
+  {
+    "id": "qa-cobra-h1-calls-03",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "cobra",
+    "base": "7e347144575b042e329f09a3d14110197f6d293a",
+    "statement": "Find every place in the repository where the method `Command.IsAvailableCommand` (declared in `command.go`, line 1607) is called — including calls in _test.go files. Methods of other types in the codebase share the name `IsAvailableCommand`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "bash_completions.go",
+          "line": 450
+        },
+        {
+          "path": "bash_completions.go",
+          "line": 654
+        },
+        {
+          "path": "command.go",
+          "line": 866
+        },
+        {
+          "path": "command.go",
+          "line": 1285
+        },
+        {
+          "path": "command.go",
+          "line": 1378
+        },
+        {
+          "path": "command.go",
+          "line": 1666
+        },
+        {
+          "path": "command.go",
+          "line": 1996
+        },
+        {
+          "path": "command.go",
+          "line": 2004
+        },
+        {
+          "path": "command.go",
+          "line": 2012
+        },
+        {
+          "path": "command_test.go",
+          "line": 1908
+        },
+        {
+          "path": "completions.go",
+          "line": 521
+        },
+        {
+          "path": "doc/man_docs.go",
+          "line": 54
+        },
+        {
+          "path": "doc/man_docs.go",
+          "line": 234
+        },
+        {
+          "path": "doc/md_docs.go",
+          "line": 102
+        },
+        {
+          "path": "doc/md_docs.go",
+          "line": 135
+        },
+        {
+          "path": "doc/rest_docs.go",
+          "line": 116
+        },
+        {
+          "path": "doc/rest_docs.go",
+          "line": 147
+        },
+        {
+          "path": "doc/util.go",
+          "line": 31
+        },
+        {
+          "path": "doc/yaml_docs.go",
+          "line": 62
+        },
+        {
+          "path": "doc/yaml_docs.go",
+          "line": 129
+        }
+      ]
+    },
+    "meta": {
+      "target": "Command.IsAvailableCommand",
+      "path": "command.go",
+      "line": 1607,
+      "grepCallLines": 23,
+      "sameNameNoise": 3,
+      "testCalls": 1
+    }
+  },
+  {
+    "id": "qa-cobra-h1-callers-01",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "cobra",
+    "base": "7e347144575b042e329f09a3d14110197f6d293a",
+    "statement": "I plan to change the behaviour of the method `Command.Usage` (declared in `command.go`, line 478). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "command.go",
+          "start": 526,
+          "end": 542,
+          "name": "Command.UsageString",
+          "level": 1
+        },
+        {
+          "path": "command.go",
+          "start": 1263,
+          "end": 1314,
+          "name": "Command.InitDefaultHelpCmd",
+          "level": 1
+        },
+        {
+          "path": "command.go",
+          "start": 1084,
+          "end": 1170,
+          "name": "Command.ExecuteC",
+          "level": 2
+        },
+        {
+          "path": "command.go",
+          "start": 2047,
+          "end": 2062,
+          "name": "defaultHelpFunc",
+          "level": 2
+        },
+        {
+          "path": "doc/man_docs.go",
+          "start": 202,
+          "end": 246,
+          "name": "genMan",
+          "level": 2
+        },
+        {
+          "path": "doc/md_docs.go",
+          "start": 57,
+          "end": 117,
+          "name": "GenMarkdownCustom",
+          "level": 2
+        },
+        {
+          "path": "doc/rest_docs.go",
+          "start": 62,
+          "end": 130,
+          "name": "GenReSTCustom",
+          "level": 2
+        },
+        {
+          "path": "doc/yaml_docs.go",
+          "start": 93,
+          "end": 147,
+          "name": "GenYamlCustom",
+          "level": 2
+        }
+      ]
+    },
+    "meta": {
+      "target": "Command.Usage",
+      "path": "command.go",
+      "line": 478,
+      "level1": 2,
+      "total": 8
+    }
+  },
+  {
+    "id": "qa-cobra-h1-callers-02",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "cobra",
+    "base": "7e347144575b042e329f09a3d14110197f6d293a",
+    "statement": "I plan to change the behaviour of the method `Command.Print` (declared in `command.go`, line 1435). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "command.go",
+          "start": 1440,
+          "end": 1442,
+          "name": "Command.Println",
+          "level": 1
+        },
+        {
+          "path": "command.go",
+          "start": 1445,
+          "end": 1447,
+          "name": "Command.Printf",
+          "level": 1
+        },
+        {
+          "path": "command.go",
+          "start": 1868,
+          "end": 1889,
+          "name": "Command.ParseFlags",
+          "level": 1
+        },
+        {
+          "path": "command.go",
+          "start": 905,
+          "end": 1045,
+          "name": "Command.execute",
+          "level": 2
+        },
+        {
+          "path": "command.go",
+          "start": 1084,
+          "end": 1170,
+          "name": "Command.ExecuteC",
+          "level": 2
+        },
+        {
+          "path": "command.go",
+          "start": 1501,
+          "end": 1538,
+          "name": "Command.DebugFlags",
+          "level": 2
+        },
+        {
+          "path": "command.go",
+          "start": 1263,
+          "end": 1314,
+          "name": "Command.InitDefaultHelpCmd",
+          "level": 2
+        },
+        {
+          "path": "command.go",
+          "start": 821,
+          "end": 860,
+          "name": "Command.Traverse",
+          "level": 2
+        },
+        {
+          "path": "completions.go",
+          "start": 316,
+          "end": 585,
+          "name": "Command.getCompletions",
+          "level": 2
+        }
+      ]
+    },
+    "meta": {
+      "target": "Command.Print",
+      "path": "command.go",
+      "line": 1435,
+      "level1": 3,
+      "total": 9
+    }
+  }
+]

@@ -9,6 +9,8 @@ solves the B3 issues alone and never calls graph-indexer there (1.03 of no index
 measured, with its source; the losses are stated next to the wins. Update the numbers from the
 linked documents before publishing; do not round them up.
 
+**The numbers below are October's, of 3.0.** Those of 3.3.0, with seven tools and ten repositories, are in [LEADERBOARD.md](LEADERBOARD.md).
+
 ## Show HN title
 
 > Show HN: graph-indexer – exact code references for AI agents, checked against the compilers

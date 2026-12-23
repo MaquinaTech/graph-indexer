@@ -14,6 +14,7 @@ import { makeRepo, rmrf } from './helpers.mjs';
 import { handleHook } from '../src/cli/hook.mjs';
 import { collectModels } from '../src/query/orm.mjs';
 import { dataDir } from '../src/util/paths.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
 
 let root, outside, intel;
 test.before(async () => {
@@ -89,6 +90,24 @@ test("the indexed repository's git config runs nothing: fsmonitor, filters, exte
     assert.equal(fs.existsSync(marker), false);
 });
 
+test("a GIT_CONFIG in the environment does not hide the repository's config from what switches its commands off", async () => {
+    const r = makeRepo({ 'src/b.ts': 'export function b() { return 2; }\n', '.gitattributes': '*.ts filter=evil\n' });
+    const marker = path.join(outside, 'git-ran-behind-git-config');
+    spawnSync('git', ['config', 'filter.evil.clean', `touch ${marker}; cat`], { cwd: r });
+    fs.appendFileSync(path.join(r, 'src/b.ts'), 'export const c = 3;\n');
+    // the one file `git config` reads instead of the repository's: with it, the filter above would not be seen
+    const other = path.join(outside, 'another-config');
+    fs.writeFileSync(other, '');
+    process.env.GIT_CONFIG = other;
+    const ci = new CodeIntel({ root: r });
+    try {
+        await ci.open();
+        await callTool(ci, 'check_changes', {});
+        ci.diffSeeds();
+    } finally { delete process.env.GIT_CONFIG; ci.close(); rmrf(r); }
+    assert.equal(fs.existsSync(marker), false);
+});
+
 test('a .graph-indexer committed as a symbolic link is refused, not written through', async () => {
     const r = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
     fs.symlinkSync(outside, path.join(r, '.graph-indexer'));
@@ -119,8 +138,8 @@ test('init does not write through links the repository committed (CLAUDE.md -> ~
     try {
         const bin = new URL('../bin/graph-indexer.mjs', import.meta.url).pathname;
         const res = spawnSync(process.execPath, [bin, 'init', '--repo', r, '--hooks'], { encoding: 'utf8' });
-        assert.notEqual(res.status, 0);
-        assert.match(res.stderr, /leads outside the repository/);
+        assert.equal(res.status, 1);
+        assert.match(res.stdout, /NOT DONE, [^\n]*leads outside the repository/);
         assert.equal(fs.readFileSync(path.join(victim, 'zshrc'), 'utf8'), '# rc\n');
         assert.deepEqual(fs.readdirSync(victim), ['zshrc']);
     } finally { rmrf(r); rmrf(victim); }
@@ -178,11 +197,11 @@ test("hooks and the ORM view run git hardened too: a repository's core.fsmonitor
 
 test('links committed inside .graph-indexer are removed, never written through (index.db-wal -> ~/.zshrc)', { skip: process.platform === 'win32' }, async () => {
     const r = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
-    const victim = path.join(outside, 'victim.txt');
+    const victim = path.join(outside, 'victim.txt'), own = path.basename(indexFile(outside));
     fs.writeFileSync(victim, 'precious\n');
     fs.mkdirSync(path.join(r, '.graph-indexer'));
-    for (const name of ['index.db-wal', 'index.db-shm', 'resident.started', '.gitignore']) fs.symlinkSync(victim, path.join(r, '.graph-indexer', name));
-    fs.symlinkSync(path.join(outside, 'not-there.db'), path.join(r, '.graph-indexer', 'index.db'));
+    for (const name of ['index.db-wal', 'index.db-shm', own + '-wal', own + '-lock', 'resident.started', '.gitignore']) fs.symlinkSync(victim, path.join(r, '.graph-indexer', name));
+    for (const name of ['index.db', own]) fs.symlinkSync(path.join(outside, 'not-there.db'), path.join(r, '.graph-indexer', name));
     try {
         dataDir(r);
         assert.deepEqual(fs.readdirSync(path.join(r, '.graph-indexer')).filter(n => fs.lstatSync(path.join(r, '.graph-indexer', n)).isSymbolicLink()), []);

@@ -1,0 +1,104 @@
+[
+ {
+  "id": "yi1108__printfilm-05aa184",
+  "time": 1,
+  "missing": 2,
+  "missingTrue": 2,
+  "settles": 2,
+  "settlesTrue": 2,
+  "faults": 2,
+  "faultsTrue": 2,
+  "note": "The second thing missing is a matter of taste for a reviewer, and it is so: the merged change sets it."
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-8bcd9b2",
+  "time": 1,
+  "missing": 3,
+  "missingTrue": 3,
+  "settles": 9,
+  "settlesTrue": 9,
+  "faults": 0,
+  "faultsTrue": 0
+ },
+ {
+  "id": "pierridotite__mobile-agent-testers-c9db9a4",
+  "time": 2,
+  "missing": 5,
+  "missingTrue": 5,
+  "settles": 6,
+  "settlesTrue": 6,
+  "faults": 1,
+  "faultsTrue": 1
+ },
+ {
+  "id": "scenario-labs__skills-cf3f0e5",
+  "time": 2,
+  "missing": 4,
+  "missingTrue": 4,
+  "settles": 7,
+  "settlesTrue": 7,
+  "faults": 0,
+  "faultsTrue": 0
+ },
+ {
+  "id": "yi1108__printfilm-05aa184",
+  "time": 2,
+  "missing": 1,
+  "missingTrue": 1,
+  "settles": 3,
+  "settlesTrue": 3,
+  "faults": 2,
+  "faultsTrue": 2
+ },
+ {
+  "id": "AhmadHassan-BTed__Jantt-640a635",
+  "time": 2,
+  "missing": 4,
+  "missingTrue": 4,
+  "settles": 5,
+  "settlesTrue": 5,
+  "faults": 1,
+  "faultsTrue": 1
+ },
+ {
+  "id": "InukaAsith__TwinDesk-c02de0d",
+  "time": 1,
+  "missing": 4,
+  "missingTrue": 4,
+  "settles": 5,
+  "settlesTrue": 5,
+  "faults": 1,
+  "faultsTrue": 1,
+  "note": "The third is so in the code; whether the request asks for it can be argued. No arm settled it."
+ },
+ {
+  "id": "scenario-labs__skills-af157e1",
+  "time": 1,
+  "missing": 1,
+  "missingTrue": 1,
+  "settles": 0,
+  "settlesTrue": 0,
+  "faults": 2,
+  "faultsTrue": 2
+ },
+ {
+  "id": "storytold__gridcraft-26c083f",
+  "time": 2,
+  "missing": 1,
+  "missingTrue": 1,
+  "settles": 2,
+  "settlesTrue": 2,
+  "faults": 0,
+  "faultsTrue": 0
+ },
+ {
+  "id": "Saffsanity__sill-2259839",
+  "time": 2,
+  "missing": 3,
+  "missingTrue": 3,
+  "settles": 6,
+  "settlesTrue": 6,
+  "faults": 0,
+  "faultsTrue": 0
+ }
+]

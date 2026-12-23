@@ -1,0 +1,35 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.maquinatech/graph-indexer",
+  "title": "Graph Indexer",
+  "description": "Exact references, call graphs and change impact for coding agents, from a local code index.",
+  "repository": {
+    "url": "https://github.com/MaquinaTech/graph-indexer",
+    "source": "github"
+  },
+  "websiteUrl": "https://graph-indexer.vercel.app",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/logo.jpg",
+      "mimeType": "image/jpeg"
+    }
+  ],
+  "version": "3.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "graph-indexer",
+      "version": "3.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@ src/lib.rs:137:panic_advance
 src/bytes.rs:1278:promotable_even_to_mut
 src/bytes.rs:548:Bytes.split_to
 src/bytes_mut.rs:1327:BytesMut.write_str
-src/bytes_mut.rs:1577:partial_cmp
+src/bytes_mut.rs:1577:slice.partial_cmp
 src/buf/buf_impl.rs:756:Buf.get_u128_le
 src/loom.rs:7:sync.atomic.AtomicMut.with_mut
 src/buf/buf_mut.rs:734:BufMut.put_i64
@@ -61,12 +61,12 @@ src/buf/buf_impl.rs:931:Buf.get_int
 src/bytes.rs:848:str.partial_cmp
 src/bytes.rs:347:Bytes.copy_from_slice
 src/buf/uninit_slice.rs:107:UninitSlice.write_byte
-src/buf/buf_mut.rs:1559:put_bytes
+src/buf/buf_mut.rs:1559:slice.put_bytes
 src/buf/uninit_slice.rs:134:UninitSlice.copy_from_slice
 src/buf/buf_impl.rs:882:Buf.get_uint_le
 src/bytes_mut.rs:592:BytesMut.reserve
 src/buf/buf_mut.rs:684:BufMut.put_u64_le
-src/buf/buf_impl.rs:1410:remaining
+src/buf/buf_impl.rs:1410:slice.remaining
 src/bytes_mut.rs:1271:Bytes.from
 src/bytes.rs:953:Bytes.from
 src/bytes.rs:1059:Vec.from
@@ -80,7 +80,7 @@ src/buf/buf_mut.rs:981:BufMut.put_uint_le
 src/buf/buf_mut.rs:538:BufMut.put_u32_le
 src/bytes.rs:1053:Bytes.from
 src/buf/buf_impl.rs:70:sign_extend
-src/buf/buf_mut.rs:1535:advance_mut
+src/buf/buf_mut.rs:1535:slice.advance_mut
 src/bytes_mut.rs:924:BytesMut.from_vec
 src/bytes_mut.rs:479:BytesMut.resize
 src/buf/take.rs:142:Take.advance
@@ -89,7 +89,7 @@ src/bytes.rs:251:Bytes.from_owner
 src/buf/buf_mut.rs:1258:BufMut.put_f64_ne
 src/buf/buf_mut.rs:1580:Vec.advance_mut
 src/bytes_mut.rs:1265:BytesMut.from
-src/buf/buf_mut.rs:1525:remaining_mut
+src/buf/buf_mut.rs:1525:slice.remaining_mut
 src/bytes.rs:920:str.partial_cmp
 src/buf/buf_impl.rs:610:Buf.get_u64
 src/bytes_mut.rs:1405:BytesMut.from_iter
@@ -106,8 +106,8 @@ src/buf/buf_impl.rs:99:Buf
 src/buf/take.rs:133:Take.remaining
 src/buf/buf_impl.rs:1112:Buf.get_f64_ne
 src/lib.rs:145:panic_does_not_fit
-src/buf/buf_mut.rs:1510:put_bytes
-src/bytes.rs:824:partial_cmp
+src/buf/buf_mut.rs:1510:slice.put_bytes
+src/bytes.rs:824:slice.partial_cmp
 src/bytes.rs:938:Bytes.partial_cmp
 src/bytes_mut.rs:1534:tests.test_original_capacity_from_repr
 src/bytes.rs:1633:_split_to_must_use
@@ -134,12 +134,12 @@ src/buf/buf_mut.rs:321:BufMut.put_u8
 src/buf/buf_mut.rs:1014:BufMut.put_uint_ne
 src/buf/chain.rs:196:Chain.remaining_mut
 src/buf/buf_impl.rs:527:Buf.get_u32_ne
-src/buf/buf_impl.rs:1420:advance
+src/buf/buf_impl.rs:1420:slice.advance
 src/bytes.rs:1217:promotable_to_vec
 src/bytes_mut.rs:1152:BytesMut.advance
 src/buf/buf_mut.rs:930:BufMut.put_i128_ne
 src/bytes.rs:710:Bytes.advance
-src/buf/buf_mut.rs:1530:chunk_mut
+src/buf/buf_mut.rs:1530:slice.chunk_mut
 src/buf/buf_mut.rs:392:BufMut.put_u16_le
 src/bytes.rs:1000:Bytes.from
 src/bytes.rs:1149:owned_to_mut

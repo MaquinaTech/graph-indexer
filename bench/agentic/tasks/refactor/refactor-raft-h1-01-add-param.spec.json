@@ -1,0 +1,17 @@
+{
+  "target": {
+    "file": "raft.go",
+    "cls": "Raft",
+    "name": "setCurrentTerm",
+    "params": 2,
+    "lastType": "bool"
+  },
+  "decoys": [
+    {
+      "file": "state.go",
+      "cls": "raftState",
+      "name": "setCurrentTerm",
+      "params": 1
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+[
+  {
+    "id": "refactor-fzf-h1-01-add-param",
+    "family": "edit",
+    "kind": "add-param",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "Add a parameter `strict bool` as the last parameter of the method `BorderShape.Visible` (declared in `src/tui/tui.go`), and update every place in the repository that calls it (including _test.go files) to pass `false` for it. The method's behaviour does not need to change. Methods of other types that happen to be called `Visible` must not be modified.",
+    "testHint": "Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.",
+    "grade": {
+      "checks": [
+        {
+          "name": "the module type-checks, tests included",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode typecheck -dir .",
+          "timeoutSec": 600
+        },
+        {
+          "name": "target changed, same-name methods untouched",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode struct -dir . -spec {GI}/bench/agentic/tasks/refactor/refactor-fzf-h1-01-add-param.spec.json",
+          "timeoutSec": 120
+        }
+      ]
+    },
+    "gold": {
+      "callSites": [
+        "src/options.go:3909",
+        "src/terminal.go:1263",
+        "src/terminal.go:1265",
+        "src/terminal.go:1618",
+        "src/terminal.go:1622",
+        "src/terminal.go:1849",
+        "src/terminal.go:2499",
+        "src/terminal.go:2502",
+        "src/terminal.go:2711",
+        "src/terminal.go:2782",
+        "src/terminal.go:2919",
+        "src/terminal.go:3250",
+        "src/terminal.go:3767"
+      ],
+      "files": [
+        "src/options.go",
+        "src/terminal.go",
+        "src/tui/tui.go"
+      ]
+    },
+    "meta": {
+      "target": "BorderShape.Visible",
+      "path": "src/tui/tui.go",
+      "line": 646,
+      "callSites": 13,
+      "files": 2,
+      "decoys": [
+        "previewOpts.Visible (src/options.go)"
+      ]
+    }
+  },
+  {
+    "id": "refactor-fzf-h1-02-rename",
+    "family": "edit",
+    "kind": "rename",
+    "repo": "fzf",
+    "base": "9438a918fbdefe05b1ead1fcfe598d906c3011f1",
+    "statement": "Rename the method `LightRenderer.flush` (declared in `src/tui/light.go`) to `flushChecked`, and update every place in the repository that uses it (including _test.go files). Methods of other types that are also called `flush` must keep their name.",
+    "testHint": "Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.",
+    "grade": {
+      "checks": [
+        {
+          "name": "the module type-checks, tests included",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode typecheck -dir .",
+          "timeoutSec": 600
+        },
+        {
+          "name": "target changed, same-name methods untouched",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode struct -dir . -spec {GI}/bench/agentic/tasks/refactor/refactor-fzf-h1-02-rename.spec.json",
+          "timeoutSec": 120
+        }
+      ]
+    },
+    "gold": {
+      "callSites": [
+        "src/tui/light.go:1335",
+        "src/tui/light.go:1341",
+        "src/tui/light.go:1428",
+        "src/tui/light.go:1488",
+        "src/tui/light.go:1499",
+        "src/tui/light.go:1511",
+        "src/tui/light.go:1549",
+        "src/tui/light_test.go:458",
+        "src/tui/light_test.go:502",
+        "src/tui/light_unix.go:141"
+      ],
+      "files": [
+        "src/tui/light.go",
+        "src/tui/light_test.go",
+        "src/tui/light_unix.go",
+        "src/tui/light.go"
+      ]
+    },
+    "meta": {
+      "target": "LightRenderer.flush",
+      "path": "src/tui/light.go",
+      "line": 146,
+      "callSites": 10,
+      "files": 3,
+      "decoys": [
+        "Terminal.flush (src/terminal.go)"
+      ]
+    }
+  }
+]

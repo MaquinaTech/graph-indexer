@@ -1,0 +1,17 @@
+{
+  "target": {
+    "file": "src/tui/tui.go",
+    "cls": "BorderShape",
+    "name": "Visible",
+    "params": 1,
+    "lastType": "bool"
+  },
+  "decoys": [
+    {
+      "file": "src/options.go",
+      "cls": "previewOpts",
+      "name": "Visible",
+      "params": 0
+    }
+  ]
+}

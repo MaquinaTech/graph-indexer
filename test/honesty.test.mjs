@@ -121,8 +121,10 @@ test('the unbound footer says why unrelated same-name calls can be ignored', asy
 test('unknown receivers in files that use a subclass inheriting the member are worth checking', async () => {
     const out = await callTool(intel, 'find_references', { symbol: 'TcpSocket.sendMessage' });
     assert.match(out, /Possibly missed[\s\S]*test\/connection\.spec\.ts:4/);
+    // for a type the file never mentions the same call is named as one that can be left out, not as one to check
     const other = await callTool(intel, 'find_references', { symbol: 'KafkaServer.sendMessage' });
-    assert.doesNotMatch(other, /connection\.spec\.ts:4/);
+    assert.doesNotMatch(other, /Possibly missed/);
+    assert.match(other, /Unbound: 1 other [^\n]*none is likely to be a call to it: test\/connection\.spec\.ts:4/);
 });
 
 test('instanceof narrows the receiver, also after an early return', async () => {
@@ -159,7 +161,46 @@ test('find_references keeps to a path', async () => {
 
 test('a call list with nothing left unbound says it is complete', async () => {
     const out = await callTool(intel, 'find_references', { symbol: 'Injector.loadInstance' });
-    assert.match(out, /Complete: every "loadInstance\(…\)" call in the indexed files is bound to this definition/);
+    assert.match(out, /Complete: every "loadInstance\(…\)" call in the indexed files, tests included, is bound to this definition/);
+    assert.match(out, /call\s+in Injector\.loadProvider:3 /, 'each use names the definition it is in and the line that declares it');
     const set = await callTool(intel, 'find_references', { symbol: 'HandlerStorage.set' });
     assert.doesNotMatch(set, /Complete:/);
+});
+
+test('a list longer than the limit is cut in detail, never in extent', async () => {
+    // one function, used once in the library, three times in a test and once in each of 400 examples
+    const files = {
+        'lib/core.ts': 'export function make(n: number) { return n; }\n',
+        'lib/app.ts': `import { make } from './core';\nexport const app = make(0);\n`,
+        'test/core.spec.ts': `import { make } from '../lib/core';\nmake(1);\nmake(2);\nmake(3);\n`,
+    };
+    for (let i = 0; i < 400; i++) files[`examples/group${i % 5}/sample_number_${String(i).padStart(3, '0')}.ts`] = `import { make } from '../../lib/core';\nexport const v = make(${i});\n`;
+    const dir = makeRepo(files);
+    const ix = new CodeIntel({ root: dir });
+    await ix.open();
+    try {
+        const locations = (text) => {
+            const found = new Set();
+            for (const m of text.matchAll(/^\s*(\S+\.ts):([\d,?]+)/gm)) for (const n of m[2].match(/\d+/g)) found.add(`${m[1]}:${n}`);
+            let file = null;
+            for (const l of text.split('\n')) {
+                if (/^\S+\.ts(\s|$)/.test(l)) file = l.split(/\s/)[0];
+                else if (file && /^\s+\d+\s/.test(l)) found.add(`${file}:${l.trim().split(/\s/)[0]}`);
+            }
+            return found;
+        };
+        // the project's own code is what is shown with its lines; the test's and the examples' uses follow
+        const two = await callTool(ix, 'find_references', { symbol: 'make', limit: 2, path: 'test/' });
+        assert.match(two, /^test\/core\.spec\.ts {2}\(test\)\n\s+2 .*\n\s+3 .*\n… 1 more, as file:lines \(.*\):\n {2}test\/core\.spec\.ts:4 {2}\(test\)$/m);
+        const some = await callTool(ix, 'find_references', { symbol: 'make', limit: 300 });
+        assert.match(some, /404 in 402 files/);
+        assert.ok(some.indexOf('lib/app.ts') < some.indexOf('test/core.spec.ts') && some.indexOf('test/core.spec.ts') < some.indexOf('examples/'), 'library, then tests, then examples');
+        assert.match(some, /… 104 more, as file:lines/);
+        assert.equal(locations(some).size, 404, 'every use is named, with its line of code or as file:line');
+        // too many for file:lines within the default budget: the number in each directory, adding up
+        const few = await callTool(ix, 'find_references', { symbol: 'make', limit: 4 });
+        assert.match(few, /… 400 more in 400 files, too many to list: the number under each directory/);
+        const counted = [...few.matchAll(/^ {2}examples\/group\d\/ {2}×(\d+) in \d+ files$/gm)].reduce((n, m) => n + Number(m[1]), 0);
+        assert.equal(counted, 400);
+    } finally { ix.close(); rmrf(dir); }
 });

@@ -1,0 +1,17 @@
+{
+  "target": {
+    "file": "configuration.go",
+    "cls": "Configuration",
+    "name": "Clone",
+    "newName": "CloneChecked",
+    "params": 0
+  },
+  "decoys": [
+    {
+      "file": "configuration.go",
+      "cls": "configurations",
+      "name": "Clone",
+      "params": 0
+    }
+  ]
+}

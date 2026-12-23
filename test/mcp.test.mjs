@@ -10,6 +10,7 @@ const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin',
 
 function startServer(root, flags = []) {
     const child = spawn(process.execPath, [BIN, 'serve', '--repo', root, ...flags], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
     let buf = '';
     const pending = new Map();
     const stray = [];
@@ -29,7 +30,9 @@ function startServer(root, flags = []) {
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: rid, method, params }) + '\n');
     });
     const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
-    return { child, request, notify, stray, close: () => child.stdin.end() };
+    // stops the server and waits for it to exit: on Windows its repository cannot be removed while it holds the index open
+    const close = () => { child.stdin.end(); child.kill(); return exited; };
+    return { child, request, notify, stray, close };
 }
 
 const REPO = {
@@ -39,7 +42,7 @@ const REPO = {
 
 let root, srv;
 test.before(() => { root = makeRepo(REPO); srv = startServer(root); });
-test.after(() => { srv.close(); srv.child.kill(); rmrf(root); });
+test.after(async () => { await srv.close(); rmrf(root); });
 
 test('handshake negotiates a supported version and carries instructions', async () => {
     const r = await srv.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
@@ -56,7 +59,7 @@ test('tools/list exposes the read-only tools and the one that edits, with short 
     const names = r.result.tools.map(t => t.name);
     assert.deepEqual(names, ['explore', 'search_code', 'search_text', 'read_code', 'find_references', 'call_graph', 'change_impact', 'check_changes', 'outline', 'rename_symbol']);
     // loaded up front by clients that defer MCP tools: the call that opens a task, and exact uses
-    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['explore', 'find_references']);
+    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['find_references']);
     for (const t of r.result.tools) {
         // a client asks before it runs a tool that is not read-only: only the rename is declared so
         assert.equal(t.annotations.readOnlyHint, t.name !== 'rename_symbol', t.name);
@@ -158,7 +161,7 @@ test('rename_symbol lists the edits, and writes them only when asked to apply', 
         const missing = await s.request('tools/call', { name: 'rename_symbol', arguments: { symbol: 'Cart.sum' } });
         assert.equal(missing.result.isError, true);
         assert.deepEqual(s.stray, []);
-    } finally { s.close(); s.child.kill(); rmrf(dir); }
+    } finally { await s.close(); rmrf(dir); }
 });
 
 test('a server started read-only lists the edits of a rename and writes none', async () => {
@@ -174,5 +177,18 @@ test('a server started read-only lists the edits of a rename and writes none', a
         const out = text(await s.request('tools/call', { name: 'rename_symbol', arguments: { symbol: 'Cart.total', new_name: 'sum', apply: true } }));
         assert.match(out, /2 edits in 2 files, not written \(this server is read-only, so nothing was written\)/, out);
         for (const [rel, src] of Object.entries(RENAME_REPO)) assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), src);
-    } finally { s.close(); s.child.kill(); rmrf(dir); }
+    } finally { await s.close(); rmrf(dir); }
+});
+
+test('a list longer than a call takes is cut, and the answer says so; a call in flight when the client closes is answered', async () => {
+    const root = makeRepo(REPO), s = startServer(root);
+    try {
+        await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        const r = await s.request('tools/call', { name: 'change_impact', arguments: { symbols: [...Array(150)].map((_, i) => (i ? `n${i}` : 'add')) } });
+        assert.match(r.result.content[0].text, /only the first \d+ of the 150 symbols were looked at/);
+        const last = s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        s.child.stdin.end();
+        assert.match((await last).result.content[0].text, /References to add/);
+        await new Promise((resolve) => { if (s.child.exitCode != null) resolve(); else s.child.once('exit', resolve); });
+    } finally { s.child.kill(); rmrf(root); }
 });
