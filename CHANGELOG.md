@@ -54,8 +54,7 @@ methods and types and 52.7 % of constants and fields; 3.3.0, for 94.3 % and 90.3
 - **An open benchmark in five languages.** [`bench/arena`](bench/arena) asks each tool "where is this used?" through its own MCP server, on repositories
   chosen by a written rule, and compilers and type checkers say what is right. [docs/LEADERBOARD.md](docs/LEADERBOARD.md) has every
   result, losses included, and [`bench/arena/CONTRIBUTING.md`](bench/arena/CONTRIBUTING.md) how to add a tool or correct its entry.
-- In the official MCP Registry (`io.github.maquinatech/graph-indexer`), as a Gemini CLI extension and on Glama, with one-click install
-  buttons for VS Code, VS Code Insiders and Cursor. npm releases are published from GitHub Actions with provenance.
+- A Gemini CLI extension (`gemini-extension.json`), and one-click install buttons for VS Code, VS Code Insiders and Cursor.
 
 ### Changed
 - **Each version of the index format keeps a file of its own** (`.graph-indexer/index-<id>.db`; schema 15). Two versions in use on one
