@@ -61,6 +61,22 @@ jobs:
       # The official MCP Registry entry (server.json) is published by hand with `mcp-publisher publish`
       # after this job: see the release checklist.
 
+  # The Claude Code plugin, built, on a branch of its own: the marketplace of this repository and the
+  # plugin directory install from it. A commit only when something changed, by the author of the release.
+  claude-plugin:
+    needs: publish
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Update the branch claude-plugin
+        run: bash integrations/claude-code/publish.sh
+
   # `uses: MaquinaTech/graph-indexer@v3` (the GitHub Action) follows the latest 3.x release.
   major-tag:
     needs: publish

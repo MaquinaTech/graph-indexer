@@ -98,7 +98,8 @@ graph-indexer is a local developer tool. Its threat model follows from a few del
   already edited; `hook stop` compares with it, to know whether the session changed code. Nothing of the repository is in what it
   hands to the agent.
   The one thing it reads outside the repository is the session's own transcript, whose path the host gives: the names of the
-  tools called, to stay silent when the session only looked. Nothing of it is kept.
+  tools called, to stay silent when the session only looked. Nothing of it is kept. The Claude Code plugin does not read it: a
+  hook of its own (`hook acted`) notes that a tool that can change files was called.
   It writes nothing in the repository, and any failure or delay ends in silence. `init` merges the two hooks into
   `.claude/settings.json` and leaves a file it cannot parse as it is; `--no-hooks` leaves them out.
 - **Local socket for hooks and the CLI.** The MCP server, or `graph-indexer daemon` started by the

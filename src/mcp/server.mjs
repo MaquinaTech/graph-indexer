@@ -68,7 +68,7 @@ export class McpServer {
      * when there is no folder it may index; it is called again when the client's roots change. The
      * server calls `close()` for an index it has moved away from, once its last call has finished.
      */
-    constructor({ intel = null, openRoot = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false }) {
+    constructor({ intel = null, openRoot = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
         // the open index and what is running on it: a call keeps the slot it started on until it ends
         this.slot = intel ? { intel, ready, inflight: 0, retired: false, close: null } : null;
         this.retiredSlots = new Map();        // intel -> slot, moved away from and not closed yet
@@ -85,6 +85,7 @@ export class McpServer {
         this.readOnly = !!readOnly;    // no tool writes: `rename_symbol` lists its edits
         this.info = { name, version };
         this.log = log;
+        this.noRoot = noRoot;          // what a call is told when there is no folder to index
         this.negotiated = null;
         this.cancelled = new Set();
         this.out = process.stdout;
@@ -212,7 +213,7 @@ export class McpServer {
                             const why = this.openError;
                             this.openError = null;
                             if (why) this.choosing = null;   // the next call tries again
-                            done({ content: [{ type: 'text', text: why ? safeText(`graph-indexer: the index of the project folder could not be opened: ${why}`) : NO_ROOT_MESSAGE }], isError: true });
+                            done({ content: [{ type: 'text', text: why ? safeText(`graph-indexer: the index of the project folder could not be opened: ${why}`) : this.noRoot }], isError: true });
                             return;
                         }
                         slot.inflight++;

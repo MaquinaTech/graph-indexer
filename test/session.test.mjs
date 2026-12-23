@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { noteStart, changedInSession, isCode, onlyLooked } from '../src/cli/session.mjs';
 import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
@@ -205,6 +205,25 @@ test('hook stop: once a session, which goes on when it is compacted, and starts 
         assert.equal(b.stop(), null, 'nor what the user did before it was resumed');
         edit();
         assert.ok(b.stop());
+    } finally { rmrf(root); }
+});
+
+test('hook stop: said by one hook only when several run at once, as the ones of `init` and of the plugin do', async () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 0;\n' }), id = `at-once-${process.pid}-${Math.random().toString(36).slice(2)}`;
+    const hook = (event, more) => new Promise((resolve) => {
+        const child = spawn(process.execPath, [BIN, 'hook', event], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' }, stdio: ['pipe', 'pipe', 'ignore'] });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d; });
+        child.on('close', () => resolve(out.trim()));
+        child.stdin.end(JSON.stringify({ cwd: root, session_id: id, ...more }));
+    });
+    try {
+        for (const source of ['startup', 'clear']) {
+            await hook('session-start', { hook_event_name: 'SessionStart', source });
+            writeFile(root, 'cart.js', `export const n = '${source}';\n`);
+            const said = await Promise.all(Array.from({ length: 5 }, () => hook('stop', { hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: 'Done.' })));
+            assert.equal(said.filter(Boolean).length, 1, source);
+        }
     } finally { rmrf(root); }
 });
 

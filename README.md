@@ -101,9 +101,9 @@ OpenCode and Kilo Code, `.junie/mcp/mcp.json`, `.zed/settings.json`; it prints t
 and Devin's server entry), merges instead of overwriting other servers, adds `.graph-indexer/`
 to `.gitignore`, and adds a short block to `CLAUDE.md` / `AGENTS.md` on what to ask the index.
 For Claude Code it also writes a structural helper, `.claude/agents/code-structure.md`: a
-read-only sub-agent on a small model that answers call-site, caller, subclass and impact
+sub-agent on a small model, told to change nothing, that answers call-site, caller, subclass and impact
 questions from the index, so the main agent can hand them off and get back only the list (the
-Claude Code plugin ships it too (`integrations/claude-code`; the full plugin with hooks is `integrations/claude-code-local`)).
+Claude Code plugin ships it too).
 
 It also writes two Claude Code hooks to `.claude/settings.json`: one that notes where a session starts and says nothing,
 and one that reminds Claude Code, once, to go over a change to the code before it finishes. Your own hooks stay as they are, and a settings file it cannot read is left
@@ -117,6 +117,11 @@ In Claude Code (2.1.275 or later), the plugin installs in one step:
 ```text
 /plugin install graph-indexer --marketplace MaquinaTech/graph-indexer
 ```
+
+It carries graph-indexer inside, so nothing is downloaded when it runs, and brings the MCP server, the sub-agent and the hooks to
+every git repository you open (it does nothing in other folders), where it writes only the git-ignored `.graph-indexer/`. Its
+[README](integrations/claude-code/plugin/README.md) says what each part does. Use `init` instead to share the setup with your
+team in the repository; with both, Claude Code lists the tools twice.
 
 <details>
 <summary>Manual configuration</summary>
@@ -454,7 +459,7 @@ Everything runs locally. graph-indexer makes no network calls, runs no code from
 it indexes (the only subprocesses are read-only git commands, listed in [SECURITY.md](SECURITY.md)), talks
 to the agent over stdio only, and reads nothing outside the repository (tool paths are resolved through the index, and
 symlinks that point out of it are ignored) but, for the reminder at the end, which tools the session's own transcript says it
-called. See [SECURITY.md](SECURITY.md).
+called (the Claude Code plugin does not read the transcript). See [SECURITY.md](SECURITY.md).
 
 ## Upgrading from 2.x
 

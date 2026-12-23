@@ -9,7 +9,6 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { socketPath, askResident, startResident } from '../src/cli/resident.mjs';
-import * as pluginClient from '../integrations/claude-code-local/hooks/gi-hook.mjs';
 import { makeRepo, rmrf } from './helpers.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
@@ -72,30 +71,6 @@ test('daemon: hooks and CLI queries through the resident give the same output as
         }
         rmrf(root);
     }
-});
-
-test("the Claude Code plugin's hook client finds the same socket, relays through any resident version and waits for a busy one at the end", async () => {
-    const root = makeRepo({ 'a.js': 'export const a = 1;\n' });
-    const long = path.join(root, 'x'.repeat(90));
-    fs.mkdirSync(path.join(long, '.git'), { recursive: true });
-    try {
-        for (const r of [root, long]) assert.equal(pluginClient.socketPath(r), socketPath(r));
-        // (a `stop` given up on would be said to nobody, and not a second time)
-        const handle = async (req) => { if (req.event === 'stop') await sleep(2700); return answer(req); };
-        const answer = (req) => (req.op === 'hook' ? JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `seen ${req.event} ${req.input.tool_name}` } }) : null);
-        const res = await startResident({ root, version: 'some-other-version', handle });
-        const client = path.join(path.dirname(BIN), '..', 'integrations', 'claude-code-local', 'hooks', 'gi-hook.mjs');
-        const run = (event) => new Promise((resolve) => {
-            const c = spawn(process.execPath, [client, event], { stdio: ['pipe', 'pipe', 'ignore'] });
-            let text = '';
-            c.stdout.on('data', (d) => { text += d; });
-            c.on('close', () => resolve(text));
-            c.stdin.end(JSON.stringify({ cwd: path.join(root), tool_name: 'Read' }));
-        });
-        const out = await run('stop');
-        res.close();
-        assert.equal(JSON.parse(out).hookSpecificOutput.additionalContext, 'seen stop Read');
-    } finally { rmrf(root); }
 });
 
 test('OpenCode/Kilo Code plugin: maps tool calls to the hook and appends the resident answer to the output', async () => {

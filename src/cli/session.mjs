@@ -107,7 +107,7 @@ export const isCode = (p) => ![TEST, DOC, DATA, MEDIA, NOISE].some(re => re.test
 // calls that change no file
 const LOOKS = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'WebSearch', 'ToolSearch', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'Skill', 'BashOutput', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']);
 // graph-indexer's own tools read (rename_symbol writes only when asked to apply, so it is not one)
-const looks = (name) => LOOKS.has(name) || /^mcp__[\w-]*graph-indexer[\w-]*__(?!rename_symbol$)\w+$/.test(name);
+export const looks = (name) => LOOKS.has(name) || /^mcp__[\w-]*graph-indexer[\w-]*__(?!rename_symbol$)\w+$/.test(name);
 /** Whether a session's transcript has no call that could have changed a file: what is new in the tree is then somebody else's work. */
 export function onlyLooked(transcript) {
     try {

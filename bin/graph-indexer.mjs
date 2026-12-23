@@ -207,7 +207,9 @@ async function main() {
             // --read-only: no tool writes (`rename_symbol` lists its edits, as it does without `apply`)
             const readOnly = flag('--read-only') || /^(1|true|yes)$/i.test(process.env.GRAPH_INDEXER_READ_ONLY ?? '');
             const { McpServer } = await import('../src/mcp/server.mjs');
-            const { pickRoot } = await import('../src/mcp/roots.mjs');
+            // --git-only: a folder that is in no repository is not indexed (the Claude Code plugin, which runs in every folder)
+            const gitOnly = flag('--git-only');
+            const { pickRoot, NO_ROOT_MESSAGE, NO_REPOSITORY_MESSAGE } = await import('../src/mcp/roots.mjs');
             // one index at a time: the folder named with --repo, else the one the client says is open
             // (MCP roots), else the working directory's repository; never the home directory
             let current = null;     // { root, intel, resident, close }
@@ -238,10 +240,10 @@ async function main() {
                 server = new McpServer({ intel: opened.intel, version: pkg.version, log, ready: opened.ready, readOnly });
             } else {
                 server = new McpServer({
-                    version: pkg.version, log, readOnly,
+                    version: pkg.version, log, readOnly, noRoot: gitOnly ? NO_REPOSITORY_MESSAGE : NO_ROOT_MESSAGE,
                     openRoot: async (roots) => {
-                        const root = pickRoot(roots, process.cwd());
-                        if (!root) { log('no project folder: the client gave no roots and the server started in the home directory'); return null; }
+                        const root = pickRoot(roots, process.cwd(), { gitOnly });
+                        if (!root) { log(gitOnly ? 'no git repository is open: nothing is indexed' : 'no project folder: the client gave no roots and the server started in the home directory'); return null; }
                         return openAt(root);
                     },
                 });
@@ -375,7 +377,7 @@ async function main() {
         }
         case 'hook': {
             const { runHook } = await import('../src/cli/hook.mjs');
-            return runHook(argv.shift() ?? '', { repo: repoArg, version: pkg.version });
+            return runHook(argv.shift() ?? '', { repo: repoArg, version: pkg.version, acted: flag('--acted'), gitOnly: flag('--git-only') });
         }
         case 'check': {
             const format = takeFormat(); if (format === false) return;

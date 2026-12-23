@@ -4,6 +4,21 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
+## [3.3.1] — Unreleased
+
+### Changed
+- **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
+  MCP server, the hooks and the sub-agent, with graph-indexer itself inside: nothing is downloaded when it starts. Until now it
+  installed the sub-agent and a `setup` skill that asked to connect the server. It is built by
+  `integrations/claude-code/build.mjs` and published on the branch `claude-plugin`; `integrations/claude-code-local` is gone.
+- The plugin does not read the session's transcript to know whether Claude did more than look: a hook in the background
+  (`hook acted`) notes it. It works in git repositories only, and does nothing in the other folders Claude Code is opened in. What `init` installs is as it was.
+
+### Fixed
+- The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
+
+---
+
 ## [3.3.0] — 2026-12-23
 
 The largest release since 3.0: answers checked against the compilers of five languages, a way to look at what the index knows, a check of

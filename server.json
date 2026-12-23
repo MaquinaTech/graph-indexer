@@ -14,12 +14,12 @@
       "mimeType": "image/jpeg"
     }
   ],
-  "version": "3.3.0",
+  "version": "3.3.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "graph-indexer",
-      "version": "3.3.0",
+      "version": "3.3.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

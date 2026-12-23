@@ -16,7 +16,7 @@
  *   { v, version, op: 'hook', event, input }     → { ok, out }   out: what the hook prints, or null
  *   { v, version, op: 'tool', calls }            → { ok, out }   out: the CLI's output text; `unavailable: true` when it says why it cannot answer yet
  * A request from another graph-indexer version gets { ok: false } and the client falls back, except
- * from thin clients that only relay hooks (`any: true`, integrations/claude-code-local/hooks/gi-hook.mjs).
+ * from thin clients that only relay hooks (`any: true`, integrations/opencode/graph-indexer.js).
  *
  * The socket is only reachable by its owner: inside the repository's .graph-indexer/ directory,
  * or, when that path is too long for a Unix socket, in a per-user directory with mode 0700 that
@@ -168,7 +168,7 @@ export async function startResident({ root, version, handle, log = () => {}, idl
             let reply;
             try {
                 const req = JSON.parse(line);
-                // `any`: a thin client with no logic of its own (the Claude Code plugin's hook command)
+                // `any`: a thin client with no logic of its own (the OpenCode plugin)
                 if (req.v !== PROTOCOL || (req.version !== version && req.any !== true)) reply = { ok: false, reason: 'version' };
                 else if (req.op === 'ping') reply = { ok: true, root, pid: process.pid };
                 else {

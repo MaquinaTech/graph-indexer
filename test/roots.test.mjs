@@ -266,7 +266,6 @@ test('a folder that cannot be opened says why, and is tried again by the next ca
 
 test('hooks and the daemon never serve the home directory: the folder of the session is served instead', async () => {
     const { hookRoot } = await import('../src/cli/hook.mjs');
-    const plugin = await import('../integrations/claude-code-local/hooks/gi-hook.mjs');
     const h = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gi-home-')));
     const HOME = process.platform === 'win32' ? 'USERPROFILE' : 'HOME', was = process.env[HOME];
     try {
@@ -275,17 +274,14 @@ test('hooks and the daemon never serve the home directory: the folder of the ses
         fs.mkdirSync(proj);
         // a session in the home directory, which is no repository: nothing to serve
         assert.equal(hookRoot(null, h), null);
-        assert.equal(plugin.sessionRoot(h), null);
         // the home directory is a repository (dotfiles) and the session is in a folder without one: that folder
         fs.mkdirSync(path.join(h, '.git'));
         assert.equal(hookRoot(null, h), null);
         assert.equal(hookRoot(null, proj), proj);
-        assert.equal(plugin.sessionRoot(proj), proj);
         assert.equal(hookRoot(h, proj), null, 'named with --repo, it is still the home directory');
         // a repository of its own inside it is served as itself
         fs.mkdirSync(path.join(proj, '.git'));
         assert.equal(hookRoot(null, path.join(proj, 'src')), proj);
-        assert.equal(plugin.sessionRoot(path.join(proj, 'src')), proj);
         // end to end: the hook leaves nothing in the home directory, and the daemon does not start there
         fs.rmSync(path.join(proj, '.git'), { recursive: true });
         const env = { ...process.env, HOME: h, USERPROFILE: h };

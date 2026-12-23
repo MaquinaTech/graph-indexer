@@ -16,10 +16,11 @@
  *                   after a grep for a name several definitions share, which definition is which
  *   session-start   says nothing: notes where the session starts from, and builds a missing index in the background
  *   subagent-start  says nothing (earlier versions wrote this hook)
+ *   acted           says nothing: marks that the session called a tool that can change files (see `runHook`)
  *   stop            when the agent is about to finish a session that changed code: a fixed reminder to go over the change,
  *                   once a session
  *
- * `init` writes the first and the last, and nothing in between. What `post-tool` adds is for hosts without a hook at the
+ * `init` writes `session-start` and `stop`; the Claude Code plugin, those and `acted`. What `post-tool` adds is for hosts without a hook at the
  * end (the OpenCode plugin) and for installations of earlier versions: told where to look while they work, agents read
  * less of the code around what they change, and change it less correctly (docs/AGENTIC-BENCHMARK.md).
  *
@@ -40,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
 import { indexFile } from '../index/fingerprint.mjs';
 import { gitUntil } from '../util/git.mjs';
-import { tooBroad } from '../mcp/roots.mjs';
+import { gitRootOf, tooBroad } from '../mcp/roots.mjs';
 import { GIT_BUDGET_MS } from './session.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
@@ -114,6 +115,16 @@ function sessionState(input) {
                 fs.renameSync(tmp, file);
             } catch { /* optional */ }
         },
+        /** A mark of the session, a file of its own: false when it was there already, so one caller only makes it, however many hooks run at once (`init`'s and the plugin's do). */
+        mark(what) {
+            try {
+                fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+                if (privateDir()) fs.writeFileSync(`${file}.${what}`, '', { flag: 'wx', mode: 0o600 });
+            } catch (e) { return e.code !== 'EEXIST'; }
+            return true;
+        },
+        marked(what) { try { return privateDir() && fs.lstatSync(`${file}.${what}`).isFile(); } catch { return false; } },
+        unmark(what) { try { if (privateDir()) fs.rmSync(`${file}.${what}`, { force: true }); } catch { /* optional */ } },
     };
 }
 
@@ -403,10 +414,10 @@ async function beforeStop(root, input, until) {
     const state = sessionState(input);
     if (state.st.reminded) return null;
     const { changedInSession, isCode, onlyLooked } = await import('./session.mjs');
-    if (!(await changedInSession(root, state.st.start, until)).some(isCode) || onlyLooked(input.transcript_path)) return null;
+    if (!(await changedInSession(root, state.st.start, until)).some(isCode) || (input.acted === undefined ? onlyLooked(input.transcript_path) : !input.acted)) return null;
     state.st.reminded = true;
     state.save();
-    return REMINDER;
+    return state.mark('said') ? REMINDER : null;
 }
 
 /**
@@ -450,7 +461,8 @@ export async function handleHook(event, input, { root, acquire, until = Date.now
         if (input.source === 'compact' && state.st.start) return null;
         const { noteStart } = await import('./session.mjs');
         state.st.start = await noteStart(root, until);
-        if (input.source !== 'resume') delete state.st.reminded;
+        if (input.source !== 'resume') { delete state.st.reminded; state.unmark('said'); }
+        state.unmark('acted');
         state.save();
         return null;
     }
@@ -482,15 +494,20 @@ function spawnResident(root, event) {
  * Never the home directory or the filesystem root (indexing those reads the whole disk): a session in a folder of its own
  * inside a home directory that is a repository (dotfiles) is served as that folder, as the MCP server does.
  */
-export function hookRoot(repo, cwd) {
+export function hookRoot(repo, cwd, { gitOnly = false } = {}) {
     if (repo) return tooBroad(repo) ? null : path.resolve(repo);
     const top = findRepoRoot(cwd);
-    if (!tooBroad(top)) return top;
+    if (!tooBroad(top)) return gitOnly && !gitRootOf(top) ? null : top;
     const here = path.resolve(cwd);
-    return tooBroad(here) ? null : here;
+    return gitOnly || tooBroad(here) ? null : here;
 }
 
-export async function runHook(event, { repo = null, version = null } = {}) {
+/**
+ * `acted`: whether the session did more than look is told by the marks `hook acted` leaves after its tools, and not by its
+ * transcript. The Claude Code plugin runs both: what is in the plugin directory may not read the conversation.
+ * `gitOnly`: nothing is done in a folder that is in no git repository (the plugin again: it runs wherever Claude Code is opened).
+ */
+export async function runHook(event, { repo = null, version = null, acted = false, gitOnly = false } = {}) {
     const until = Date.now() + GIT_BUDGET_MS; // one clock for all the git work of this hook
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
     let served = null;
@@ -498,9 +515,16 @@ export async function runHook(event, { repo = null, version = null } = {}) {
     const timer = setTimeout(() => { if (served) spawnResident(served, event); process.exit(0); }, deadlineMs);
     try {
         const input = await readStdin();
+        if (event === 'acted') {
+            const { looks } = await import('./session.mjs');
+            if (!looks(input.tool_name ?? '')) sessionState(input).mark('acted');
+            clearTimeout(timer);
+            return;
+        }
+        if (acted) { delete input.transcript_path; input.acted = sessionState(input).marked('acted'); }
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
-        const root = hookRoot(repo, input.cwd || process.cwd());
+        const root = hookRoot(repo, input.cwd || process.cwd(), { gitOnly });
         if (!root) { clearTimeout(timer); return; }
         const { askResident, residentRequired } = await import('./resident.mjs');
         const outcome = {};

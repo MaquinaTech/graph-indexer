@@ -57,20 +57,23 @@ function rootDir(r) {
  * The folder to index. `roots` is the client's list (or null when it has none): the first root
  * inside a git repository wins (the repository's top, so a root opened on a subfolder still gets
  * the whole repository), then the first plain folder; without usable roots, the git repository
- * around `cwd`, then `cwd` itself. Returns null when every candidate is too broad.
+ * around `cwd`, then `cwd` itself. `gitOnly`: only repositories, no plain folder. Returns null when every candidate is too broad.
  */
-export function pickRoot(roots, cwd) {
+export function pickRoot(roots, cwd, { gitOnly = false } = {}) {
     const dirs = (Array.isArray(roots) ? roots : []).map(rootDir).filter(Boolean).filter(d => !tooBroad(d));
     for (const d of dirs) {
         const g = gitRootOf(d);
         if (g && !tooBroad(g)) return g;
     }
-    if (dirs.length) return dirs[0];
+    if (dirs.length && !gitOnly) return dirs[0];
     const g = gitRootOf(cwd);
     if (g && !tooBroad(g)) return g;
     const c = path.resolve(cwd);
-    return tooBroad(c) ? null : c;
+    return gitOnly || tooBroad(c) ? null : c;
 }
+
+export const NO_REPOSITORY_MESSAGE = 'graph-indexer: the folder that is open is not in a git repository, and here it indexes only repositories. '
+    + 'Use the other tools. To have it indexed, the user can run `git init` in it and restart the session.';
 
 export const NO_ROOT_MESSAGE = 'graph-indexer: no project folder to index. The client did not say which folder is open (MCP roots) '
     + 'and the server was started in the home directory or the filesystem root, which are never indexed. '
