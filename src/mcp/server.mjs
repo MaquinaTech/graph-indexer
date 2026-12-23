@@ -76,8 +76,12 @@ export class McpServer {
      * tool call, so the handshake is answered first. Opening holds the event loop (0.5–3 s on a large
      * index, up to SQLite's busy timeout while another process writes it), and a client that hears
      * nothing for a few seconds restarts the server and then gives up on it.
+     *
+     * `repos` ([{ name, root }]) serves a folder of projects instead (a workspace, a task's clones):
+     * every tool takes `repo`, the checkout's name under the folder, and `openRepo(root)` (resolving
+     * like `openRoot`) opens that checkout's own index the first time it is asked about.
      */
-    constructor({ intel = null, openRoot = null, followRoots = true, openAfterMs = 300, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
+    constructor({ intel = null, openRoot = null, followRoots = true, openAfterMs = 300, repos = null, openRepo = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
         // the open index and what is running on it: a call keeps the slot it started on until it ends
         this.slot = intel ? { intel, ready, inflight: 0, retired: false, close: null } : null;
         this.retiredSlots = new Map();        // intel -> slot, moved away from and not closed yet
@@ -86,6 +90,9 @@ export class McpServer {
         this.followRoots = !!followRoots;
         this.openAfterMs = openAfterMs;
         this.openTimer = null;
+        this.repos = repos?.length ? repos : null;
+        this.openRepo = openRepo;
+        this.repoSlots = new Map();    // root -> the slot of a checkout of `repos`, while it opens a promise of it
         this.clientCaps = {};
         this.pending = new Map();      // our requests to the client (roots/list) by id
         this.nextId = 0;
@@ -134,6 +141,24 @@ export class McpServer {
         this.openTimer = setTimeout(() => this.#chooseRoot(), this.openAfterMs);
     }
 
+    #instructions() {
+        let text = this.readOnly ? READ_ONLY_INSTRUCTIONS(SERVER_INSTRUCTIONS) : SERVER_INSTRUCTIONS;
+        if (!this.repos) return text;
+        text = text.replace(/^An exact, live index of this repository's structure/, 'An exact, live index of the structure of each checkout in this folder of projects');
+        const head = `Every tool takes \`repo\`: the checkout to ask, by its folder here (${this.repos.length}): `;
+        let names = this.repos.map(r => r.name).join(', ');
+        const room = 2048 - text.length - head.length - 3;
+        if (names.length > room) names = names.slice(0, Math.max(0, names.lastIndexOf(', ', room - 5))) + ', …';
+        return `${head}${names}.\n${text}`.slice(0, 2048);
+    }
+
+    /** The tool as listed in a folder of projects: `repo` names the checkout it asks. */
+    #withRepo(t) {
+        if (!this.repos) return t;
+        const repo = { type: 'string', enum: this.repos.map(r => r.name), description: 'The checkout to ask: its folder here.' };
+        return { ...t, inputSchema: { ...t.inputSchema, properties: { repo, ...t.inputSchema.properties }, required: ['repo', ...(t.inputSchema.required ?? [])] } };
+    }
+
     #send(obj) { this.out.write(JSON.stringify(obj) + '\n'); }
     #result(id, result) { if (id !== undefined && id !== null && !this.cancelled.has(id)) this.#send({ jsonrpc: '2.0', id, result }); this.cancelled.delete(id); }
     #error(id, code, message, data) { if (id !== undefined) this.#send({ jsonrpc: '2.0', id: id ?? null, error: data === undefined ? { code, message } : { code, message, data } }); }
@@ -180,7 +205,7 @@ export class McpServer {
                         protocolVersion: version,
                         capabilities: { tools: { listChanged: false }, ...(this.ui ? { resources: {}, extensions: { [UI_EXTENSION]: {} } } : {}) },
                         serverInfo: { ...this.info, title: 'graph-indexer — code graph & search' },
-                        instructions: this.readOnly ? READ_ONLY_INSTRUCTIONS(SERVER_INSTRUCTIONS) : SERVER_INSTRUCTIONS,
+                        instructions: this.#instructions(),
                     });
                     return;
                 }
@@ -188,7 +213,7 @@ export class McpServer {
                     done({
                         supportedVersions: SUPPORTED_VERSIONS,
                         capabilities: { tools: { listChanged: false } },
-                        instructions: this.readOnly ? READ_ONLY_INSTRUCTIONS(SERVER_INSTRUCTIONS) : SERVER_INSTRUCTIONS,
+                        instructions: this.#instructions(),
                         ttlMs: 3_600_000,
                         cacheScope: 'private',
                         _meta: { 'io.modelcontextprotocol/serverInfo': this.info },
@@ -198,7 +223,7 @@ export class McpServer {
                     done({});
                     return;
                 case 'tools/list': {
-                    const res = { tools: TOOLS.map(t => (this.readOnly ? readOnlyTool(t) : t)).map(({ name, title, description, inputSchema, annotations, _meta }) => {
+                    const res = { tools: TOOLS.map(t => this.#withRepo(this.readOnly ? readOnlyTool(t) : t)).map(({ name, title, description, inputSchema, annotations, _meta }) => {
                         // both spellings: `_meta.ui.resourceUri` and the older flat key some hosts still read
                         const meta = this.ui && UI_TOOLS.has(name) ? { ..._meta, ui: { resourceUri: UI_URI, visibility: ['model', 'app'] }, 'ui/resourceUri': UI_URI } : _meta;
                         return { name, title, description, inputSchema, annotations, ...(meta ? { _meta: meta } : {}) };
@@ -211,8 +236,20 @@ export class McpServer {
                     const name = params?.name;
                     const tool = TOOLS.find(t => t.name === name) ?? LEGACY_TOOLS.find(t => t.name === name);
                     if (!tool) { this.#error(id, -32602, `Unknown tool: ${name}`); return; }
+                    let given = params?.arguments, repo = null;
+                    if (this.repos) {
+                        // in a folder of projects `repo` names the checkout; the tool itself never sees it
+                        const { repo: repoName, ...rest } = given && typeof given === 'object' && !Array.isArray(given) ? given : {};
+                        given = rest;
+                        repo = this.repos.find(r => r.name === repoName);
+                        if (!repo) {
+                            const names = this.repos.map(r => r.name).join(', ');
+                            done({ content: [{ type: 'text', text: safeText(`${repoName ? `No checkout named "${repoName}" here.` : 'Missing required argument(s): repo.'} The checkouts in this folder: ${names}.`) }], isError: true });
+                            return;
+                        }
+                    }
                     // other names for an argument are read as it before anything is found missing
-                    const named = normalizeArgs(name, params?.arguments);
+                    const named = normalizeArgs(name, given);
                     const cut = []; // (what an over-long list leaves out is said with the answer)
                     const args = boundArgs(tool.inputSchema, named.args, cut);
                     const missing = (tool.inputSchema.required ?? []).filter(k => args[k] === undefined || args[k] === null || args[k] === '' || (Array.isArray(args[k]) && !args[k].length));
@@ -229,7 +266,7 @@ export class McpServer {
                             if (waiting) { done({ content: [{ type: 'text', text: waiting }], isError: true }); return; }
                         }
                         // the index this call runs on is fixed here: a later switch of folders retires it, but only closes it after this call
-                        slot = this.slot;
+                        slot = repo ? await this.#repoSlot(repo) : this.slot;
                         if (!slot) {
                             const why = this.openError;
                             this.openError = null;
@@ -248,7 +285,7 @@ export class McpServer {
                         }
                         const text = await callTool(intel, name, args, { readOnly: this.readOnly });
                         // (said again with the folder known: an argument that only names it is not worth a note)
-                        const lead = [note, ...cut, ...normalizeArgs(name, params?.arguments, { root: intel.root }).notes].filter(Boolean).join('\n');
+                        const lead = [note, ...cut, ...normalizeArgs(name, given, { root: intel.root }).notes].filter(Boolean).join('\n');
                         const result = { content: [{ type: 'text', text: safeText(lead ? `${lead}\n${text}` : text) }] };
                         if (this.ui && UI_TOOLS.has(name)) {
                             // the view's data rides in `_meta` (not `content`, not `structuredContent`): hosts pass it to the view only
@@ -290,6 +327,17 @@ export class McpServer {
             this.pending.set(id, resolve);
             this.#send({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
         });
+    }
+
+    /** The slot of a checkout of `repos`, opened the first time it is asked about. A failed opening is tried again by the next call. */
+    async #repoSlot({ name, root }) {
+        let slot = this.repoSlots.get(root);
+        if (!slot) {
+            slot = Promise.resolve().then(() => this.openRepo(root)).then((o) => ({ intel: o.intel, ready: o.ready ?? Promise.resolve(), inflight: 0, retired: false, close: o.close ?? null }));
+            this.repoSlots.set(root, slot);
+            slot.catch((err) => { this.repoSlots.delete(root); this.log(`opening the index of ${root} failed: ${err.stack || err.message}`); });
+        }
+        try { return await slot; } catch (err) { throw new Error(`the index of ${name} could not be opened (${err.message}); the next call tries again`); }
     }
 
     /** The client's roots, or null when it has none to give (no capability, an error). Waits for as long as the client takes. */

@@ -6,6 +6,13 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ## [3.3.1] — Unreleased
 
+### Added
+- **`serve --workspace`, for a folder of projects.** Started in a folder that is not a checkout but holds some (a workspace of links
+  to repositories, a task's clones), the server lists the checkouts within three levels, links included, and every tool takes
+  `repo`, the checkout's folder there. Each checkout keeps its own index, the one its own sessions use, opened the first time a tool
+  asks about it. The folder answers `ping` on its own socket, so a hook can tell that graph-indexer serves it. Without the flag, or
+  where there is no checkout, nothing changes.
+
 ### Changed
 - **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
   MCP server, the hooks and the sub-agent, with graph-indexer itself inside: nothing is downloaded when it starts. Until now it
