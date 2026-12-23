@@ -1,4 +1,5 @@
 /** Rust extraction spec. `impl Type { fn m() }` methods are qualified as Type.m. */
+import { placesOf } from '../arity.mjs';
 
 const TH = (cap) => `[(type_identifier) @${cap} (generic_type type: (type_identifier) @${cap}) (scoped_type_identifier path: (_) @recv name: (type_identifier) @${cap}) (reference_type type: (type_identifier) @${cap}) (reference_type type: (generic_type type: (type_identifier) @${cap}))]`;
 // a whole type (normalizeType unwraps references, Box/Rc/Arc/Option/Result, and sees Vec<T> as T[])
@@ -38,7 +39,8 @@ const QUERY = `
 (type_identifier) @name @ref.type
 (scoped_type_identifier path: (_) @recv name: (type_identifier) @name) @ref.type
 (scoped_identifier path: [(identifier) @name (scoped_identifier path: (_) @recv name: (identifier) @name)]) @ref.type
-(identifier) @name @ref.value
+(scoped_type_identifier path: [(identifier) @name (scoped_identifier path: (_) @recv name: (identifier) @name)] (#match? @name "^[A-Z]")) @ref.type
+((identifier) @name @ref.value (#match? @name "^[A-Z]"))
 (impl_item trait: ${TH('name')}) @ref.inherit
 (trait_item bounds: (trait_bounds ${TH('name')})) @ref.inherit
 (arguments (identifier) @name) @ref.value
@@ -51,7 +53,12 @@ const QUERY = `
 (array_expression (identifier) @name) @ref.value
 (generic_function function: (identifier) @name) @ref.value
 (generic_function function: (scoped_identifier path: (_) @recv name: (identifier) @name)) @ref.value
+(scoped_identifier path: (_) @recv name: (identifier) @name) @ref.value
+(field_expression value: (_) @recv field: (field_identifier) @name) @ref.read
+(struct_expression body: (field_initializer_list [(field_initializer field: (field_identifier) @name) (shorthand_field_initializer (identifier) @name)])) @recv @ref.read
+(struct_pattern type: (_) @recv (field_pattern name: [(field_identifier) (shorthand_field_identifier)] @name)) @ref.read
 
+(call_expression function: (field_expression) @cb.fn arguments: (arguments (closure_expression) @cb.arg)) @cb
 (closure_expression) @scope
 (return_expression (_) @ret)
 (function_item body: (block [(call_expression) (struct_expression) (field_expression) (identifier) (self) (reference_expression) (try_expression) (scoped_identifier)] @ret .))
@@ -75,7 +82,10 @@ const QUERY = `
 (match_arm pattern: (match_pattern (tuple_struct_pattern) @bind.variant)) @bind
 (let_condition pattern: (tuple_struct_pattern) @bind.variant) @bind
 (match_expression value: (_) @bind.expr body: (match_block (match_arm pattern: (match_pattern . (identifier) @bind.name .)) @bind) (#match? @bind.name "^[a-z_]"))
-(for_expression pattern: (tuple_pattern (_) (identifier) @bind.name .) value: (call_expression function: (field_expression value: (_) @bind.elem field: (field_identifier) @_en)) (#eq? @_en "enumerate")) @bind
+(for_expression pattern: [(tuple_pattern) (reference_pattern (tuple_pattern))] @unpack.names value: (_) @unpack.each) @unpack
+(let_condition pattern: (tuple_struct_pattern type: (identifier) @_wrap (tuple_pattern) @bind.tuple) value: (_) @bind.expr (#match? @_wrap "^(Some|Ok)$")) @bind
+(let_declaration pattern: (tuple_struct_pattern type: (identifier) @_wrap [(identifier) @bind.name (ref_pattern (identifier) @bind.name) (mut_pattern (identifier) @bind.name)]) value: (_) @bind.expr (#match? @_wrap "^(Some|Ok)$")) @bind
+(match_expression value: (_) @bind.expr body: (match_block (match_arm pattern: (match_pattern (tuple_struct_pattern type: (identifier) @_wrap [(identifier) @bind.name (ref_pattern (identifier) @bind.name) (mut_pattern (identifier) @bind.name)]))) @bind) (#match? @_wrap "^(Some|Ok)$"))
 (block) @scope.block
 (match_arm) @scope.block
 (if_expression) @scope.block
@@ -112,22 +122,56 @@ function sliceHead(t) {
     return t?.type === 'array_type' ? (t.childForFieldName('length') ? 'array' : 'slice') : t?.type === 'slice_type' ? 'slice' : null;
 }
 
+const barePattern = (n) => { while (n && /^(?:reference|mut|ref)_pattern$/.test(n.type)) n = n.namedChildren.at(-1); return n; };
+/** What each name of a loop's or a closure's tuple is: `for (i, x) in xs.iter().enumerate()`, `for (a, b) in xs.iter().zip(ys)`, `for (k, v) in &map`. */
+function unpackEach(pattern, each, describe) {
+    const names = placesOf(barePattern(pattern)).map(barePattern), out = [];
+    const element = (n, of) => {
+        if (n?.type === 'identifier') out.push({ name: n.text, at: n.startIndex, each: describe(of) });
+        else if (n?.type === 'tuple_pattern' && of) out.push(...unpackEach(n, of, describe));
+    };
+    for (let g = 0; g < 8; g++) {
+        const fn = each.type === 'call_expression' ? each.childForFieldName('function') : null;
+        const method = fn?.type === 'field_expression' ? fn.childForFieldName('field').text : null, on = method && fn.childForFieldName('value');
+        if (method === 'enumerate') { element(names[1], on); return out; }
+        if (method === 'zip') { element(names[0], on); element(names[1], each.childForFieldName('arguments')?.namedChildren[0]); return out; }
+        if (!method || !(rust.sameElements.has(method) || rust.identityMethods.has(method))) break;
+        each = on;
+    }
+    const of = describe(each);
+    names.forEach((n, i) => { if (n.type === 'identifier') out.push({ name: n.text, at: n.startIndex, each: of, nth: i }); });
+    return out;
+}
+
+/** The names a pattern binds. */
+function patternNames(pat) {
+    const out = new Set(), stack = pat ? [pat] : [];
+    while (stack.length) {
+        const n = stack.pop();
+        if ((n.type === 'identifier' || n.type === 'shorthand_field_identifier') && n.parent?.type !== 'scoped_identifier') out.add(n.text);
+        for (let i = 0; i < n.namedChildCount; i++) stack.push(n.namedChild(i));
+    }
+    return out;
+}
+// the names the `let`s of each block bind, and where the first of each starts (a block may hold thousands of statements)
+const blockLets = new WeakMap();
+function letsOf(block) {
+    const blocks = blockLets.get(block.tree) ?? blockLets.set(block.tree, new Map()).get(block.tree);
+    let at = blocks.get(block.id);
+    if (!at) {
+        blocks.set(block.id, at = new Map());
+        for (const st of block.namedChildren) if (st.type === 'let_declaration') for (const name of patternNames(st.childForFieldName('pattern'))) if (!at.has(name)) at.set(name, st.startIndex);
+    }
+    return at;
+}
+
 /**
  * Is `name` at `node` a local there: a parameter of the enclosing function or closure, a `let`
  * before it in an enclosing block, or a name bound by the pattern of an enclosing arm, loop or
  * condition?
  */
 function boundLocally(node, name) {
-    const binds = (pat) => {
-        if (!pat) return false;
-        const stack = [pat];
-        while (stack.length) {
-            const n = stack.pop();
-            if ((n.type === 'identifier' || n.type === 'shorthand_field_identifier') && n.text === name && n.parent?.type !== 'scoped_identifier') return true;
-            for (let i = 0; i < n.namedChildCount; i++) stack.push(n.namedChild(i));
-        }
-        return false;
-    };
+    const binds = (pat) => patternNames(pat).has(name);
     const lets = (cond) => {
         const out = [], stack = [cond];
         while (stack.length) { const n = stack.pop(); if (n.type === 'let_condition') out.push(n); else for (let i = 0; i < n.namedChildCount; i++) stack.push(n.namedChild(i)); }
@@ -135,10 +179,11 @@ function boundLocally(node, name) {
     };
     for (let n = node, p = n.parent; p; n = p, p = p.parent) {
         if (p.type === 'block') {
-            for (const st of p.namedChildren) { if (st.startIndex >= n.startIndex) break; if (st.type === 'let_declaration' && binds(st.childForFieldName('pattern'))) return true; }
+            if (letsOf(p).get(name) < n.startIndex) return true;
         } else if (p.type === 'match_arm') { if (binds(p.childForFieldName('pattern'))) return true; }
         else if (p.type === 'for_expression') { if (n.id !== p.childForFieldName('value')?.id && binds(p.childForFieldName('pattern'))) return true; }
         else if (p.type === 'if_expression' || p.type === 'while_expression') {
+            if (n.id === p.childForFieldName('alternative')?.id) continue; // (what an `if let` binds is not there in its `else`)
             const c = p.childForFieldName('condition');
             // (in the condition itself, a `let` of the chain that ends before the name: `if let Some(a) = x && let Some(b) = f(a)`)
             if (c && lets(c).some(l => (n.id !== c.id || l.endIndex <= node.startIndex) && binds(l.childForFieldName('pattern')))) return true;
@@ -257,7 +302,7 @@ function flattenUse(node, prefix, out) {
         }
         case 'use_wildcard': {
             const inner = node.namedChildren[0];
-            out.push({ source: (prefix ? prefix + '::' : '') + (inner?.text ?? ''), imported: '*', local: null, wildcard: true });
+            out.push({ source: [prefix, inner?.text].filter(Boolean).join('::'), imported: '*', local: null, wildcard: true }); // (`Shape::{self, *}`: the list's own prefix)
             break;
         }
         case 'scoped_use_list': {
@@ -272,6 +317,16 @@ function flattenUse(node, prefix, out) {
             break;
         default: break;
     }
+}
+
+/** A type as written at `node`, with what the impl around says its own types are: `Option<Self::Item>` beside `type Item = Row;`. */
+function typeWritten(node) {
+    const text = node.text;
+    if (!text.includes('Self::')) return text;
+    let impl = node.parent;
+    while (impl && impl.type !== 'impl_item') impl = impl.parent;
+    const own = impl?.childForFieldName('body')?.namedChildren.filter(c => c.type === 'type_item') ?? [];
+    return text.replace(/\bSelf::(\w+)/g, (whole, name) => own.find(t => t.childForFieldName('name')?.text === name)?.childForFieldName('type')?.text ?? whole);
 }
 
 function parseImport(node) {
@@ -436,7 +491,8 @@ function macroEdit(node, text, parse) {
         const gap = blank(text.slice(node.startIndex, bang + 1));
         tries.push({ gone, head: (macro.text === 'vec' && gap.length === 4 ? '/**/' : gap) + text.slice(bang + 1, tt.startIndex) + '[', body: inner, tail: ']', probe: (b) => `fn __() { let _ = [${b}]; }` });
     } else if (open === '(') {
-        tries.push(call);
+        // (a call is no item: `case!(one, "x");` in a module stays the macro invocation it is)
+        if (at !== 'item') tries.push(call);
         // `cfg_unix!( impl T { … } );`, `thread_local!(static X: T = v);`
         // (the `;` after the invocation, when there is one, ends what the arguments leave open)
         if (at !== 'value' && inner.trim()) tries.push(text[tt.endIndex] === ';' ? bare(' ', ';') : bare(/[;}]\s*$/.test(inner) ? ' ' : ';'));
@@ -457,7 +513,9 @@ function macroEdit(node, text, parse) {
 const WRAPPERS = new Set(['Arc', 'Rc', 'Box', 'Pin', 'ManuallyDrop']);
 const WRAP_CTORS = new Set(['new', 'pin', 'clone', 'new_unchecked', 'from']);
 
-function wrappedValue(node, describe) {
+function wrappedValue(node, describe, type) {
+    // `Shape::Round { r }` as a pattern: the fields of that variant; `Config { pretty, .. }`, of that type
+    if (/^(?:scoped_)?type_identifier$|^generic_type$/.test(node.type) && node.parent?.type === 'struct_pattern') return variantOf(node) ?? `as ${type(node.text)}`;
     // `(*self).m()`, `(**self).m()`: method calls dereference on their own
     if (node.type === 'unary_expression' && node.text.startsWith('*') && node.namedChildren[0]) return describe(node.namedChildren[0]);
     if (node.type !== 'call_expression') return undefined;
@@ -467,6 +525,12 @@ function wrappedValue(node, describe) {
     if (!WRAPPERS.has(owner) || !WRAP_CTORS.has(fn.childForFieldName('name')?.text)) return undefined;
     const args = node.childForFieldName('arguments')?.namedChildren.filter(c => !c.type.endsWith('comment')) ?? [];
     return args.length === 1 ? describe(args[0]) : undefined;
+}
+
+/** `Kind.Round` for the path of a variant (`Kind::Round`, `shapes::Kind::Round`), which is no type; null for that of a type. */
+function variantOf(node) {
+    const path = /(?:^|::)([A-Z]\w*)(?:::<[^]*>)?::([A-Z]\w*)$/.exec(node.text);
+    return path && `${path[1]}.${path[2]}`;
 }
 
 const POINTER_TYPES = new Set(['Box', 'Rc', 'Arc', 'Cow', 'Pin', 'Option', 'Result', 'Weak']);
@@ -754,6 +818,7 @@ function visibility(node) {
 }
 
 export const rust = {
+    typeWritten,
     id: 'rust',
     grammar: 'rust',
     extensions: ['.rs'],
@@ -776,6 +841,7 @@ export const rust = {
     rewriteSource: rewriteMacros,
     specForSource,
     receiverDescriptor: wrappedValue,
+    variantOf,
     typeParamBound,
     methodCallSteps: true,
     externalRoots: new Set(['std', 'core', 'alloc']),
@@ -806,12 +872,19 @@ export const rust = {
     visibility,
     isPrimitiveType: (t) => PRIMITIVES.has(t),
     markerTraits: MARKER_TRAITS,
+    optionIsValue: true,
     transparentTypes: new Set(['Box', 'Rc', 'Arc', 'Cow', 'RefCell', 'Cell', 'Mutex', 'RwLock', 'MutexGuard', 'RwLockReadGuard', 'RwLockWriteGuard', 'Ref', 'RefMut', 'Pin', 'Option', 'Result', 'Weak', 'ManuallyDrop']),
     elementTypes: new Set(['Vec', 'VecDeque', 'HashSet', 'BTreeSet', 'BinaryHeap', 'LinkedList', 'IntoIter', 'Iter', 'IterMut', 'Drain']),
     elementMethods: new Set(['first', 'last', 'get', 'get_mut', 'first_mut', 'last_mut', 'pop', 'pop_front', 'pop_back', 'front', 'back', 'remove', 'swap_remove', 'next', 'peek', 'find']),
     mapTypes: new Set(['HashMap', 'BTreeMap', 'IndexMap', 'DashMap', ITEMS]),
     mapMethods: new Set(['get', 'get_mut', 'remove', 'insert', 'next', 'peek']),
     mapValueMethods: new Set(['values', 'values_mut', 'into_values']),
+    sameElements: new Set(['filter', 'rev', 'skip', 'step_by', 'chain', 'peekable', 'fuse', 'by_ref', 'take_while', 'skip_while', 'inspect', 'collect', 'to_vec', 'as_slice', 'as_mut_slice']),
+    sliceOf: (node) => (node.type === 'index_expression' && node.namedChildren.at(-1)?.type === 'range_expression' ? node.namedChildren[0] : null),
+    unpackEach,
+    callbackElements: new Map([...['map', 'for_each', 'filter', 'any', 'all', 'find', 'position', 'flat_map', 'inspect', 'take_while', 'skip_while', 'partition', 'filter_map', 'find_map',
+        'max_by_key', 'min_by_key', 'sort_by_key', 'sort_unstable_by_key', 'sort_by_cached_key', 'retain', 'retain_mut', 'and_then', 'is_some_and', 'map_or/1', 'map_or_else/1'].map(m => [m, [0]]),
+        ...['sort_by', 'sort_unstable_by', 'max_by', 'min_by'].map(m => [m, [0, 1]]), ['fold/1', [1]], ['try_fold/1', [1]]]),
     // methods the standard library's own types have: a trait of the repository implemented for such a
     // type does not get these calls (an inherent method wins over a trait's)
     stdMethods: new Set(['len', 'is_empty', 'push', 'pop', 'extend', 'iter', 'iter_mut', 'into_iter', 'contains', 'insert', 'remove', 'clear', 'get', 'get_mut',

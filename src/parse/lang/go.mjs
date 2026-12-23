@@ -22,8 +22,8 @@ const QUERY = `
 (method_elem name: (field_identifier) @name) @def.method
 (field_declaration name: (field_identifier) @name type: ${TYPE_HEAD}) @def.field
 (field_declaration name: (field_identifier) @name) @def.field
-(const_spec name: (identifier) @name type: ${TYPE_HEAD}) @def.constant
-(const_spec name: (identifier) @name) @def.constant
+(const_spec (identifier) @name type: ${TYPE_HEAD}) @def.constant
+(const_spec (identifier) @name) @def.constant
 (var_spec name: (identifier) @name type: ${TYPE_HEAD}) @def.variable
 (var_spec name: (identifier) @name) @def.variable
 
@@ -47,7 +47,9 @@ const QUERY = `
 (argument_list (selector_expression operand: (identifier) @recv field: (field_identifier) @name)) @ref.value
 (keyed_element (literal_element) (literal_element (identifier) @name)) @ref.value
 (composite_literal type: [(map_type) (slice_type) (array_type)] body: (literal_value (keyed_element . (literal_element (identifier) @name)))) @ref.value
-(composite_literal type: [(type_identifier) (qualified_type) (generic_type)] body: (literal_value (keyed_element . (literal_element (identifier) @name)))) @recv @ref.read
+(composite_literal type: [(type_identifier) (qualified_type) (generic_type) (struct_type)] body: (literal_value (keyed_element . (literal_element (identifier) @name)))) @recv @ref.read
+; the elements of a collection leave their type out: []Entry{{Level: 1}}, map[string]*Entry{"a": {Level: 1}}
+(composite_literal type: [(slice_type element: (_) @recv) (array_type element: (_) @recv) (implicit_length_array_type element: (_) @recv) (map_type value: (_) @recv) (type_identifier) @recv.elem (qualified_type) @recv.elem] body: (literal_value [(literal_element (literal_value (keyed_element . (literal_element (identifier) @name)))) (keyed_element value: (literal_element (literal_value (keyed_element . (literal_element (identifier) @name)))))])) @ref.read
 (selector_expression operand: (_) @recv field: (field_identifier) @name) @ref.read
 
 (func_literal) @scope
@@ -76,13 +78,41 @@ const QUERY = `
 (var_spec name: (identifier) @bind.name value: (expression_list . (composite_literal type: [(slice_type element: (struct_type) @bind.inlineElem) (array_type element: (struct_type) @bind.inlineElem) (map_type value: (struct_type) @bind.inlineElem)]))) @bind
 (var_spec name: (identifier) @bind.name type: [(slice_type element: (struct_type) @bind.inlineElem) (array_type element: (struct_type) @bind.inlineElem) (map_type value: (struct_type) @bind.inlineElem)]) @bind
 (short_var_declaration left: (expression_list . (identifier) @bind.name) right: (expression_list . (composite_literal type: (struct_type) @bind.inline))) @bind
+(var_spec name: (identifier) @bind.name type: [(struct_type) @bind.inline (pointer_type (struct_type) @bind.inline)]) @bind
 (var_spec name: (identifier) @bind.name type: ${TYPE_HEAD.replaceAll('@type', '@bind.type')}) @bind
 (parameter_declaration name: (identifier) @bind.name type: ${TYPE_HEAD.replaceAll('@type', '@bind.type')}) @bind
 ; a function value: calling it gives what its type says (see funcResults)
 (parameter_declaration name: (identifier) @bind.name type: (function_type) @bind.type) @bind
 (var_spec name: (identifier) @bind.name type: (function_type) @bind.type) @bind
 (variadic_parameter_declaration name: (identifier) @bind.name type: (_) @bind.type) @bind
+
+(parameter_declaration name: (identifier) @local)
+(variadic_parameter_declaration name: (identifier) @local)
+(short_var_declaration left: (expression_list (identifier) @local))
+(var_spec name: (identifier) @local)
+(const_spec name: (identifier) @local)
+(range_clause left: (expression_list (identifier) @local))
+(receive_statement left: (expression_list (identifier) @local))
+(type_switch_statement alias: (expression_list (identifier) @local))
 `;
+
+/** Where the name that `node` declares holds: true for the whole function (a parameter), else from the end of its declaration on; false when it declares none (`for i = range`, the parameters of a function type). */
+function localRange(node) {
+    let p = node.parent;
+    if (p?.type === 'expression_list') p = p.parent;
+    switch (p?.type) {
+        case 'parameter_declaration': case 'variadic_parameter_declaration': return p.parent?.parent?.type !== 'function_type' && p.parent?.parent?.type !== 'method_elem';
+        case 'range_clause': case 'receive_statement': return p.children.some(c => c.type === ':=') && [p.endIndex, Infinity];
+        case 'type_switch_statement': return [p.childForFieldName('value').endIndex, Infinity];
+        default: return [p.endIndex, Infinity];
+    }
+}
+
+// where an identifier names something without using it (the node around it)
+const NAMING = new Set(['function_declaration', 'type_parameter_declaration', 'package_clause', 'import_spec', 'parameter_declaration', 'variadic_parameter_declaration']);
+/** (The key of a literal whose type is not written there, `[]T{{Name: x}}`, is a field: read, where the type is, by the query above.) */
+const names = (around, field, node, imported) => NAMING.has(around) || node.text === '_' || (around === 'literal_element' && node.parent.nextSibling?.type === ':')
+    || (around === 'selector_expression' && imported.has(node.text));
 
 const BUILTIN_CALLS = new Set(['make', 'new', 'len', 'cap', 'append', 'copy', 'delete', 'panic', 'recover', 'print',
     'println', 'close', 'complex', 'real', 'imag', 'min', 'max', 'clear', 'string', 'int', 'int64', 'int32', 'uint',
@@ -148,7 +178,8 @@ function methodShape(sig, name) {
  * io.Writer; Sync() error }`, `struct { io.Reader }`), by import path: their methods as declared
  * there. An interface that embeds one has these methods too, so a type lacking them does not
  * implement it, and a type is not asked for less than the interface asks. `+` names the
- * interfaces one is made of; a method written without a signature matches any.
+ * interfaces one is made of; a method written without a signature matches any. The last ones are
+ * no interfaces but the structs embedded most often, whose few methods are then known too.
  */
 const STD_INTERFACES = {
     'error': ['Error() string'],
@@ -206,6 +237,10 @@ const STD_INTERFACES = {
     'io/fs.File': ['Stat() (FileInfo, error)', 'Read(p []byte) (int, error)', 'Close() error'],
     'io/fs.FileInfo': ['Name() string', 'Size() int64', 'Mode() FileMode', 'ModTime() time.Time', 'IsDir() bool', 'Sys'],
     'io/fs.DirEntry': ['Name() string', 'IsDir() bool', 'Type() FileMode', 'Info() (FileInfo, error)'],
+    'sync.Mutex': ['+sync.Locker', 'TryLock() bool'],
+    'sync.RWMutex': ['+sync.Mutex', 'RLock()', 'RUnlock()', 'TryRLock() bool', 'RLocker() Locker'],
+    'sync.Once': ['Do(f func())'],
+    'sync.WaitGroup': ['Add(delta int)', 'Done()', 'Wait()', 'Go(f func())'],
 };
 const stdMemo = new Map();
 /** The methods (name → shape, null = any) of a standard interface named with its import path (`io.Writer`, `net/http.Handler`); null when it is not one of them. */
@@ -222,6 +257,9 @@ function stdInterface(key, depth = 0) {
     stdMemo.set(key, out);
     return out;
 }
+
+/** The interfaces among them, with their methods (not `error`, which every call of `err.Error()` goes through). */
+const stdInterfaces = () => Object.keys(STD_INTERFACES).filter(k => k !== 'error' && !k.startsWith('sync.') || k === 'sync.Locker').map(k => [k, stdInterface(k)]);
 
 /** The parameter and result types of a function's signature text, as written; null when it cannot be read. */
 function signatureTypes(sig, name) {
@@ -240,11 +278,11 @@ function signatureTypes(sig, name) {
     } else results = rest ? [rest] : [];
     return { params, results };
 }
-/** The first type of a result list written `(T, error)`, `(n int, err error)`, `(a, b T)`; other text as it is. */
+/** The first type of a result list written `(T, error)`, `(n int, err error)`, `(a, b T)`; other text as it is. An array (`[4]T`) is a collection like a slice. */
 function firstResult(t) {
     const s = t.trim();
-    if (!s.startsWith('(') || closeParen(s, 0) !== s.length - 1) return t;
-    return listTypes(s.slice(1, -1))[0] ?? t;
+    const one = !s.startsWith('(') || closeParen(s, 0) !== s.length - 1 ? t : listTypes(s.slice(1, -1))[0] ?? t;
+    return one.replace(/(?<!\w)\[[\w.+*-]+\](?=[\w*[(])/g, '[]');
 }
 
 function parseImport(node) {
@@ -393,6 +431,9 @@ export const go = {
     // `(T, error)` results: the value is the first element
     mapIterValues: true, // `for _, v := range m` binds values
     packageValues: true, // a bare identifier that is not local is a package-level variable
+    outerNames: true,
+    names,
+    localRange,
     qualifiedTypes: true, // types keep their package (`http.Request`)
     // a value of a type declared outside the repository has no member declared in it (no extension
     // methods, no open classes): what is called on one leaves the repository
@@ -409,19 +450,26 @@ export const go = {
     // …unless the package is generic over its caller's types (`slices.Max(xs).String()`): the result
     // of a call into one of these stays unknown
     genericPackages: /(?:^|\/)(?:slices|maps|cmp|iter|unique|weak|lo|ptr|pointer|generics?|optional|option|mo|must|sync|atomic|golang-set|golang-lru|xsync|gods|btree|ttlcache|orderedmap|collections?|containers?)(?:\/v\d+)?$/,
-    // `new(T)` and `make(T, …)` are values of T
+    sliceOf: (node) => (node.type === 'slice_expression' ? node.childForFieldName('operand') : null),
+    // `new(T)` and `make(T, …)` are values of T, `append(xs, …)` one of what xs is; `*p` has the members of p
     receiverDescriptor(node, recurse, typeOf) {
+        if (node.type === 'unary_expression' && node.childForFieldName('operator')?.text === '*') return recurse(node.childForFieldName('operand'));
+        // the type of a collection's elements, for the literals among them that leave it out
+        if (/^(?:slice|array|map)_type$/.test(node.parent?.type)) { const tt = typeOf(node.text); return tt ? 'as ' + tt : '?'; }
         if (node.type !== 'call_expression') return undefined;
         const fn = node.childForFieldName('function');
-        if (fn?.type !== 'identifier' || (fn.text !== 'new' && fn.text !== 'make')) return undefined;
+        if (fn?.type !== 'identifier' || (fn.text !== 'new' && fn.text !== 'make' && fn.text !== 'append')) return undefined;
         const arg = node.childForFieldName('arguments')?.namedChildren[0];
+        if (fn.text === 'append') return arg && recurse(arg);
         const tt = arg ? typeOf(arg.text) : null;
         return tt ? 'new ' + tt : undefined;
     },
     specForSource, // a file that imports its own `sync` or `ioutil` means that one
     methodShape, // interfaces are satisfied by name and signature
     stdInterface, // …and the standard library's, embedded by name, have the methods declared there
-    inlineMemberType: structFieldType, // `struct { in Request; want, got string }` written in place
+    stdInterfaces,
+    inlineMemberType: structFieldType, // `struct { in Request; want, got string }` written in place…
+    inlineType: 'struct_type',         // …whose fields are definitions of their own, where it is written
     // a call that yields several values is, as one value, its first (`v, err := f()` binds v to it);
     // the others are read from the signature (`f().1`, see multiResults in extract.mjs)
     cleanType: firstResult,

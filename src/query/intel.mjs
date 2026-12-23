@@ -27,7 +27,9 @@ const DEP_KINDS = ['call', 'new', 'inherit', 'type', 'decorator', 'value', 'read
 const EXAMPLE_PATH = /(^|\/)(docs?_src|docs?|examples?|samples?|demos?|tutorials?|benchmarks?|playground)\//i;
 
 export class CodeIntel {
-    constructor({ root, dbPath = null, log = () => {}, watch = false }) {
+    /** `history`: when what the repository's history says is read again (see Indexer): by default, after answering in a process that stays (`watch`). */
+    constructor({ root, dbPath = null, log = () => {}, watch = false, history = watch ? 'after' : true }) {
+        this.history = history;
         this.root = path.resolve(root);
         this.ownDb = dbPath == null;
         this.dbPath = dbPath ?? path.join(dataDir(this.root), 'index.db');
@@ -61,14 +63,14 @@ export class CodeIntel {
             if (tracked.length) throw new Error(`${DATA_DIR_NAME}/ is committed to this repository (${tracked.length} file${tracked.length === 1 ? '' : 's'}); graph-indexer does not use an index it did not build. Remove it from the repository (git rm -r --cached ${DATA_DIR_NAME}) and run again.`);
         }
         this.store = new Store(this.dbPath);
-        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log });
+        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log, history: this.history });
         this.ix.load();
         this.search = new SearchEngine(this.ix, { centrality: () => this.centrality() });
         if (this.watchEnabled) this.#startWatcher();
         this.initialDone = false;
         this.progress = null;
         const p = this.ix.sync({ onProgress: (done, total) => { this.progress = { done, total }; onProgress?.(done, total); } })
-            .then((res) => { this.lastSyncStats = res; this.lastSweep = Date.now(); this.initialDone = true; this.progress = null; return res; },
+            .then((res) => { this.lastSyncStats = res; this.lastSweep = Date.now(); this.initialDone = true; this.progress = null; this.#readHistory(); return res; },
                 // a failed first build (the store busy, the disk full) is not the end: the next answer sweeps again
                 (e) => { this.initialDone = true; this.lastSweep = 0; this.progress = null; throw e; })
             .finally(() => { if (this.indexing === p) this.indexing = null; });
@@ -82,8 +84,12 @@ export class CodeIntel {
 
     close() {
         try { this.watcher?.close(); } catch { /* closed */ }
+        this.ix?.stop();
         this.store?.close();
     }
+
+    /** Once whoever waits for this update has its answer. */
+    #readHistory() { setTimeout(() => this.ix.readHistory(), 50).unref(); }
 
     #startWatcher() {
         try {
@@ -118,7 +124,7 @@ export class CodeIntel {
             const kept = [...this.dirty];
             this.dirty.clear();
             const p = this.indexing = this.ix.sync();
-            try { res = await p; this.lastSweep = Date.now(); }
+            try { res = await p; this.lastSweep = Date.now(); this.#readHistory(); }
             catch (e) { for (const d of kept) this.dirty.add(d); throw e; } // the sweep is due again at the next call
             finally { if (this.indexing === p) this.indexing = null; }
         } else if (this.dirty.size) {
@@ -273,11 +279,9 @@ export class CodeIntel {
     }
 
     // ── references ───────────────────────────────────────────────────────────────
-    /** Supertypes (resolved) of the type that declares a member, for dispatch-aware references. */
-    #supertypeMembers(sym) {
+    /** The supertypes (resolved) of a type, nearest first, that a call can go through to one of its members. */
+    #supertypes(typeId) {
         const t = this.ix.table, r = this.ix.resolver;
-        const type = r.enclosingType(sym.id);
-        if (!type) return [];
         const out = [];
         const seen = new Set();
         const visit = (typeSym, depth) => {
@@ -286,12 +290,37 @@ export class CodeIntel {
             for (const b of typeSym.bases ?? []) {
                 const bt = r.resolveTypeName(b, typeSym.fileId);
                 if (!bt || !this.#dispatches(bt)) continue;
-                for (const mid of this.#membersNamed(bt.id, sym.name)) if (!t.sym(mid)?.isStatic && this.#sameArity(sym, mid)) out.push({ id: mid, via: bt.name });
+                out.push(bt);
                 visit(bt, depth + 1);
             }
         };
-        if (type.id != null) visit(t.sym(type.id), 0);
+        if (typeId != null) visit(t.sym(typeId), 0);
         return out;
+    }
+
+    /** The members a member overrides or implements, for dispatch-aware references. */
+    #supertypeMembers(sym) {
+        const t = this.ix.table;
+        return this.#supertypes(this.ix.resolver.enclosingType(sym.id)?.id).flatMap(bt =>
+            this.#membersNamed(bt.id, sym.name).filter(mid => !t.sym(mid)?.isStatic && this.#sameArity(sym, mid)).map(mid => ({ id: mid, via: bt.name })));
+    }
+
+    /**
+     * Go: the calls of a method through an interface from outside the repository that its type satisfies
+     * (`w.Write(b)` on an `io.Writer`), or through one of the repository that has the method from such
+     * a one (`interface { http.Flusher }`): no definition here is the one they name, and they may run this method.
+     */
+    #outsideCalls(sym) {
+        const spec = this.ix.resolver.specs[sym.lang];
+        const typeId = spec?.stdInterface ? this.ix.resolver.enclosingType(sym.id)?.id : null;
+        if (typeId == null) return [];
+        const via = new Map(this.store.all("SELECT via FROM refs_unbound WHERE src_id = ? AND file_id = ? AND kind = 'inherit' AND recv_type = '~structural'", typeId, this.sym(typeId).file_id)
+            .filter(r => spec.stdInterface(r.via)?.has(sym.name)).map(r => [r.via, r.via.split('/').pop()]));
+        for (const bt of this.#supertypes(typeId)) via.set('#' + bt.id, bt.name);
+        if (!via.size) return [];
+        return this.store.all(`SELECT r.id, r.kind, r.line, r.col, 0.8 AS conf, 0 AS ncand, r.recv, NULL AS dst_id, r.via, f.path, f.is_test, src.qname AS src_qname, src.kind AS src_kind, src.start_line AS src_line
+            FROM refs_unbound r JOIN files f ON f.id = r.file_id LEFT JOIN symbols src ON src.id = r.src_id
+            WHERE r.name = ? AND r.kind = 'call' AND r.via IN (${[...via].map(() => '?').join(',')})`, sym.name, ...via.keys()).map(r => ({ ...r, via: via.get(r.via), outside: r.via }));
     }
 
     /**
@@ -544,10 +573,15 @@ export class CodeIntel {
             if (r.recv === 'super' && via.has(r.dst_id) && this.#isSupertypeMemberOf(r.dst_id, sym)) continue;
             out.push({ ...r, via: via.get(r.dst_id) ?? null, confidence: confidenceLabel(via.has(r.dst_id) ? r.conf * 0.8 : r.conf) });
         }
+        const through = family && sym.kind === 'method' ? this.#outsideCalls(sym).filter(r => (!kinds || kinds.includes(r.kind)) && (includeTests || !r.is_test) && r.conf >= minConf) : [];
+        if (through.length) {
+            for (const r of through) out.push({ ...r, confidence: confidenceLabel(r.conf * 0.8) });
+            out.sort((a, b) => a.is_test - b.is_test || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+        }
         const unbound = this.#unboundSameName(sym, ids, { includeTests });
         const unresolved = unbound.total;
         // where the other references with this name went (lets an agent rule them out without grepping)
-        const elsewhere = this.store.all(`SELECT d.id, d.qname, df.path, d.start_line AS line, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
+        const elsewhere = this.store.all(`SELECT d.id, d.qname, d.kind, df.lang, df.path, d.start_line AS line, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
             JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id NOT IN (${ids.map(() => '?').join(',')})${includeTests ? '' : ' AND f.is_test = 0'}
             GROUP BY r.dst_id ORDER BY n DESC LIMIT 4`, sym.name, ...ids);
         // …with where they are, so that a same-name use is told apart by its line, not searched for again
@@ -560,6 +594,14 @@ export class CodeIntel {
         const groups = new Map();
         for (const r of out) (groups.get(r.path) ?? groups.set(r.path, []).get(r.path)).push(r);
         return { sym, groups, total: out.length, unresolvedSameName: unresolved, unbound, elsewhere, elsewhereTotal };
+    }
+
+    /** How many calls of a name are of something outside the repository, those `res` lists apart. */
+    outsideNamed(name, res, { includeTests = true } = {}) {
+        const n = this.store.get(`SELECT COUNT(*) AS n FROM refs_unbound r JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.kind = 'call'${includeTests ? '' : ' AND f.is_test = 0'}`, name).n;
+        let listed = 0;
+        for (const rows of res.groups.values()) for (const r of rows) if (r.outside) listed++;
+        return n - listed;
     }
 
     /**

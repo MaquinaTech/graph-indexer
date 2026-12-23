@@ -50,11 +50,11 @@ const log = (m) => process.stderr.write(`[graph-indexer] ${m}\n`);
 // global options are consumed before any command joins the remaining words into a query
 const repoArg = opt('--repo') ?? process.env.GRAPH_INDEXER_REPO ?? process.env.MCP_PROJECT_ROOT ?? null;
 
-async function openIntel({ watch = false, background = false, quiet = false, at = null } = {}) {
+async function openIntel({ watch = false, background = false, quiet = false, at = null, history = undefined } = {}) {
     const { CodeIntel } = await import('../src/query/intel.mjs');
     const { findRepoRoot } = await import('../src/util/paths.mjs');
     const root = at ?? (repoArg ? path.resolve(repoArg) : findRepoRoot(process.cwd()));
-    const intel = new CodeIntel({ root, log, watch });
+    const intel = new CodeIntel({ root, log, watch, history });
     let last = 0;
     const onProgress = quiet ? null : (d, n) => {
         const now = Date.now();
@@ -87,9 +87,12 @@ async function runTools(calls) {
     const reply = await askResident(root, { op: 'tool', calls }, { version: pkg.version, totalMs: 60_000 });
     const { safeText } = await import('../src/util/safe-text.mjs');
     // escaped here too: a resident of another version may answer
+    if (reply?.unavailable && typeof reply.out === 'string') { process.stderr.write(safeText(reply.out) + '\n'); process.exitCode = 3; return; }
     if (reply && typeof reply.out === 'string') { process.stdout.write(safeText(reply.out) + '\n'); return; }
     if (residentRequired()) { process.stderr.write('graph-indexer: no resident process answers for this repository\n'); process.exitCode = 3; return; }
-    const intel = await openIntel({ quiet: true });
+    // (what these commands answer has nothing of the history in it: they do not wait for its walk)
+    const history = calls.every(([name]) => ['find_references', 'call_graph', 'read_code', 'search_text', 'get_symbol', 'rename_symbol', 'check_changes'].includes(name)) ? false : undefined;
+    const intel = await openIntel({ quiet: true, history });
     const { callTool } = await import('../src/mcp/tools.mjs');
     try {
         const outs = [];
@@ -140,6 +143,12 @@ async function serveResident(intel, { idleMs = 0, onIdle = null, readOnly = fals
                 return handleHook(String(req.event ?? ''), req.input ?? {}, { root: intel.root, acquire: hold });
             }
             if (req.op === 'tool' && Array.isArray(req.calls)) {
+                // the first index is still being built: wait for it a while, and say so if it is not ready (never "no such symbol")
+                let timer;
+                const built = await Promise.race([Promise.resolve(intel.ready).then(() => true, () => true), new Promise(r => { timer = setTimeout(() => r(false), 25_000); })]);
+                clearTimeout(timer);
+                if (!built) return { unavailable: true, out: `graph-indexer: the index is still being built${intel.progress ? ` (${intel.progress.done}/${intel.progress.total} files)` : ''}; try again in a moment.` };
+                await intel.ensureFresh();
                 const { callTool } = await import('../src/mcp/tools.mjs');
                 const outs = [];
                 for (const [name, args] of req.calls) outs.push(await callTool(intel, name, args ?? {}, { cli: true, readOnly }));
@@ -248,6 +257,8 @@ async function main() {
             const { findRepoRoot } = await import('../src/util/paths.mjs');
             const { askResident } = await import('../src/cli/resident.mjs');
             const root = repoArg ? path.resolve(repoArg) : findRepoRoot(process.cwd());
+            const { tooBroad } = await import('../src/mcp/roots.mjs');
+            if (tooBroad(root)) { log(`${root} is the home directory or above it: never indexed by a daemon`); return; }
             if (await askResident(root, { op: 'ping' }, { version: pkg.version })) return; // already served
             const intel = await openIntel({ watch: true, quiet: true });
             const stop = () => { intel.close(); process.exit(0); };
@@ -354,7 +365,8 @@ async function main() {
                 if (rejectUnknownOptions()) return;
                 const named = argv.filter(a => !a.startsWith('--')); argv.length = 0;
                 const { rippleModel } = await import('../src/viz/model.mjs');
-                return printModels(format, async (intel) => [...[...symbols, ...named].map(n => rippleModel(intel, n, depth)),
+                // a name nothing matches is said, not dropped: its own model carries the error (and the exit code says it)
+                return printModels(format, async (intel) => [...[...symbols, ...named].map(n => rippleModel(intel, n, depth) ?? { type: 'ripple', v: 1, error: `No symbol named "${n}".`, notFound: [n] }),
                     ...(files.length || diff ? [rippleModel(intel, null, depth, { files, diff })] : [])]);
             }
             return runTool('change_impact', { symbols, files, diff, depth });
@@ -366,7 +378,7 @@ async function main() {
         case 'check': {
             const format = takeFormat(); if (format === false) return;
             const files = (opt('--files') ?? '').split(',').filter(Boolean); const base = opt('--base', 'HEAD');
-            if (format) { const { checkModel } = await import('../src/viz/model.mjs'); return printModels(format, async (intel) => [await checkModel(intel, { base, files })]); }
+            if (format) { const { checkModel } = await import('../src/viz/model.mjs'); return printModels(format, async (intel) => [await checkModel(intel, { base, files, complete: true })]); }
             return runTool('check_changes', { files, base });
         }
         case 'rename': {

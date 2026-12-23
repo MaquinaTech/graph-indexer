@@ -14,7 +14,7 @@
  * Protocol: one JSON request per connection, one JSON reply, each ended by a newline.
  *   { v, version, op: 'ping' }                  → { ok, root, pid }
  *   { v, version, op: 'hook', event, input }     → { ok, out }   out: what the hook prints, or null
- *   { v, version, op: 'tool', calls }            → { ok, out }   out: the CLI's output text
+ *   { v, version, op: 'tool', calls }            → { ok, out }   out: the CLI's output text; `unavailable: true` when it says why it cannot answer yet
  * A request from another graph-indexer version gets { ok: false } and the client falls back, except
  * from thin clients that only relay hooks (`any: true`, integrations/claude-code-local/hooks/gi-hook.mjs).
  *
@@ -84,9 +84,9 @@ export const residentRequired = () => process.env.GRAPH_INDEXER_RESIDENT === 're
 
 /**
  * Ask the resident serving `root`. Resolves to its reply ({ ok: true, … }) or null when there is
- * none, it is another version, it fails, or it is slower than `totalMs`.
+ * none, it is another version, it fails, or it is slower than `totalMs` (`outcome.timedOut` says it was that, for one that was reached).
  */
-export function askResident(root, request, { version, connectMs = 250, totalMs = 5000 } = {}) {
+export function askResident(root, request, { version, connectMs = 250, totalMs = 5000, outcome = null } = {}) {
     if (disabled()) return Promise.resolve(null);
     const file = socketPath(root);
     if (!file || (!WIN && (!ownSocket(file) || !privateDir(path.dirname(file), root)))) return Promise.resolve(null);
@@ -102,7 +102,7 @@ export function askResident(root, request, { version, connectMs = 250, totalMs =
             resolve(v);
         };
         const connectTimer = setTimeout(() => { if (!connected) finish(null); }, connectMs);
-        const totalTimer = setTimeout(() => finish(null), totalMs);
+        const totalTimer = setTimeout(() => { if (connected && outcome) outcome.timedOut = true; finish(null); }, totalMs);
         sock.setEncoding('utf8');
         sock.on('connect', () => {
             connected = true;
@@ -171,7 +171,11 @@ export async function startResident({ root, version, handle, log = () => {}, idl
                 // `any`: a thin client with no logic of its own (the Claude Code plugin's hook command)
                 if (req.v !== PROTOCOL || (req.version !== version && req.any !== true)) reply = { ok: false, reason: 'version' };
                 else if (req.op === 'ping') reply = { ok: true, root, pid: process.pid };
-                else reply = { ok: true, out: (await handle(req)) ?? null };
+                else {
+                    // a handler gives the text, or `{ out, unavailable }` for an answer that says the work cannot be done now
+                    const res = await handle(req);
+                    reply = res && typeof res === 'object' ? { ok: true, out: res.out ?? null, ...(res.unavailable ? { unavailable: true } : {}) } : { ok: true, out: res ?? null };
+                }
             } catch (e) { reply = { ok: false, reason: String(e?.message ?? e).slice(0, 200) }; }
             last = Date.now();
             if (!sock.destroyed) sock.end(JSON.stringify(reply) + '\n');

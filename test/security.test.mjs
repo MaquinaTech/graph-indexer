@@ -137,8 +137,8 @@ test('init does not write through links the repository committed (CLAUDE.md -> ~
     try {
         const bin = new URL('../bin/graph-indexer.mjs', import.meta.url).pathname;
         const res = spawnSync(process.execPath, [bin, 'init', '--repo', r, '--hooks'], { encoding: 'utf8' });
-        assert.notEqual(res.status, 0);
-        assert.match(res.stderr, /leads outside the repository/);
+        assert.equal(res.status, 1);
+        assert.match(res.stdout, /NOT DONE, [^\n]*leads outside the repository/);
         assert.equal(fs.readFileSync(path.join(victim, 'zshrc'), 'utf8'), '# rc\n');
         assert.deepEqual(fs.readdirSync(victim), ['zshrc']);
     } finally { rmrf(r); rmrf(victim); }

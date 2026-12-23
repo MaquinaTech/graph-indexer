@@ -34,6 +34,24 @@ export function findRepoRoot(start) {
     }
 }
 
+/** The home directory, anything above it and the filesystem root are never a project (src/mcp/roots.mjs tooBroad). */
+function broad(dir) {
+    const norm = (p) => { let r; try { r = fs.realpathSync.native(p); } catch { r = path.resolve(p); } r = path.resolve(r); return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r; };
+    const d = norm(dir), h = norm(os.homedir()), rel = path.relative(d, h);
+    return d === path.parse(d).root || (rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)) || d === h;
+}
+
+/**
+ * The folder to serve: the repository around the session's directory, or the directory itself where that repository is the
+ * home directory (dotfiles). null when there is none that is not too broad.
+ */
+export function sessionRoot(start) {
+    const top = findRepoRoot(start);
+    if (!broad(top)) return top;
+    const here = path.resolve(start);
+    return broad(here) ? null : here;
+}
+
 export function socketPath(root) {
     const abs = path.resolve(root);
     const hash = crypto.createHash('sha256').update(abs).digest('hex').slice(0, 16);
@@ -92,7 +110,8 @@ async function main() {
     const raw = Buffer.concat(chunks).toString('utf8');
     let input = {};
     try { input = JSON.parse(raw || '{}'); } catch { return; }
-    const root = findRepoRoot(input.cwd || process.cwd());
+    const root = sessionRoot(input.cwd || process.cwd());
+    if (!root) return;
     // what `stop` says is said once: given up on early, a busy resident would count as said what nobody heard
     const reply = await ask(root, { op: 'hook', event, input }, event === 'stop' ? 8000 : 2500);
     if (reply) { if (reply.out) process.stdout.write(reply.out + '\n'); return; }

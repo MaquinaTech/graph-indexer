@@ -11,6 +11,12 @@
  * (`expr` = the initialiser expression, `elem` = a collection whose element the name is bound to)
  */
 
+// what a declaration at the top of a file names: `let app;`, `export const { auth, signIn: login } = NextAuth(config)`, `const [Provider, useIt] = create()`
+const DECLARED = `[
+  (identifier) @name
+  (object_pattern [(shorthand_property_identifier_pattern) @name (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)
+    (pair_pattern value: [(identifier) @name (assignment_pattern left: (identifier) @name)]) (rest_pattern (identifier) @name)])
+  (array_pattern [(identifier) @name (assignment_pattern left: (identifier) @name)])]`;
 const DEFS_COMMON = `
 (function_declaration name: (identifier) @name) @def.function
 (generator_function_declaration name: (identifier) @name) @def.function
@@ -21,8 +27,9 @@ const DEFS_COMMON = `
 (lexical_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)]) @def.function)
 (variable_declaration (variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)]) @def.function)
 (variable_declarator name: (identifier) @name value: (class)) @def.class
-(lexical_declaration (variable_declarator name: (identifier) @name value: (_) @_v) @def.variable (#not-match? @_v "^(async\\\\s*)?(function|\\\\(|[A-Za-z_$][A-Za-z0-9_$]*\\\\s*=>)"))
-(variable_declaration (variable_declarator name: (identifier) @name value: (_) @_v) @def.variable (#not-match? @_v "^(async\\\\s*)?(function|\\\\(|[A-Za-z_$][A-Za-z0-9_$]*\\\\s*=>)"))
+(lexical_declaration (variable_declarator name: (identifier) @name value: (_)) @def.variable)
+(variable_declaration (variable_declarator name: (identifier) @name value: (_)) @def.variable)
+${['program', 'export_statement'].map(top => `(${top} [(lexical_declaration (variable_declarator name: ${DECLARED}) @def.variable) (variable_declaration (variable_declarator name: ${DECLARED}) @def.variable)])`).join('\n')}
 (assignment_expression
   left: (member_expression
     object: (member_expression object: (identifier) @owner property: (property_identifier) @_proto)
@@ -48,6 +55,7 @@ const DEFS_JS = `
 `;
 
 const DEFS_TS = `
+(ambient_declaration [(lexical_declaration (variable_declarator name: (identifier) @name type: (type_annotation (_) @type)) @def.variable) (variable_declaration (variable_declarator name: (identifier) @name type: (type_annotation (_) @type)) @def.variable)])
 (function_signature name: (identifier) @name) @def.function
 (abstract_class_declaration name: (type_identifier) @name) @def.class
 (interface_declaration name: (type_identifier) @name) @def.interface
@@ -114,6 +122,9 @@ const REFS_COMMON = `
 (variable_declarator name: (object_pattern (shorthand_property_identifier_pattern) @name) value: (_) @recv) @ref.read
 (variable_declarator name: (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)) value: (_) @recv) @ref.read
 (variable_declarator name: (object_pattern (pair_pattern key: (property_identifier) @name)) value: (_) @recv) @ref.read
+(for_in_statement left: (object_pattern (shorthand_property_identifier_pattern) @name) "of" right: (_) @recv.elem) @ref.read
+(for_in_statement left: (object_pattern (pair_pattern key: (property_identifier) @name)) "of" right: (_) @recv.elem) @ref.read
+(for_in_statement left: (array_pattern . (_) . (object_pattern [(shorthand_property_identifier_pattern) @name (pair_pattern key: (property_identifier) @name)])) "of" right: (_) @recv.entries) @ref.read
 `;
 
 const REFS_JSX = `
@@ -135,12 +146,18 @@ const REFS_TS = `
 (implements_clause (generic_type name: (type_identifier) @name)) @ref.inherit
 (extends_type_clause type: (type_identifier) @name) @ref.inherit
 (extends_type_clause type: (generic_type name: (type_identifier) @name)) @ref.inherit
+(extends_type_clause type: (generic_type name: (type_identifier) @w type_arguments: (type_arguments . (type_identifier) @name)) (#match? @w "^(Omit|Pick|Partial|Required|Readonly)$")) @ref.inherit
+(extends_type_clause type: (generic_type name: (type_identifier) @w type_arguments: (type_arguments . (generic_type name: (type_identifier) @name))) (#match? @w "^(Omit|Pick|Partial|Required|Readonly)$")) @ref.inherit
 (type_identifier) @name @ref.type
 (nested_type_identifier module: (_) @recv name: (type_identifier) @name) @ref.type
 (required_parameter pattern: (object_pattern (shorthand_property_identifier_pattern) @name) type: (type_annotation (_) @recv)) @ref.read
 (required_parameter pattern: (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)) type: (type_annotation (_) @recv)) @ref.read
 (required_parameter pattern: (object_pattern (pair_pattern key: (property_identifier) @name)) type: (type_annotation (_) @recv)) @ref.read
 (lookup_type (type_identifier) @recv (literal_type (string (string_fragment) @name))) @ref.read
+(as_expression . (identifier) @name) @ref.value
+(satisfies_expression . (identifier) @name) @ref.value
+(non_null_expression (identifier) @name) @ref.value
+(call_expression function: (non_null_expression (identifier) @name)) @ref.call
 (type_query (identifier) @name) @ref.value
 (type_query (member_expression object: (_) @recv property: (property_identifier) @name)) @ref.type
 `;
@@ -151,27 +168,24 @@ const IMPORTS_COMMON = `
 (call_expression function: (identifier) @_req arguments: (arguments . (string) @src) (#eq? @_req "require")) @import.require
 
 [(arrow_function) (function_expression) (generator_function)] @scope
+[(statement_block) (for_statement) (for_in_statement) (catch_clause) (switch_body)] @scope.block
 (return_statement (_) @ret)
-(arrow_function body: [(call_expression) (new_expression) (member_expression) (identifier) (await_expression) (parenthesized_expression) (this) (subscript_expression)] @ret)
+(arrow_function body: [(call_expression) (new_expression) (member_expression) (identifier) (await_expression) (parenthesized_expression) (this) (subscript_expression) (binary_expression) (ternary_expression)] @ret)
 `;
-
-// `xs.forEach(x => …)`: the first callback parameter of an element-wise method is an element (a
-// map's value for `m.forEach(v => …)`).
-const callbackParam = (param) => `(call_expression
-  function: (member_expression object: (_) @bind.each property: (property_identifier) @_m)
-  arguments: (arguments . (arrow_function ${param}))
-  (#match? @_m "^(forEach|map|filter|find|findLast|findIndex|findLastIndex|some|every|flatMap)$")) @bind`;
 
 const BINDINGS_COMMON = `
 (variable_declarator name: (identifier) @bind.name value: (_) @bind.expr) @bind
 (for_in_statement left: (identifier) @bind.name "of" right: (_) @bind.elem) @bind
-${callbackParam('parameter: (identifier) @bind.name')}
+(for_in_statement left: (object_pattern (shorthand_property_identifier_pattern) @bind.name @bind.key) "of" right: (_) @bind.elem) @bind
+(for_in_statement left: (object_pattern (pair_pattern key: (property_identifier) @bind.key value: (identifier) @bind.name)) "of" right: (_) @bind.elem) @bind
+(for_in_statement left: (array_pattern . (_) . (identifier) @bind.name) "of" right: (_) @bind.entries) @bind
+(call_expression function: [(identifier) (member_expression)] @cb.fn arguments: (arguments [(arrow_function) (function_expression)] @cb.arg)) @cb
+(new_expression constructor: (identifier) @cb.fn arguments: (arguments [(arrow_function) (function_expression)] @cb.arg)) @cb
 (assignment_expression left: (member_expression object: (this) property: (property_identifier) @field.name) right: (_) @field.expr) @field
+(augmented_assignment_expression left: (member_expression object: (this) property: (property_identifier) @field.name) operator: ["??=" "||="] right: (_) @field.expr) @field
 `;
 
 const BINDINGS_TS = `
-${callbackParam('parameters: (formal_parameters . (required_parameter pattern: (identifier) @bind.name))')}
-(call_expression function: [(identifier) (member_expression)] @cb.fn arguments: (arguments [(arrow_function) (function_expression)] @cb.arg)) @cb
 (variable_declarator name: (identifier) @bind.name type: (type_annotation (_) @bind.type)) @bind
 (required_parameter pattern: (identifier) @bind.name type: (type_annotation (_) @bind.type)) @bind
 (optional_parameter pattern: (identifier) @bind.name type: (type_annotation (_) @bind.type)) @bind
@@ -186,12 +200,84 @@ ${callbackParam('parameters: (formal_parameters . (required_parameter pattern: (
 (optional_parameter (accessibility_modifier) pattern: (identifier) @field.name type: (type_annotation (_) @field.type)) @field
 `;
 
+// the names a function declares (see localRange)
+const LOCALS_COMMON = `
+(variable_declarator name: (identifier) @local)
+(for_in_statement left: (identifier) @local)
+(catch_clause parameter: (identifier) @local)
+(arrow_function parameter: (identifier) @local)
+(shorthand_property_identifier_pattern) @local
+(pair_pattern value: (identifier) @local)
+(array_pattern (identifier) @local)
+(rest_pattern (identifier) @local)
+(assignment_pattern left: (identifier) @local)
+`;
+const LOCALS_TS = `
+(required_parameter pattern: (identifier) @local)
+(optional_parameter pattern: (identifier) @local)
+`;
+const LOCALS_JS = '(formal_parameters (identifier) @local)\n';
+
+// where an identifier names something without using it (the node around it → its field there, or true for any)
+const NAMING = {
+    import_specifier: true, import_clause: true, namespace_import: true, import_require_clause: true, import_alias: true, export_specifier: true, namespace_export: true,
+    function_expression: 'name', generator_function: 'name', function_signature: 'name', class: 'name', module: 'name', internal_module: 'name', index_signature: 'name',
+    jsx_closing_element: true,
+};
+
+/** Is what `node` declares the whole function's, whatever block it stands in (`var`)? */
+function functionScoped(node) {
+    let p = node;
+    while (p && /_pattern$|^(shorthand_property_)?identifier$/.test(p.type)) p = p.parent;
+    return p?.type === 'variable_declarator' && p.parent?.type === 'variable_declaration';
+}
+
+/**
+ * Where the name that `node` declares holds: true for the whole function around it (a parameter, a `var`), [start, end) for the
+ * block, loop or `catch` it is declared in; false when it declares none there: the target of an assignment, a `require` (whose
+ * name is the module's).
+ */
+function localRange(node) {
+    let p = node.parent;
+    while (p && /_pattern$/.test(p.type)) p = p.parent;
+    const within = (n) => (n ? [n.startIndex, n.endIndex] : false);
+    switch (p?.type) {
+        case 'required_parameter': case 'optional_parameter': case 'formal_parameters': case 'arrow_function': return true;
+        case 'catch_clause': return within(p);
+        case 'for_in_statement': return p.childForFieldName('kind') ? within(p) : false;
+        case 'variable_declarator': {
+            if (/^(await\s+)?(require|import)\s*\(/.test(p.childForFieldName('value')?.text ?? '')) return false;
+            const decl = p.parent, around = decl?.parent;
+            if (decl?.type === 'variable_declaration') return true; // `var`: the whole function's
+            return within(around?.type === 'switch_case' || around?.type === 'switch_default' ? around.parent : around);
+        }
+        default: return false;
+    }
+}
+
 const BINDINGS_JS = `
-${callbackParam('parameters: (formal_parameters . (identifier) @bind.name)')}
 (field_definition property: (property_identifier) @field.name value: (_) @field.expr) @field
 `;
 
 const FUNCTION_NODES = new Set(['function_declaration', 'function_expression', 'generator_function', 'generator_function_declaration', 'method_definition', 'arrow_function']);
+
+// the arguments of each call, by node: where each stands, and the first spread among them (a call may have thousands of literals)
+const argumentsOf = new WeakMap();
+function argumentIndex(args, node) {
+    const calls = argumentsOf.get(args.tree) ?? argumentsOf.set(args.tree, new Map()).get(args.tree);
+    let at = calls.get(args.id);
+    if (!at) {
+        at = { index: new Map(), spread: Infinity };
+        for (const c of args.namedChildren) {
+            if (c.type === 'comment') continue;
+            if (c.type === 'spread_element' && at.spread === Infinity) at.spread = at.index.size;
+            at.index.set(c.id, at.index.size);
+        }
+        calls.set(args.id, at);
+    }
+    const i = at.index.get(node.id) ?? -1;
+    return i > at.spread ? -1 : i;
+}
 
 /**
  * What an object literal is written against, read off the syntax around it — the type its keys are
@@ -221,9 +307,8 @@ function literalContext(obj) {
         case 'arguments': {
             const call = p.parent;
             if (call?.type !== 'call_expression' && call?.type !== 'new_expression') return null;
-            const args = p.namedChildren.filter(c => c.type !== 'comment');
-            const i = args.findIndex(c => c.id === n.id);
-            if (i < 0 || args.slice(0, i).some(c => c.type === 'spread_element')) return null;
+            const i = argumentIndex(p, n);
+            if (i < 0) return null;
             const isNew = call.type === 'new_expression';
             const fn = call.childForFieldName(isNew ? 'constructor' : 'function');
             // `routes.push({…})`: an element of the collection
@@ -249,6 +334,13 @@ function literalContext(obj) {
 
 // Wrappers whose members are reached through the wrapped type (after await / by convention).
 const TRANSPARENT_TYPES = new Set(['Promise', 'PromiseLike', 'Awaited', 'Readonly', 'Partial', 'Required', 'NonNullable', 'DeepPartial', 'DeepReadonly', 'Mutable', 'Pick', 'Omit']);
+/** The operands of `A | B | C` (or `A & B & C`), which nests to the left, a level for each operator: read as the list it is. */
+function operands(n) {
+    const out = [], open = [n];
+    while (open.length) { const c = open.pop(); if (c.type === n.type) open.push(...c.namedChildren.reverse()); else out.push(c); }
+    return out;
+}
+
 /**
  * What a type alias has the members of: `type E = Pick<Entry, 'a'>`, `type E = Entry & { b: B }`,
  * `type E = Readonly<Entry>` — each named type it is made of (through the wrappers above).
@@ -259,7 +351,7 @@ function aliasBases(node) {
     const out = [];
     const visit = (n, depth = 0) => {
         if (!n || depth > 4) return;
-        if (n.type === 'intersection_type' || n.type === 'parenthesized_type') { for (const c of n.namedChildren) visit(c, depth + 1); return; }
+        if (n.type === 'intersection_type' || n.type === 'parenthesized_type') { for (const c of operands(n)) visit(c, depth + 1); return; }
         if (n.type === 'type_identifier') { out.push(n.text); return; }
         if (n.type === 'nested_type_identifier') { out.push(n.childForFieldName('name')?.text); return; }
         if (n.type === 'generic_type') {
@@ -282,7 +374,7 @@ function aliasUnion(node) {
     const out = [];
     const alternative = (n, depth) => {
         if (!n || depth > 6) return;
-        if (n.type === 'union_type' || n.type === 'parenthesized_type') { for (const c of n.namedChildren) alternative(c, depth + 1); return; }
+        if (n.type === 'union_type' || n.type === 'parenthesized_type') { for (const c of operands(n)) alternative(c, depth + 1); return; }
         if (n.type === 'type_identifier') out.push(n.text);
         else if (n.type === 'nested_type_identifier') out.push(n.childForFieldName('name')?.text);
         else if (n.type === 'generic_type') {
@@ -295,7 +387,7 @@ function aliasUnion(node) {
     const find = (n, depth) => {
         if (!n || depth > 3) return;
         if (n.type === 'union_type') alternative(n, 0);
-        else if (n.type === 'intersection_type' || n.type === 'parenthesized_type') for (const c of n.namedChildren) find(c, depth + 1);
+        else if (n.type === 'intersection_type' || n.type === 'parenthesized_type') for (const c of operands(n)) find(c, depth + 1);
     };
     find(node.childForFieldName('value'), 0);
     return [...new Set(out.filter(Boolean))];
@@ -343,6 +435,8 @@ const EXTERNAL_RECEIVERS = new Set([
     'localStorage', 'sessionStorage', 'location', 'history', 'Error', 'Map', 'Set', 'WeakMap', 'RegExp',
     'module', 'exports', 'require', 'jest', 'vi', 'expect', 'assert', 'chai', 'sinon',
 ]);
+// the modules that hand out one of them under its own name
+const PLATFORM = /^(node:|bun:|deno:|@jest\/|@vitest\/|@playwright\/|@testing-library\/)|^(vitest|jest|jest-mock|expect|chai|sinon|assert|assert\/strict|buffer|process|module|url|perf_hooks|console)$/;
 const BUILTIN_CALLS = new Set([
     'require', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'setImmediate', 'parseInt',
     'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'encodeURI', 'decodeURI',
@@ -454,18 +548,54 @@ function fileStem(relPath) {
     return stem.replace(/[-_.](\w)/g, (_, c) => c.toUpperCase()) || null;
 }
 
-/** `Array.from(xs)` and `[...xs]` hold the elements of xs: the node of xs, else null. */
-function collectionSource(node) {
-    const only = (list) => { const kids = list?.namedChildren.filter(n => n.type !== 'comment') ?? []; return kids.length === 1 ? kids[0] : null; };
-    if (node.type === 'call_expression' && node.childForFieldName('function')?.text.replace(/\s+/g, '') === 'Array.from') {
-        const arg = only(node.childForFieldName('arguments')); // a second argument maps the elements
-        return arg && arg.type !== 'spread_element' ? arg : null;
+/** The argument of a call on `on` (`Array.from(xs)`, `Object.entries(o)`) that is given nothing else, else null. */
+function onlyArgument(node, on, method) {
+    const fn = node.type === 'call_expression' ? node.childForFieldName('function') : null;
+    const object = fn?.type === 'member_expression' ? fn.childForFieldName('object') : null;
+    if (object?.type !== 'identifier' || object.text !== on || fn.childForFieldName('property')?.text !== method) return null;
+    const args = node.childForFieldName('arguments')?.namedChildren.filter(n => n.type !== 'comment') ?? [];
+    return args.length === 1 && args[0].type !== 'spread_element' ? args[0] : null;
+}
+
+/** What `Array.from(xs)`, `[...xs]`, `new Set(xs)` (the elements of xs) and `Object.values(o)` hold, in the words of `describe`, else null. */
+function collectionSource(node, describe) {
+    if (node.type === 'array') return node.firstNamedChild?.type === 'spread_element' ? describe(node.firstNamedChild.namedChildren[0]) : null;
+    if (node.type === 'new_expression') {
+        const args = node.childForFieldName('constructor')?.text === 'Set' && !node.childForFieldName('type_arguments') ? node.childForFieldName('arguments')?.namedChildren ?? [] : [];
+        return args.length === 1 && !/^(array|comment|null|undefined)$/.test(args[0].type) ? describe(args[0]) : null;
     }
-    if (node.type === 'array') {
-        const el = only(node);
-        return el?.type === 'spread_element' ? el.namedChildren[0] ?? null : null;
+    const from = onlyArgument(node, 'Array', 'from');
+    if (from) return describe(from);
+    const of = onlyArgument(node, 'Object', 'values'), d = of ? describe(of) : null;
+    return d && /^[\w$.()[\]]+$/.test(d) ? d + '.values()' : null;
+}
+
+/** The map whose entries `node` gives (`map` itself, `map.entries()`, `Object.entries(o)`), in the words of `describe`; `written`: only where it says so. */
+function entriesOf(node, describe, written = false) {
+    const of = onlyArgument(node, 'Object', 'entries');
+    if (of) return describe(of);
+    const fn = node.type === 'call_expression' ? node.childForFieldName('function') : null;
+    if (fn?.type === 'member_expression' && fn.childForFieldName('property')?.text === 'entries') return describe(fn.childForFieldName('object'));
+    return written ? null : describe(node);
+}
+
+// methods that hand their callback an element of the collection (at these positions), or what the value they are called on is of
+const FIRST = [0];
+const CALLBACK_ELEMENTS = new Map([...['forEach', 'map', 'filter', 'find', 'findLast', 'findIndex', 'findLastIndex', 'some', 'every', 'flatMap'].map(m => [m, FIRST]),
+    ['reduce', [1]], ['reduceRight', [1]], ['sort', [0, 1]], ['toSorted', [0, 1]], ['then', 'value']]);
+
+/** The names an object pattern takes apart (`{ a, b: c, d = 1 }`): the key, and what holds it (null where it is taken apart in turn). */
+function patternKeys(pattern) {
+    const out = [];
+    for (const p of pattern.namedChildren) {
+        const one = p.type === 'object_assignment_pattern' ? p.childForFieldName('left') : p;
+        if (one?.type === 'shorthand_property_identifier_pattern') out.push({ key: one, name: one });
+        else if (one?.type === 'pair_pattern') {
+            const key = one.childForFieldName('key'), value = one.childForFieldName('value');
+            if (key?.type === 'property_identifier') out.push({ key, name: value?.type === 'identifier' ? value : null });
+        }
     }
-    return null;
+    return out;
 }
 
 /** `const x = require('y')` / `const x = require('y').z` / `const {a} = require('y')` are imports, not definitions. */
@@ -476,11 +606,15 @@ function isRequireBinding(node) {
 }
 
 function isModuleLevel(node) {
-    // a variable declarator is module-level if its declaration sits in program / export_statement
-    let decl = node.type === 'variable_declarator' ? node.parent : node;
-    const p = decl?.parent;
-    return p?.type === 'program' || (p?.type === 'export_statement' && p.parent?.type === 'program');
+    // a variable declarator is module-level if its declaration sits in the program, exported or `declare`d, or in a namespace
+    let p = (node.type === 'variable_declarator' ? node.parent : node)?.parent;
+    while (p?.type === 'export_statement' || p?.type === 'ambient_declaration') p = p.parent;
+    return p?.type === 'program' || (p?.type === 'statement_block' && ['internal_module', 'module'].includes(p.parent?.type));
 }
+
+/** `declare const X: T` with no `export`: a file that uses it does not say where it comes from, so only a constant's name (`__DEV__`) is recorded, and read wherever it is written. */
+const isAmbient = (node) => node.parent?.parent?.type === 'ambient_declaration' && node.parent.parent.parent?.type !== 'export_statement';
+const CONSTANT_NAME = /^_*[A-Z][A-Z0-9]+(_[A-Z0-9]+)*_*$/;
 
 function isExported(defNode) {
     let n = defNode;
@@ -515,8 +649,11 @@ const DOC_NOISE = new Set(['string', 'number', 'boolean', 'bigint', 'symbol', 'o
 function docRefs(source) {
     if (!source.includes('/**')) return [];
     const out = [];
-    for (const c of source.matchAll(/\/\*\*[^]*?\*\//g)) {
-        const text = c[0], base = c.index;
+    for (let base = source.indexOf('/**'), end; base >= 0; base = source.indexOf('/**', end)) {
+        if (source[base + 3] === '/') { end = base + 4; continue; } // an empty comment
+        end = source.indexOf('*/', base + 3) + 2;
+        if (end < 2) break;                                         // `"src/**"`, and no comment ends after it
+        const text = source.slice(base, end);
         if (!text.includes('@')) continue;
         const named = (m, lead, link) => {
             const at = base + m.index + m[0].indexOf(m[1], lead);
@@ -606,9 +743,12 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         family: 'ecma',
         query: [
             DEFS_COMMON, ts ? DEFS_TS : DEFS_JS,
-            REFS_COMMON, ts ? REFS_TS : REFS_JS, jsx ? REFS_JSX : '',
-            IMPORTS_COMMON, BINDINGS_COMMON, ts ? BINDINGS_TS : BINDINGS_JS,
+            REFS_COMMON, ts ? REFS_TS : REFS_JS, jsx ? REFS_JSX : ts ? '(type_assertion (identifier) @name) @ref.value\n' : '',
+            IMPORTS_COMMON, BINDINGS_COMMON, ts ? BINDINGS_TS : BINDINGS_JS, LOCALS_COMMON, ts ? LOCALS_TS : LOCALS_JS,
         ].join('\n'),
+        localRange,
+        functionScoped,
+        names: (around, field) => NAMING[around] === true || (field && NAMING[around] === field),
         implicitThis: false,
         docRefs,
         ...(ts ? { implicitFieldRefs: parameterPropertyRefs } : {}),
@@ -624,17 +764,30 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         literalKeys,
         inlineParam,
         aliasUnion,
+        ...(ts ? {
+            aliasValue: (node) => (node.type === 'type_alias_declaration' ? node.childForFieldName('value') : null),
+            // `{ a: A }[]`, `Array<{ a: A }>`, `Record<string, { a: A }>`: a collection of values whose type is written in place
+            inPlaceElements: (type) => (/^(?:readonly\s+)?\{[^]*\}\s*\[\]$|^(?:Array|ReadonlyArray|Set)<\s*\{[^]*\}\s*>$/.test(type) ? '[]' : /^(?:Map|ReadonlyMap|Record)<[^,{}]+,\s*\{[^]*\}\s*>$/.test(type) ? '{}' : null),
+            unionTypes: /^(?:['"`\d-]|(?:true|false)$)/, // `A | B` in a type; an alternative that is a value (`'auto'`) is no type
+            typedCallbacks: true,
+        } : {}),
+        valueOperators: { '||': ['left', 'right'], '??': ['left', 'right'], '&&': ['right'] },
+        callbackElements: CALLBACK_ELEMENTS,
+        patternKeys,
+        entriesOf,
         implicitBases: aliasBases,
         selfNames: ['this'],
         externalReceivers: EXTERNAL_RECEIVERS,
+        wellKnown: (name, from) => from == null || PLATFORM.test(from),
         builtinCalls: BUILTIN_CALLS,
         transparentTypes: TRANSPARENT_TYPES,
         intersectionTypes: true, // `A & B`: the members of both
         typeArguments: true,     // a member typed by a type parameter of its class: the argument a subclass passes, or the bound
-        ...(ts ? { typeParamBound } : {}), // a value typed by a type parameter where it is declared: its constraint
+        ...(ts ? { typeParamBound, boundsWhereDeclared: true } : {}), // a value typed by a type parameter where it is declared: its constraint
         elementTypes: ELEMENT_TYPES,
         isPrimitiveType: (t) => PRIMITIVE_TYPES.has(t),
         elementMethods: new Set(['at', 'find', 'findLast', 'pop', 'shift']),
+        sameElements: new Set(['values', 'filter', 'slice', 'sort', 'reverse', 'concat', 'splice', 'toSorted', 'toReversed', 'toSpliced', 'with', 'fill']),
         mapTypes: new Set(['Map', 'ReadonlyMap', 'WeakMap', 'Record']),
         mapMethods: new Set(['get']),
         mapValueMethods: new Set(['values']),
@@ -644,7 +797,7 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         containerKinds: new Set(['class', 'interface', 'module', 'enum', 'function', 'method']),
         parseImport: parseImportNode,
         collectionSource,
-        filterDef: (d) => !((d.kind === 'variable') && isRequireBinding(d.node))
+        filterDef: (d) => (d.kind !== 'variable' || (!isRequireBinding(d.node) && (!isAmbient(d.node) || CONSTANT_NAME.test(d.nameNode.text))))
             && !(isAnonymousClass(d.node) && CLASS_HOLDERS.has(d.node.parent?.type)), // named by its holder
         // `export default class extends Base {…}` is a class (its methods' `this`), not a function
         refineKind: (kind, d) => (d.node.type === 'export_statement' && (d.nameNode.type === 'class' || d.nameNode.type === 'class_declaration') ? 'class' : kind),
@@ -662,6 +815,8 @@ function makeSpec(id, grammar, extensions, { ts, jsx }) {
         },
         parseRequire,
         isModuleLevel,
+        classValues: true,
+        globalNames: (name) => CONSTANT_NAME.test(name) && !/^(JSON|URL|CSS)$/.test(name),
         isExported,
         visibility,
         bodyField: 'body',

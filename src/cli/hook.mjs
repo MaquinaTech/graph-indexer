@@ -38,10 +38,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
-import { gitSync } from '../util/git.mjs';
+import { gitUntil } from '../util/git.mjs';
+import { tooBroad } from '../mcp/roots.mjs';
+import { GIT_BUDGET_MS } from './session.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
+// a list item, and the end of a question (with what may close a sentence after it: a quote, a bracket, an emphasis mark, an emoji)
+const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/;
+const ASKS = /[?？؟][\s*_)\]"'”’»`~\p{Extended_Pictographic}\uFE0F\u200D]*$/u;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write', 'apply_patch', 'replace', 'write_file']);
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);
@@ -209,7 +214,8 @@ function localIndex(root) {
     return async () => {
         if (!hasIndex(root)) return null; // never build a whole index inside a tool hook
         const { CodeIntel } = await import('../query/intel.mjs');
-        const intel = new CodeIntel({ root });
+        // (the history is left to a process that stays: after a commit its walk can take longer than a hook has)
+        const intel = new CodeIntel({ root, history: false });
         await intel.open();
         return { intel, release: () => intel.close() };
     };
@@ -352,17 +358,15 @@ async function afterRead(root, input, state, crawling, acquire) {
  * the working tree's modified and new files whose modification time moved since the hook last
  * looked, so the edit checker also follows edits made without the edit tool.
  */
-function shellEdits(root, state) {
-    let r;
-    // hardened (gitSync): a repository's core.fsmonitor or filters would otherwise run
-    try { r = gitSync(root, ['status', '--porcelain', '--untracked-files=all', '-z'], { timeout: 1500 }); } catch { return []; }
-    if (r.status !== 0 || typeof r.stdout !== 'string') return [];
+async function shellEdits(root, state, until) {
+    // hardened (gitUntil): a repository's core.fsmonitor or filters would otherwise run
+    const status = await gitUntil(root, until, 'status', '--porcelain', '--untracked-files=all', '-z');
+    if (status == null) return [];
     // status names paths from the top of the work tree: the index's root can be a directory inside it
-    let prefix = '';
-    try { const p = gitSync(root, ['rev-parse', '--show-prefix'], { timeout: 1500 }); if (p.status === 0) prefix = String(p.stdout).trim(); } catch { /* top level */ }
+    const prefix = ((await gitUntil(root, until, 'rev-parse', '--show-prefix')) ?? '').trim();
     const seen = state.st.mtimes ??= {};
     const changed = [];
-    for (const e of r.stdout.split('\0')) {
+    for (const e of status.split('\0')) {
         if (e.length < 4 || e.startsWith('D') || e[1] === 'D') continue;
         if (prefix && !e.slice(3).startsWith(prefix)) continue;
         const rel = e.slice(3 + prefix.length);
@@ -382,16 +386,23 @@ const REMINDER = `Before you finish. Go over the change as a maintainer of this 
 Do what belongs to this change, and leave alone what does not. Say in a document only what the code now does. Open together the files you need.
 Your edits are above: print the diff only if you no longer have them. Then end with the summary of the whole change.`;
 
+/** Whether a message ends asking the user something: its last line does, or the list of options that follows it. */
+function endsAsking(message) {
+    const lines = String(message ?? '').trimEnd().split('\n');
+    while (lines.length > 1 && (LIST_ITEM.test(lines.at(-1)) || !lines.at(-1).trim())) lines.pop();
+    return ASKS.test(lines.at(-1).trimEnd());
+}
+
 /**
  * The reminder, when the agent is about to stop: once a session, and only if the session itself changed code (session.mjs).
  * An agent that is already going on because of a hook, or that ends by asking something, is let go.
  */
-async function beforeStop(root, input) {
-    if (input.stop_hook_active || /\?[\s*_)"'”]*$/.test(String(input.last_assistant_message ?? ''))) return null;
+async function beforeStop(root, input, until) {
+    if (input.stop_hook_active || endsAsking(input.last_assistant_message)) return null;
     const state = sessionState(input);
     if (state.st.reminded) return null;
     const { changedInSession, isCode, onlyLooked } = await import('./session.mjs');
-    if (!changedInSession(root, state.st.start).some(isCode) || onlyLooked(input.transcript_path)) return null;
+    if (!(await changedInSession(root, state.st.start, until)).some(isCode) || onlyLooked(input.transcript_path)) return null;
     state.st.reminded = true;
     state.save();
     return REMINDER;
@@ -401,7 +412,7 @@ async function beforeStop(root, input) {
  * One hook call: what the hook prints (in the calling host's format), or null. `acquire()` gives
  * the index: opened for this call, or the resident process's own.
  */
-export async function handleHook(event, input, { root, acquire }) {
+export async function handleHook(event, input, { root, acquire, until = Date.now() + GIT_BUDGET_MS }) {
     let text = null, name = input.hook_event_name ?? null;
     if (event === 'post-tool') {
         name ??= 'PostToolUse';
@@ -410,7 +421,7 @@ export async function handleHook(event, input, { root, acquire }) {
         const state = sessionState(input);
         if (EDIT_TOOLS.has(tool)) {
             state.st.nav = 0;
-            shellEdits(root, state); // so a later shell command does not report this edit again
+            await shellEdits(root, state, until); // so a later shell command does not report this edit again
             state.save();
             text = await afterEdit(root, input, acquire);
         } else if (GREP_TOOLS.has(tool) || (SHELL_TOOLS.has(tool) && grepPattern(command))) {
@@ -423,21 +434,21 @@ export async function handleHook(event, input, { root, acquire }) {
             state.save();
         } else if (SHELL_TOOLS.has(tool)) {
             // any other command may have edited files (`sed -i`, a script): check what it changed
-            const changed = shellEdits(root, state);
+            const changed = await shellEdits(root, state, until);
             if (changed.length) state.st.nav = 0;
             state.save();
             if (changed.length) text = await afterEdit(root, input, acquire, changed);
         }
     } else if (event === 'stop') {
         name ??= 'Stop';
-        text = await beforeStop(root, input);
+        text = await beforeStop(root, input, until);
     } else if (event === 'session-start') {
         // nothing is said: where the session starts from is noted, what `stop` tells its change from. One that is compacted
         // goes on from where it was; one that is resumed starts again, others may have worked in between
         const state = sessionState(input);
         if (input.source === 'compact' && state.st.start) return null;
         const { noteStart } = await import('./session.mjs');
-        state.st.start = noteStart(root);
+        state.st.start = await noteStart(root, until);
         if (input.source !== 'resume') delete state.st.reminded;
         state.save();
         return null;
@@ -465,20 +476,40 @@ function spawnResident(root, event) {
     } catch { /* optional */ }
 }
 
+/**
+ * The folder a hook serves, or null for none: the explicit `--repo`, else the git repository around the session's directory.
+ * Never the home directory or the filesystem root (indexing those reads the whole disk): a session in a folder of its own
+ * inside a home directory that is a repository (dotfiles) is served as that folder, as the MCP server does.
+ */
+export function hookRoot(repo, cwd) {
+    if (repo) return tooBroad(repo) ? null : path.resolve(repo);
+    const top = findRepoRoot(cwd);
+    if (!tooBroad(top)) return top;
+    const here = path.resolve(cwd);
+    return tooBroad(here) ? null : here;
+}
+
 export async function runHook(event, { repo = null, version = null } = {}) {
+    const until = Date.now() + GIT_BUDGET_MS; // one clock for all the git work of this hook
     const deadlineMs = event === 'post-tool' ? 4000 : 3000;
-    const timer = setTimeout(() => process.exit(0), deadlineMs); // fail open: never hold the agent up
+    let served = null;
+    // fail open: never hold the agent up. What this hook had no time for, a resident started now has done by the next one
+    const timer = setTimeout(() => { if (served) spawnResident(served, event); process.exit(0); }, deadlineMs);
     try {
         const input = await readStdin();
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
-        const root = findRepoRoot(repo || input.cwd || process.cwd());
+        const root = hookRoot(repo, input.cwd || process.cwd());
+        if (!root) { clearTimeout(timer); return; }
         const { askResident, residentRequired } = await import('./resident.mjs');
-        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
+        const outcome = {};
+        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 2800 : 2000, outcome });
         let out = null;
         if (reply) out = reply.out;
-        else if (!residentRequired()) {
-            out = await handleHook(event, input, { root, acquire: localIndex(root) });
+        // a resident that took too long with `stop` may have said it by now: the work is not done again here
+        else if (!residentRequired() && !(event === 'stop' && outcome.timedOut)) {
+            served = root;
+            out = await handleHook(event, input, { root, acquire: localIndex(root), until });
             spawnResident(root, event);
         }
         if (out) process.stdout.write(out + '\n');

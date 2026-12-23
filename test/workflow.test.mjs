@@ -297,3 +297,100 @@ test('init: OpenCode/Kilo Code, Junie and Zed configuration in their formats; De
         } finally { rmrf(fresh); }
     } finally { rmrf(dir); }
 });
+
+/** `init` in `dir`, with a PATH that holds no installed graph-indexer and a throwaway home directory. */
+function runInit(dir, args = [], { cwd = null, home = null } = {}) {
+    const env = { ...process.env, PATH: ['/usr/bin', '/bin', path.dirname(process.execPath)].join(path.delimiter) };
+    if (home) { env.HOME = home; env.USERPROFILE = home; }
+    return spawnSync(process.execPath, [BIN, 'init', ...(dir ? ['--repo', dir] : []), '--no-demo', ...args], { encoding: 'utf8', env, cwd: cwd ?? undefined });
+}
+
+test('init updates its own entry and keeps what the user added to it', () => {
+    const mine = { command: 'npx', args: ['-y', '--prefix', '/', 'graph-indexer@2', 'serve', '--read-only'], env: { GRAPH_INDEXER_REPO: '/x' }, disabled: true, note: 'mine' };
+    const dir = makeRepo({ '.mcp.json': JSON.stringify({ mcpServers: { other: { command: 'x' }, 'graph-indexer': mine } }) });
+    const cursor = makeRepo({ '.cursor/mcp.json': JSON.stringify({ mcpServers: { 'graph-indexer': { command: 'npx', args: ['-y', 'graph-indexer@2', 'serve'], env: { A: '1' } } } }) });
+    const opencode = makeRepo({ 'opencode.json': JSON.stringify({ mcp: { 'graph-indexer': { type: 'local', command: ['npx', '-y', 'graph-indexer@2', 'serve', '--read-only'], enabled: false } } }) });
+    try {
+        const read = (d, f) => JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'));
+        assert.match(runInit(dir, ['--agents', 'claude']).stdout, /updated \.mcp\.json/);
+        const entry = read(dir, '.mcp.json').mcpServers['graph-indexer'];
+        assert.deepEqual(entry.args.slice(-2), ['serve', '--read-only']);
+        assert.ok(entry.args.includes('graph-indexer@3') && !entry.args.includes('graph-indexer@2'));
+        assert.deepEqual([entry.env, entry.disabled, entry.note], [mine.env, true, 'mine']);
+        assert.deepEqual(read(dir, '.mcp.json').mcpServers.other, { command: 'x' });
+        assert.match(runInit(dir, ['--agents', 'claude']).stdout, /already configured \.mcp\.json/);
+        runInit(cursor, ['--agents', 'cursor']);
+        const c = read(cursor, '.cursor/mcp.json').mcpServers['graph-indexer'];
+        assert.deepEqual([c.args.slice(-3), c.env], [['serve', '--repo', '${workspaceFolder}'], { A: '1' }]);
+        runInit(opencode, ['--agents', 'opencode']);
+        const o = read(opencode, 'opencode.json').mcp['graph-indexer'];
+        assert.deepEqual([o.command.slice(-2), o.enabled], [['serve', '--read-only'], false]);
+        assert.ok(o.command.includes('graph-indexer@3'));
+    } finally { rmrf(dir); rmrf(cursor); rmrf(opencode); }
+});
+
+test('init: a file that is not as the agent writes it is left as it is, an unknown agent is an error, a hook pinned to a version is replaced', () => {
+    const dir = makeRepo({ 'a.js': 'x\n' });
+    try {
+        const file = path.join(dir, '.mcp.json');
+        for (const odd of ['[]\n', '{ "mcpServers": [] }\n', '{ "mcpServers": "x" }\n']) {
+            fs.writeFileSync(file, odd);
+            const r = runInit(dir, ['--agents', 'claude']);
+            assert.equal(r.status, 0, r.stderr);
+            assert.match(r.stdout, /\.mcp\.json is not as Claude Code writes it, so it was left as is/);
+            assert.equal(fs.readFileSync(file, 'utf8'), odd);
+        }
+        const bad = runInit(dir, ['--agents', 'claude,cluade']);
+        assert.equal(bad.status, 2);
+        assert.match(bad.stderr, /unknown agent cluade\. The known ones: claude, cursor, vscode/);
+        fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude/settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'npx -y --prefix / graph-indexer@3.2.1 hook stop' }] }] } }));
+        fs.rmSync(file);
+        runInit(dir, ['--agents', 'claude']);
+        const stops = JSON.parse(fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')).hooks.Stop.flatMap(e => e.hooks.map(h => h.command));
+        assert.equal(stops.length, 1);
+        assert.ok(!stops[0].includes('3.2.1'));
+    } finally { rmrf(dir); }
+});
+
+test('init: a step that cannot be done is reported, the others are done, and the exit code says so', { skip: process.platform === 'win32' }, () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-outside-'));
+    const linked = makeRepo({ 'a.js': 'x\n' }), latin = makeRepo({ 'a.js': 'x\n' });
+    try {
+        fs.writeFileSync(path.join(outside, 'target.md'), 'not ours\n');
+        fs.symlinkSync(path.join(outside, 'target.md'), path.join(linked, 'CLAUDE.md'));
+        const r = runInit(linked, ['--agents', 'claude']);
+        assert.equal(r.status, 1);
+        assert.match(r.stdout, /CLAUDE\.md: NOT DONE, CLAUDE\.md leads outside the repository/);
+        assert.match(r.stdout, /Claude Code: added \.mcp\.json/);
+        assert.match(r.stdout, /\.gitignore: added/);
+        assert.equal(fs.readFileSync(path.join(outside, 'target.md'), 'utf8'), 'not ours\n');
+        // text in another encoding is not rewritten
+        const bytes = Buffer.from('# Reglas\n\nNo cambies el código sin avisar: caf\xe9, ni\xf1o.\n', 'latin1');
+        fs.writeFileSync(path.join(latin, 'CLAUDE.md'), bytes);
+        const l = runInit(latin, ['--agents', 'claude']);
+        assert.equal(l.status, 1);
+        assert.match(l.stdout, /CLAUDE\.md: NOT DONE, CLAUDE\.md is not UTF-8 text/);
+        assert.deepEqual(fs.readFileSync(path.join(latin, 'CLAUDE.md')), bytes);
+        assert.ok(fs.existsSync(path.join(latin, '.mcp.json')));
+    } finally { rmrf(outside); rmrf(linked); rmrf(latin); }
+});
+
+test('init never takes the home directory for the project by itself', () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gi-home-')));
+    try {
+        const r = runInit(null, ['--agents', 'claude'], { cwd: home, home });
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /is the home directory or above it[\s\S]*--repo/);
+        assert.deepEqual(fs.readdirSync(home), [], 'nothing written');
+        // a dotfiles repository there: a folder of its own inside it is the project
+        fs.mkdirSync(path.join(home, '.git'));
+        fs.mkdirSync(path.join(home, 'proj'));
+        const p = runInit(null, ['--agents', 'claude', '--dry-run'], { cwd: path.join(home, 'proj'), home });
+        assert.equal(p.status, 0, p.stderr);
+        assert.ok(p.stdout.includes(`in ${path.join(home, 'proj')}\n`), p.stdout);
+        // named on purpose, it is done
+        const n = runInit(home, ['--agents', 'claude', '--dry-run'], { cwd: home, home });
+        assert.equal(n.status, 0, n.stderr);
+    } finally { rmrf(home); }
+});

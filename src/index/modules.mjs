@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readRepoFile } from '../util/paths.mjs';
+import { PYTHON_STDLIB } from '../parse/lang/python.mjs';
 
 const ECMA_EXTS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'];
 // the extensions tried after an include or a require of a language that finds files by the end of their path
@@ -16,10 +17,13 @@ const MANIFEST = /(^|\/)(package\.json|[tj]sconfig(\.[\w-]+)?\.json|svelte\.conf
 /** Is this path a manifest the module map is read from? A change to one can move any import. */
 export function isManifestPath(rel) { return MANIFEST.test(rel); }
 
+// A manifest as editors write it: comments and trailing commas are dropped, and strings are left as
+// they are, since a path pattern (`"@/*"`, then `"**/*.ts"`) looks like the start and the end of a comment.
 function readJson(root, rel) {
     try {
-        const text = readRepoFile(root, rel).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1');
-        return JSON.parse(text);
+        const outsideStrings = (text, re) => text.replace(new RegExp(`"(?:[^"\\\\\\n]|\\\\.)*"|${re.source}`, 'g'), (m) => m[0] === '"' ? m : '');
+        const text = readRepoFile(root, rel).replace(/^\uFEFF/, '');
+        return JSON.parse(outsideStrings(outsideStrings(text, /\/\*[\s\S]*?\*\/|\/\/.*/), /,(?=\s*[}\]])/));
     } catch { return null; }
 }
 
@@ -118,12 +122,13 @@ export class ModuleResolver {
         // above it (in a monorepo each package maps its own aliases, often the same `@/*` to a
         // different directory), then through the root's
         this.tsScopes = new Map();
-        const rootCfg = fs.existsSync(path.join(this.root, 'tsconfig.json')) ? 'tsconfig.json' : 'tsconfig.base.json';
-        const rootScope = this.#tsScope(rootCfg);
+        // (a JavaScript project keeps the same aliases in a jsconfig.json, read where there is no tsconfig.json)
+        const rootCfg = ['tsconfig.json', 'tsconfig.base.json', 'jsconfig.json'].find(f => fs.existsSync(path.join(this.root, f)));
+        const rootScope = rootCfg ? this.#tsScope(rootCfg) : null;
         if (rootScope) this.tsScopes.set('.', rootScope);
-        for (const rel of this.#findManifests('tsconfig.json')) {
+        for (const rel of [...this.#findManifests('tsconfig.json'), ...this.#findManifests('jsconfig.json')]) {
             const dir = path.posix.dirname(rel);
-            if (dir === '.') continue;
+            if (dir === '.' || this.tsScopes.has(dir)) continue;
             const scope = this.#tsScope(rel);
             if (scope) this.tsScopes.set(dir, scope);
         }
@@ -156,7 +161,8 @@ export class ModuleResolver {
         this.goModules = [];
         for (const rel of this.#findManifests('go.mod')) {
             try {
-                const m = /^module\s+(\S+)/m.exec(readRepoFile(this.root, rel) ?? '');
+                // (the path may be quoted: `module "example.com/m"`)
+                const m = /^module\s+["`]?([^\s"`]+)/m.exec(readRepoFile(this.root, rel) ?? '');
                 if (m) this.goModules.push({ module: m[1], dir: path.posix.dirname(rel) });
             } catch { /* unreadable */ }
         }
@@ -336,6 +342,15 @@ export class ModuleResolver {
                     (this.bySuffix.get(suf) ?? this.bySuffix.set(suf, []).get(suf)).push(f);
                 }
             }
+            // (and the directories that hold Python, `app/`: see #resolvePython)
+            for (const [d, files] of this.dirs) {
+                if (!files.some(f => f.endsWith('.py'))) continue;
+                const parts = d.split('/');
+                for (let i = Math.max(0, parts.length - 6); i < parts.length; i++) {
+                    const suf = parts.slice(i).join('/') + '/';
+                    (this.bySuffix.get(suf) ?? this.bySuffix.set(suf, []).get(suf)).push(d + '/');
+                }
+            }
         }
         return this.bySuffix;
     }
@@ -368,7 +383,7 @@ export class ModuleResolver {
 
     #resolveEcma(fromDir, source) {
         if (source.startsWith('.')) {
-            const f = this.#ecmaFile(path.posix.normalize(path.posix.join(fromDir, source)));
+            const f = this.#ecmaFile(path.posix.join(fromDir, source).replace(/(?<=.)\/+$/, '')); // (`from '../src/'`: the directory's index)
             return f ? { file: f } : null;
         }
         if (source.startsWith('/')) return null;
@@ -435,24 +450,35 @@ export class ModuleResolver {
             for (let i = 1; i < dots; i++) base = path.posix.dirname(base);
             mod = source.slice(dots);
             const p = mod ? path.posix.join(base, mod.replace(/\./g, '/')) : base;
+            const init = path.posix.join(p, '__init__.py'); // (`from . import x` at the top of the repository: p is `.`)
             if (this.files.has(p + '.py')) return { file: p + '.py' };
-            if (this.files.has(p + '/__init__.py')) return { file: p + '/__init__.py', dir: p };
+            if (this.files.has(init)) return { file: init, dir: p };
             if (this.dirs.has(p)) return { dir: p };
             return null;
         }
         const rel = mod.replace(/\./g, '/');
         const idx = this.#suffixIndex();
-        const cands = [...(idx.get(rel + '.py') ?? []), ...(idx.get(rel + '/__init__.py') ?? [])]
-            .filter(f => f === rel + '.py' || f === rel + '/__init__.py' || f.endsWith('/' + rel + '.py') || f.endsWith('/' + rel + '/__init__.py'))
+        const above = (dir) => !dir || fromDir === dir || fromDir.startsWith(dir + '/');
+        const at = (end) => (idx.get(rel + end) ?? []).map(f => {
+            const root = f.slice(0, -(rel.length + end.length)).replace(/\/$/, '');
+            // where Python looks when this file runs: the directories above it, and the sources beside one of them
+            return { f, root, near: above(root) || (/(^|\/)(src|lib|python)$/.test(root) && above(root.replace(/\/?[^/]*$/, ''))) };
             // an absolute import starts at an import root: `import json` is not `flask/json/`, since
             // `flask/` is a package (it has an __init__.py) and only reaches it as `flask.json`
-            .filter(f => { const root = f.slice(0, f.length - (f.endsWith('/__init__.py') ? rel.length + 12 : rel.length + 3)).replace(/\/$/, ''); return !root || !this.files.has(root + '/__init__.py'); });
-        if (cands.length) {
-            cands.sort((a, b) => a.length - b.length);
-            const f = cands[0];
-            return f.endsWith('/__init__.py') ? { file: f, dir: path.posix.dirname(f) } : { file: f };
+        }).filter(c => !c.root || !this.files.has(c.root + '/__init__.py'));
+        // a repository may hold several projects with a package `app`: the nearest is the one a file means
+        const nearest = (cands) => cands.filter(c => c.near).sort((a, b) => b.root.length - a.root.length || a.f.length - b.f.length)[0]?.f;
+        const found = (f) => (f.endsWith('/__init__.py') ? { file: f, dir: path.posix.dirname(f) } : f.endsWith('/') ? { dir: f.slice(0, -1) } : { file: f });
+        const cands = [...at('.py'), ...at('/__init__.py')];
+        const top = mod.split('.')[0];
+        // `import logging` is the standard library's, unless a `logging.py` or a package of that name is within reach
+        if (PYTHON_STDLIB.has(top)) {
+            const own = nearest(cands.filter(({ root }) => ['.py', '/__init__.py'].some(end => this.files.has((root ? root + '/' : '') + top + end))));
+            return own ? found(own) : null;
         }
-        return null;
+        // a package without an __init__.py is its directory. Last, what another project of the repository has: it may be installed
+        const f = nearest(cands) ?? nearest(at('/')) ?? cands.map(c => c.f).sort((a, b) => a.length - b.length)[0];
+        return f ? found(f) : null;
     }
 
     /**
@@ -472,6 +498,20 @@ export class ModuleResolver {
             if (this.dirs.has(d)) return { dir: d };
         }
         return null;
+    }
+
+    /**
+     * May an import that leads to no directory here be a package of the repository all the same? Only in Go, for a
+     * file that no go.mod covers (a GOPATH tree, a checkout without its go.mod): which path the repository has is
+     * not known then, and `github.com/me/app/store` can be its `store`, whose files are here.
+     */
+    mayBeOwnGoPackage(fromPath, source) {
+        if (!/^[^/]*\./.test(source ?? '')) return false; // the standard library's paths have no host
+        const fromDir = path.posix.dirname(fromPath);
+        if (this.goModules.some(m => m.dir === '.' || fromDir === m.dir || fromDir.startsWith(m.dir + '/'))) return false;
+        const segs = source.split('/');
+        for (let i = 1; i < segs.length; i++) if (this.dirs.get(segs.slice(i).join('/'))?.some(f => f.endsWith('.go'))) return true;
+        return false;
     }
 
     #resolveInclude(fromDir, source) {

@@ -59,3 +59,23 @@ export function matchingLines(lines, s, terms, max = 2) {
 }
 
 export function plural(n, word, pluralWord = word + 's') { return `${n} ${n === 1 ? word : pluralWord}`; }
+
+/**
+ * The sentence that says a list of calls is complete: the tool's own wording, also shown by the page.
+ * `gaps`: files the parser could not fully read; `elsewhere`: other definitions that take same-name calls.
+ */
+export function completeNote(name, { gaps = 0, includeTests = true, elsewhere = false, outside = 0 } = {}) {
+    return `Complete${gaps ? ' in the files the parser read' : ''}: every "${name}(…)" call in the indexed files${includeTests ? ', tests included,' : ' outside tests (include_tests is false)'} is bound${elsewhere ? ', here or to the definitions named above' : ' to this definition'}${outside ? `, or is of a ${name} from outside the repository (${outside})` : ''}; none is left unresolved.`;
+}
+
+/**
+ * The risk of a change: `level` is high, medium, low or unknown; `text` is the tool's own wording.
+ * An unknown is never a low: with nothing bound but blind spots or an exported name, nobody can say.
+ */
+export function impactRisk({ total, files, blind = 0, exported = 0 }) {
+    if (!total && (blind || exported)) {
+        return { level: 'unknown', text: `unknown (no bound dependents, but ${blind ? 'the index has blind spots listed above' : 'the code is exported and may be used by callers outside this repository or by a framework'})` };
+    }
+    const level = total > 40 || files > 15 ? 'high' : total > 8 ? 'medium' : 'low';
+    return { level, text: level };
+}

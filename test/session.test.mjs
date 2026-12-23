@@ -22,7 +22,7 @@ function scene() {
     git('checkout', '-q', '-b', 'work');
     writeFile(root, 'long.js', `one before the session\n${'x\n'.repeat(20)}last\n`);
     commit('b.js', 'b before the session\n');
-    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: (start) => changedInSession(root, start).sort() };
+    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: async (start) => (await changedInSession(root, start)).sort() };
 }
 /** Somebody else commits `files` to main, in a working tree of their own. */
 function mainMoves(s, files = { 'c.js': 'c of somebody else\n' }) {
@@ -35,25 +35,25 @@ function mainMoves(s, files = { 'c.js': 'c of somebody else\n' }) {
     } finally { rmrf(theirs); }
 }
 
-test('a session: what it wrote and committed, not what was edited before it', () => {
+test('a session: what it wrote and committed, not what was edited before it', async () => {
     const s = scene();
     try {
         s.write('notes.md', 'edited before\n'); s.write('draft.js', 'new before\n');
-        const start = noteStart(s.root);
-        assert.deepEqual(s.changes(start), []);
+        const start = await noteStart(s.root);
+        assert.deepEqual(await s.changes(start), []);
         s.write('a.js', 'a now\n'); s.write('new.js', 'x\n');
         s.git('add', 'a.js'); // staged or not is the same
-        assert.deepEqual(s.changes(start), ['a.js', 'new.js']);
+        assert.deepEqual(await s.changes(start), ['a.js', 'new.js']);
         s.write('notes.md', 'edited by both\n'); fs.rmSync(path.join(s.root, 'c.js')); fs.rmSync(path.join(s.root, 'draft.js'));
-        assert.deepEqual(s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
+        assert.deepEqual(await s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
         s.git('add', '-A'); s.git('commit', '-q', '-m', 'mine'); s.git('commit', '-q', '--amend', '-m', 'mine, said better');
-        assert.deepEqual(s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
+        assert.deepEqual(await s.changes(start), ['a.js', 'c.js', 'new.js', 'notes.md']);
         s.write('a.js', 'a\n'); // put back as it was
-        assert.ok(!s.changes(start).includes('a.js'));
+        assert.ok(!(await s.changes(start)).includes('a.js'));
     } finally { rmrf(s.root); }
 });
 
-test('a session: moves of HEAD bring the work of others, and lose none of its own', () => {
+test('a session: moves of HEAD bring the work of others, and lose none of its own', async () => {
     const moves = {
         'a new branch after a commit': (s) => { s.commit('a.js', 'mine\n'); s.git('checkout', '-q', '-b', 'later'); },
         'a stash and back': (s) => { s.commit('a.js', 'mine\n'); s.write('b.js', 'more\n'); s.git('stash', '-q'); s.git('stash', 'pop', '-q'); s.git('checkout', '-q', '--', 'b.js'); },
@@ -71,14 +71,14 @@ test('a session: moves of HEAD bring the work of others, and lose none of its ow
     for (const [name, move] of Object.entries(moves)) {
         const s = scene();
         try {
-            const start = noteStart(s.root);
+            const start = await noteStart(s.root);
             move(s);
-            assert.deepEqual(s.changes(start), ['a.js'], name);
+            assert.deepEqual(await s.changes(start), ['a.js'], name);
         } finally { rmrf(s.root); }
     }
 });
 
-test('a session that changed nothing is not given the work of others', () => {
+test('a session that changed nothing is not given the work of others', async () => {
     const moves = {
         'another branch': (s) => { s.git('checkout', '-q', 'main'); },
         'a branch named like a step of a rebase': (s) => { s.git('branch', 'x(pick)', 'main'); s.git('checkout', '-q', 'x(pick)'); },
@@ -94,30 +94,30 @@ test('a session that changed nothing is not given the work of others', () => {
         const s = scene();
         try {
             s.write('notes.md', 'the user was here\n');
-            const start = noteStart(s.root);
+            const start = await noteStart(s.root);
             move(s);
-            assert.deepEqual(s.changes(start), [], name);
+            assert.deepEqual(await s.changes(start), [], name);
         } finally { rmrf(s.root); }
     }
 });
 
-test('a session whose start cannot be known is not followed', () => {
+test('a session whose start cannot be known is not followed', async () => {
     const s = scene(), other = makeRepo({ 'a.js': 'a\n' }), unborn = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-unborn-'));
     try {
-        const start = noteStart(s.root);
+        const start = await noteStart(s.root);
         s.commit('a.js', 'mine\n');
-        assert.deepEqual(changedInSession(s.root, null), []);
-        assert.deepEqual(changedInSession(other, start), [], 'it moved to another repository');
+        assert.deepEqual(await changedInSession(s.root, null), []);
+        assert.deepEqual(await changedInSession(other, start), [], 'it moved to another repository');
         const clone = path.join(other, 'clone');
         s.git('clone', '-q', s.root, clone); writeFile(clone, 'b.js', 'of the user, in the clone\n');
-        assert.deepEqual(changedInSession(clone, start), [], 'and to a clone of this one');
+        assert.deepEqual(await changedInSession(clone, start), [], 'and to a clone of this one');
         rmrf(clone);
         fs.rmSync(path.join(s.root, '.git/logs'), { recursive: true });
-        assert.deepEqual(s.changes(start), [], 'no log of HEAD');
+        assert.deepEqual(await s.changes(start), [], 'no log of HEAD');
         spawnSync('git', ['init', '-q', unborn]);
-        assert.equal(noteStart(unborn), null);
+        assert.equal(await noteStart(unborn), null);
         for (let i = 0; i < 301; i++) fs.writeFileSync(path.join(other, `f${i}.js`), 'x');
-        assert.equal(noteStart(other), null, 'too much was edited before it');
+        assert.equal(await noteStart(other), null, 'too much was edited before it');
     } finally { rmrf(s.root); rmrf(other); rmrf(unborn); }
 });
 
@@ -130,6 +130,8 @@ test('onlyLooked: a transcript whose calls read and searched, and nothing else',
         assert.equal(said('Read', 'Edit'), false);
         assert.equal(said('Bash'), false);
         assert.equal(said('mcp__x__write'), false);
+        assert.equal(said('mcp__graph-indexer__search_code', 'mcp__plugin_graph-indexer_graph-indexer__find_references', 'Skill', 'TaskCreate', 'BashOutput'), true, 'its own reading tools and the harmless ones look');
+        assert.equal(said('mcp__graph-indexer__search_code', 'mcp__graph-indexer__rename_symbol'), false, 'it may write');
         fs.writeFileSync(file, '{"some":"other format","tool":"Edit"}\n');
         assert.equal(onlyLooked(file), false);
         assert.equal(onlyLooked(path.join(dir, 'none')), false);
@@ -141,6 +143,9 @@ test('isCode: neither tests, nor documents, data or pictures, whatever the langu
     const is = (...paths) => paths.map(isCode);
     assert.deepEqual(is('src/a.ts', 'src/page.vue', 'styles/a.css', 'Dockerfile', 'src/test_utils/a.py'), [true, true, true, true, true]);
     assert.deepEqual(is('src/a.test.ts', 'tests/fixtures/x.json', 'pkg/a_test.go', 'docs/a.md', 'README.rst', 'i18n/en.po', 'package.json', 'Cargo.lock', 'go.sum', 'res/values-es/strings.xml', 'assets/logo.png'), Array(11).fill(false));
+    // what a machine leaves, and the files with no behaviour
+    assert.deepEqual(is('.DS_Store', 'out.log', 'nohup.out', 'core.db', '__pycache__/a.pyc', 'src/a.js.orig', '.gitignore', 'LICENSE', 'CHANGELOG', 'CHANGELOG.md', '.env', 'app/.env.local'), Array(12).fill(false));
+    assert.deepEqual(is('Dockerfile', 'Makefile', 'db/schema.sql', 'src/environment.ts', 'src/changelog.ts', '.github/scripts/run.sh'), Array(6).fill(true));
 });
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
@@ -172,6 +177,9 @@ test('hook stop: a session that changed code is asked to go over it, and only th
         assert.equal(a.stop({ transcript_path: transcript }), null, 'it only read: the user went on working');
         assert.equal(a.stop({ stop_hook_active: true }), null, 'it is already going on because of a hook');
         assert.equal(a.stop({ last_assistant_message: 'The total is fixed. Should it include the tax?' }), null, 'a question is not the end');
+        for (const asked of ['どちらにしますか？', 'Which one?\n1. a\n2. b', 'Which one?\n\n- a\n- b\n', 'Should I use `retry`?`', 'Seguimos con «esto»?»', 'Shall I go on? 🙂', 'هل تريد المتابعة؟']) {
+            assert.equal(a.stop({ last_assistant_message: asked }), null, `a question: ${asked}`);
+        }
         commitAll(root, 'by the agent');
         const said = a.stop();
         assert.match(said, /^Before you finish\. Go over the change as a maintainer of this repository would:\n1\. The request, sentence by sentence/);
@@ -197,4 +205,44 @@ test('hook stop: once a session, which goes on when it is compacted, and starts 
         edit();
         assert.ok(b.stop());
     } finally { rmrf(root); }
+});
+
+/** A directory with a `git` that waits `seconds` before it runs the real one, first on a PATH. */
+function slowGit(dir, seconds) {
+    const real = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nsleep ${seconds}\nexec ${real} "$@"\n`, { mode: 0o755 });
+    return `${dir}${path.delimiter}${process.env.PATH}`;
+}
+
+test('hooks: when git is slow they end within their time and say nothing, session start and stop alike', { skip: process.platform === 'win32' }, () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    try {
+        const env = { ...process.env, GRAPH_INDEXER_RESIDENT: '0', PATH: slowGit(bin, 1.5) };
+        const id = `slow-${process.pid}`;
+        const run = (event, name) => {
+            const t = Date.now();
+            const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, stop_hook_active: false, last_assistant_message: 'Done.' }), encoding: 'utf8', env });
+            return { ms: Date.now() - t, r };
+        };
+        for (const [event, name] of [['session-start', 'SessionStart'], ['stop', 'Stop']]) {
+            const { ms, r } = run(event, name);
+            assert.equal(r.status, 0);
+            assert.equal(r.stdout, '', `${event} says nothing`);
+            assert.ok(ms < 4000, `${event} took ${ms} ms`);
+        }
+    } finally { rmrf(root); rmrf(bin); }
+});
+
+test('hooks: the process that answers them goes on answering while their git runs', { skip: process.platform === 'win32' }, async () => {
+    const { handleHook } = await import('../src/cli/hook.mjs');
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    const was = process.env.PATH;
+    try {
+        process.env.PATH = slowGit(bin, 0.4);
+        let last = Date.now(), worst = 0;
+        const tick = setInterval(() => { const now = Date.now(); worst = Math.max(worst, now - last); last = now; }, 20);
+        await handleHook('session-start', { session_id: `loop-${process.pid}`, source: 'startup' }, { root, acquire: async () => null });
+        clearInterval(tick);
+        assert.ok(worst < 300, `the event loop was held for ${worst} ms`);
+    } finally { process.env.PATH = was; rmrf(root); rmrf(bin); }
 });

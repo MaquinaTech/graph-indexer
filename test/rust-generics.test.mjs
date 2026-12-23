@@ -327,3 +327,69 @@ test('rust: the methods of an iterator are the standard library\'s, and only the
     assert.deepEqual(at('src/lib.rs:4', 'src/lib.rs'), []);
     assert.deepEqual(at('src/lib.rs:7', 'src/lib.rs').filter(l => l === 12 || l === 17), [12]);
 });
+
+test('rust: a module written in place sees its own items and what its `use` lines name, not the items around it', async (t) => {
+    const at = await repo(t, {
+        'Cargo.toml': CARGO,
+        'src/other.rs': 'pub fn check() {}\npub fn second() {}\n',
+        'src/lib.rs': [
+            'pub mod other;',
+            'pub fn check() {}',                                                         // 2
+            'pub fn swap() {}',
+            'pub enum Kind { Up, Down }',                                                // 4
+            'mod a {',
+            '    pub fn check() {}',                                                     // 6
+            '    pub fn only() {}',                                                      // 7
+            '}',
+            'mod b {',
+            '    pub fn check() {}',                                                     // 10
+            '    pub mod deep {',
+            '        use crate::a::check;',
+            '        pub fn t() { check() }',                                            // 13
+            '    }',
+            '    pub mod up {',
+            '        use super::check;',
+            '        pub fn t() { check() }',                                            // 17
+            '    }',
+            '}',
+            'mod c {',
+            '    use helpers::check;',
+            '    pub fn t() { check() }',                                                // 22
+            '    mod helpers {',
+            '        pub fn check() {}',                                                 // 24
+            '    }',
+            '}',
+            'mod d {',
+            '    use std::mem::swap;',
+            '    pub fn t() { swap() }',                                                 // 29
+            '}',
+            'mod e {',
+            '    use super::*;',
+            '    pub fn t() { check() }',                                                // 33
+            '}',
+            'mod f {',
+            '    use super::a::*;',
+            '    pub fn t() { check(); only() }',                                        // 37
+            '}',
+            'mod g {',
+            '    use crate::other::{check, second as other_one};',
+            '    pub fn t() { check(); other_one() }',                                   // 41
+            '}',
+            'mod h {',
+            '    use super::other::*;',
+            '    use super::Kind::*;',
+            '    pub fn t() { check(); second(); Up; }',                                 // 46
+            '}',
+            '',
+        ].join('\n'),
+    });
+    const L = 'src/lib.rs', O = 'src/other.rs';
+    assert.deepEqual(at(L + ':2', L), [33]);
+    assert.deepEqual(at(L + ':3', L), []);
+    assert.deepEqual(at(L + ':6', L), [13, 37]);
+    assert.deepEqual(at(L + ':7', L), [37]);
+    assert.deepEqual(at(L + ':10', L), [17]);
+    assert.deepEqual(at(L + ':24', L), [22]);
+    assert.deepEqual(at(O + ':1', L), [41, 46]);
+    assert.deepEqual(at(O + ':2', L), [41, 46]);
+});

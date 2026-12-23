@@ -499,7 +499,7 @@ test('change_impact names the functions past commits changed with the one asked 
         assert.deepEqual(intel.coChangedSymbols([id('price'), id('tax')]).map(c => c.qname).slice(0, 2), ['label', 'shipping'], 'not the ones asked about');
         assert.deepEqual(intel.coChangedSymbols([id('shipping')]).map(c => c.qname), ['price']);
         const text = await callTool(intel, 'change_impact', { symbols: ['price'] });
-        assert.match(text, /past commits also changed, with it \(most often first; a place to look, not a rule\): tax src\/tax\.js:1 \(3 of its 3 commits\), label src\/tax\.js:5 \(2 of its 2 commits\), shipping src\/ship\.js:1 \(1 of its 1 commit\)/);
+        assert.match(text, /past commits also changed, with it \(likeliest first; a place to look, not a rule\): tax src\/tax\.js:1 \(3 of its 3 commits\), label src\/tax\.js:5 \(2 of its 2 commits\), shipping src\/ship\.js:1 \(1 of its 1 commit\)/);
         // a function no commit changed since the first one has nothing to say
         fs.appendFileSync(path.join(root, 'src/ship.js'), 'export function fresh() {\n    return 1;\n}\n');
         assert.doesNotMatch(await callTool(intel, 'change_impact', { symbols: ['fresh'] }), /past commits also changed/);

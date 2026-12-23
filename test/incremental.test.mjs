@@ -42,7 +42,7 @@ function target(store, file, line, name) {
 
 function describeDiff(d) {
     const out = [];
-    for (const t of ['files', 'symbols', 'imports', 'fields']) for (const x of d[t].slice(0, 4)) out.push(`${t} ${x.key} ${x.how}`);
+    for (const t of ['files', 'symbols', 'imports', 'fields', 'unbound']) for (const x of d[t].slice(0, 4)) out.push(`${t} ${x.key} ${x.how}`);
     for (const [k, l] of Object.entries(d.refs)) for (const x of l.slice(0, 6)) out.push(`ref ${k} ${x.key}: fresh ${x.fresh} / updated ${x.updated}`);
     return out.join('\n');
 }
@@ -545,6 +545,25 @@ test('Python: `pkg.sub.f()` binds once any module imports `pkg.sub`, and stops w
             ({ write }) => { write('pkg/core.py', `def run():\n    return 1\n`); return { paths: ['pkg/core.py'], expect: [['app.py', 5, 'f', null]] }; },
         ], { restart });
     }
+});
+
+test('Python: which project of the repository `import app` means changes with the files beside the one that imports it', async () => {
+    const files = {
+        'services/a/app/__init__.py': '', 'services/a/app/models.py': 'class User:\n    pass\n',
+        'services/b/main.py': 'from app.models import User\nfrom app import models\n\nu = User()\nv = models.User()\n',
+        'libs/tool/run.py': 'import profile\nfrom app.models import User\n\nUser()\n',
+    };
+    const on = (path) => ['services/b/main.py', 4, 'User', path && `${path}:User`];
+    const via = (path) => ['services/b/main.py', 5, 'User', path && `${path}:User`];
+    for (const restart of [false, true]) await scenario(files, [
+        // a package of its own, without an __init__.py, then with one, then gone again
+        ({ write }) => { write('services/b/app/models.py', 'class User:\n    pass\n'); return { paths: ['services/b/app/models.py'], expect: [on('services/b/app/models.py'), via('services/b/app/models.py'), ['libs/tool/run.py', 4, 'User', 'services/a/app/models.py:User']] }; },
+        ({ write }) => { write('services/b/app/__init__.py', ''); return { paths: ['services/b/app/__init__.py'], expect: [on('services/b/app/models.py')] }; },
+        ({ remove }) => { remove('services/b/app/models.py'); remove('services/b/app/__init__.py'); return { paths: ['services/b/app/models.py', 'services/b/app/__init__.py'], expect: [on('services/a/app/models.py'), via('services/a/app/models.py')] }; },
+        // a module named like the standard library's, out of reach and then beside the file
+        ({ write }) => { write('services/a/app/profile.py', 'def loads(s):\n    return s\n'); write('libs/tool/run.py', 'import profile\n\nprofile.loads("1")\n'); return { paths: ['services/a/app/profile.py', 'libs/tool/run.py'], expect: [['libs/tool/run.py', 3, 'loads', null]] }; },
+        ({ write }) => { write('libs/tool/profile.py', 'def loads(s):\n    return s\n'); return { paths: ['libs/tool/profile.py'], expect: [['libs/tool/run.py', 3, 'loads', 'libs/tool/profile.py:loads']] }; },
+    ], { restart });
 });
 
 test('a file written while the repository ignored it is indexed once the rule is gone, and the other way round', async () => {

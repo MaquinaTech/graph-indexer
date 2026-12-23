@@ -9,7 +9,7 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { analyzeQuery } from '../search/tokenize.mjs';
 import { MAX_QUERIES, WANTS_DOCS } from '../search/search.mjs';
-import { loc, clip, codeBlock, symHeader, confWord, matchingLines, plural } from './render.mjs';
+import { loc, clip, codeBlock, symHeader, confWord, matchingLines, plural, completeNote, impactRisk } from './render.mjs';
 import { textSearch, findFiles, identifierOf, markLiterals } from '../query/textsearch.mjs';
 import { checkChanges } from '../query/check.mjs';
 import { gitSync } from '../util/git.mjs';
@@ -25,6 +25,7 @@ import { isIssueText, issueSeeds } from '../query/issue.mjs';
 import fs from 'node:fs';
 import { withinRoot } from '../util/paths.mjs';
 import { codeSpecForPath } from '../parse/languages.mjs';
+import { familyOf } from '../index/resolver.mjs';
 
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
 const VALUE_KINDS = new Set(['field', 'property', 'variable', 'constant']);
@@ -159,7 +160,7 @@ export const TOOLS = [
     {
         name: 'outline',
         title: 'Outline',
-        description: 'Definitions without bodies: for a file, signatures and line ranges; for a directory or the repository (empty path), a map within a token budget: every file that holds code with its main definitions when they all fit, otherwise the most central symbols. `focus` centres the map on a task.',
+        description: 'Definitions without bodies: for a file, signatures and line ranges; for a directory or the repository (empty path), a map within a token budget: every indexed file that holds code with its main definitions when they all fit, otherwise the most central symbols. `focus` centres the map on a task.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -324,25 +325,29 @@ function unboundNote(u, s, max = 8) {
  * listed for every other implementation. Said once, with the counts, so that such a row is neither
  * taken for a call that names this method nor checked again by hand.
  */
-function dispatchNote(intel, s, res, whole = null) {
-    const by = new Map();
+function dispatchNote(intel, s, res, whole = null, { includeTests = true } = {}) {
+    const by = new Map(), outside = new Map(); // (`outside`: the calls on what comes from outside the repository)
     let direct = 0;
-    for (const rows of res.groups.values()) for (const r of rows) { if (r.via) by.set(r.via, (by.get(r.via) ?? 0) + 1); }
+    for (const rows of res.groups.values()) for (const r of rows) { if (r.via) { const to = r.outside ? outside : by; to.set(r.via, (to.get(r.via) ?? 0) + 1); } }
     // "no call is on the type itself" is said of every use, not of the ones a path filter kept
     for (const rows of (whole ?? res).groups.values()) for (const r of rows) if (!r.via && r.kind === 'call') direct++;
     const ownerOf = (m) => (m.parent_id != null ? intel.sym(m.parent_id)?.name : null) ?? (m.qname.includes('.') ? m.qname.split('.').slice(-2, -1)[0] : null);
     // the declaring type: the parent, or the receiver type of a method declared outside it (Go, Rust)
     const ownerName = (s.parent_id != null ? intel.sym(s.parent_id)?.name : null) ?? (s.qname.includes('.') ? s.qname.split('.').slice(-2, -1)[0] : null);
-    if (!by.size || !ownerName) return [];
+    if (!(by.size || outside.size) || !ownerName) return [];
     const owner = { name: ownerName };
     const out = [];
+    if (outside.size) {
+        const n = [...outside.values()].reduce((a, b) => a + b, 0), names = [...outside].map(([via, k]) => (outside.size > 1 ? `${via} (${k})` : via));
+        out.push(`${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${names.join(', ')}, whose ${s.name} is declared outside the repository and which ${owner.name} satisfies: ${n === 1 ? 'it runs' : 'they run'} ${s.qname} only when the value is a ${owner.name}.`);
+    }
     const fam = intel.methodFamily(s);
     for (const [via, n] of by) {
         const up = fam.up.find(m => ownerOf(m) === via);
         // the other types that declare the member for the same supertype
         const siblings = up ? intel.methodFamily(up).down.filter(m => m.id !== s.id).length : 0;
         out.push(up
-            ? `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), which ${owner.name} ${up.kind === 'method' && intel.sym(up.parent_id)?.kind === 'interface' ? 'implements' : 'extends'}: ${n === 1 ? 'it runs' : 'they run'} ${s.qname} only when the value is a ${owner.name}${siblings ? ` — ${plural(siblings, 'other type')} ${siblings === 1 ? 'declares' : 'declare'} ${s.name} for ${via} and ${siblings === 1 ? 'is' : 'are'} reached by the same ${n === 1 ? 'call' : 'calls'}` : ''}. ${direct ? `${plural(direct, 'call')} ${direct === 1 ? 'is' : 'are'} on a ${owner.name} itself.` : `No call is on a value typed ${owner.name} itself.`}`
+            ? `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), which ${owner.name} ${up.kind === 'method' && intel.sym(up.parent_id)?.kind === 'interface' ? 'implements' : 'extends'}: ${n === 1 ? 'it runs' : 'they run'} ${s.qname} only when the value is a ${owner.name}${siblings ? ` — ${plural(siblings, 'other type')} ${siblings === 1 ? 'declares' : 'declare'} ${s.name} for ${via} and ${siblings === 1 ? 'is' : 'are'} reached by the same ${n === 1 ? 'call' : 'calls'}` : ''}. ${direct ? `${plural(direct, 'call')} ${direct === 1 ? 'is' : 'are'} on a ${owner.name} itself${includeTests ? '' : ' (outside tests)'}.` : `No call${includeTests ? '' : ' outside tests'} is on a value typed ${owner.name} itself.`}`
             : fam.down.some(m => ownerOf(m) === via)
                 // the subtype has its own: the call runs that one, and is listed as a use of what it implements
                 ? `${n} of these ${n === 1 ? 'is a call' : 'are calls'} on ${via} (\`via ${via}\`), which declares its own ${s.name}: ${n === 1 ? 'it runs' : 'they run'} ${via}.${s.name}, listed here because it implements or overrides ${s.qname}.`
@@ -355,7 +360,9 @@ function dispatchNote(intel, s, res, whole = null) {
  * Where the name is written as a call and is not one: inside a string (a program kept as text, a
  * template) or a comment. A text search finds these lines; said here, they are not added to the answer.
  */
-const TEXT_NOTE_MAX_FILES = 3000;
+// what keeps the note cheap whatever the repository's size (it parses the files it reads), so it says "at least"; the time is a last
+// resort, far above what these take, for the answer not to depend on how busy the machine is
+const TEXT_NOTE_MAX_FILES = 250, TEXT_NOTE_LINES = 24, TEXT_NOTE_PARSED = 8, TEXT_NOTE_MS = 250;
 const PROSE_FILE = /\.(md|mdx|markdown|rst|txt|adoc|html?)$/i;
 async function textOnlyNote(intel, s, { includeTests = true, max = 6 } = {}) {
     if (!CALLABLE_KINDS.has(s.kind) || !/^[A-Za-z_$][\w$]*$/.test(s.name) || s.name.length < 3) return [];
@@ -367,16 +374,46 @@ async function textOnlyNote(intel, s, { includeTests = true, max = 6 } = {}) {
         files = intel.store.all(`SELECT DISTINCT f.path FROM refs r JOIN files f ON f.id = r.file_id WHERE r.name = ?
             UNION SELECT DISTINCT f.path FROM refs_unbound r JOIN files f ON f.id = r.file_id WHERE r.name = ?`, s.name, s.name).map(f => f.path).filter(f => !PROSE_FILE.test(f)).slice(0, TEXT_NOTE_MAX_FILES);
     }
-    try { r = await textSearch(intel, { pattern: `(?:^|[^\\w$])${s.name.replace(/[$]/g, '\\$&')}\\s*\\(`, limit: 1, onlyFiles: files }); } catch { return []; }
+    try { r = await textSearch(intel, { pattern: `(?:^|[^\\w$])${s.name.replace(/[$]/g, '\\$&')}\\s*\\(`, limit: 1, onlyFiles: files, contains: s.name, deadlineMs: TEXT_NOTE_MS }); } catch { return []; }
     if (!r || r.error || !r.all) return [];
     // lines of source files that read like code and are not: a comment line is seen for what it is, and
     // prose files (README) are not where calls are looked for
-    const cand = r.all.filter(m => m.what === 'text' && m.code && !PROSE_FILE.test(m.path) && (includeTests || !m.isTest) && callLike(m.text, s.name) && !/^\s*(\*|\/\/|#|--|<!--)/.test(m.text)).slice(0, 60);
-    await markLiterals(intel, cand, { ident: s.name });
+    const cand = r.all.filter(m => m.what === 'text' && m.code && !PROSE_FILE.test(m.path) && (includeTests || !m.isTest) && callLike(m.text, s.name) && !/^\s*(\*|\/\/|#|--|<!--)/.test(m.text)).slice(0, TEXT_NOTE_LINES);
+    await markLiterals(intel, cand, { ident: s.name, maxFiles: TEXT_NOTE_PARSED });
     const hits = cand.filter(m => m.literal);
     if (!hits.length) return [];
     const sites = hits.slice(0, max).map((m, i, a) => (i && a[i - 1].path === m.path ? `:${m.line}` : `${m.path}:${m.line}`));
-    return [`Not calls: "${s.name}(" is also written inside ${hits.length === 1 ? 'a string or comment' : 'strings or comments'} at ${sites.join(', ')}${hits.length > max ? `, … ${hits.length - max} more` : ''} — text, which a search for the name also finds.`];
+    return [`Not calls: "${s.name}(" is also written inside ${hits.length === 1 ? 'a string or comment' : 'strings or comments'} at ${sites.join(', ')}${hits.length > max ? `, … at least ${hits.length - max} more` : ''} — text, which a search for the name also finds.`];
+}
+
+/**
+ * Nothing is bound to it: where the name is written in code all the same (not inside a string or a comment). The index does not
+ * read every kind of use in every language, and a use it does not read must not pass for no use at all.
+ */
+const UNREAD_FILES = 5000, UNREAD_LINES = 60, UNREAD_MS = 3000;
+async function unreadNote(intel, s, { includeTests = true, max = 8 } = {}) {
+    const files = intel.store.all('SELECT path, lang FROM files').filter(f => familyOf(f.lang) === familyOf(s.lang) && !PROSE_FILE.test(f.path)).map(f => f.path);
+    // the nearest files first: the ones left out of a very large repository are the ones least likely to use it
+    const near = (p) => { let i = 0; while (i < p.length && p[i] === s.path[i]) i++; return i; };
+    if (files.length > UNREAD_FILES) files.sort((a, b) => near(b) - near(a) || (a < b ? -1 : 1));
+    const r = await textSearch(intel, { word: s.name, contains: s.name, onlyFiles: files.slice(0, UNREAD_FILES), limit: 1, deadlineMs: UNREAD_MS });
+    const all = (r.all ?? []).filter(m => m.what !== 'def' && m.what !== 'comment' && (includeTests || !m.isTest));
+    // (a call on a receiver of unknown type is told apart below, and a use bound to another definition is listed as that)
+    const open = all.filter(m => m.what === 'text' || ((m.what === 'unbound' || m.what === 'external') && !callLike(m.text, s.name)));
+    const cand = open.slice(0, UNREAD_LINES);
+    await markLiterals(intel, cand, { ident: s.name, maxFiles: 20 });
+    const at = cand.filter(m => !m.literal), more = open.length - cand.length;
+    const part = r.partial || files.length > UNREAD_FILES ? ' (not every file was looked at)' : '';
+    if (!at.length) {
+        const quoted = [...new Set(cand.map(m => `${m.path}:${m.line}`))];
+        return [quoted.length ? `No bound references${part}. The name is written only inside strings or comments: ${quoted.slice(0, max).join(', ')}${quoted.length + more > max ? ', …' : ''} — a program that reaches it by its name does so there.`
+            : all.length || part ? `No bound references${part}.`
+            : `No bound references, and "${s.name}" is written nowhere else in the indexed ${s.lang} code${includeTests ? '' : ' outside tests'}, strings and comments aside: unused, unless something outside that code reaches it (an entry point, a framework, reflection).`];
+    }
+    const out = [`No bound references, but the name is written in code the index does not read as a use of it${part}: a use it cannot follow, or something else of that name. Look here before concluding that it is unused:`];
+    for (const m of at.slice(0, max)) out.push(`  ${m.path}:${m.line}  │ ${clip(m.text.trim(), 110)}`);
+    if (at.length + more > max) out.push(`  … ${more ? 'at least ' : ''}${at.length + more - max} more`);
+    return out;
 }
 
 /**
@@ -409,12 +446,27 @@ function elsewhereNote(res, s) {
     if (!res.elsewhere?.length) return [];
     const shownN = res.elsewhere.reduce((n, e) => n + e.n, 0);
     const more = res.elsewhereTotal ? { n: res.elsewhereTotal.n - shownN, d: res.elsewhereTotal.d - res.elsewhere.length } : { n: 0, d: 0 };
-    const out = [`Other uses of the name "${s.name}" are bound to other definitions — not uses of ${s.qname}, leave them out:`];
-    for (const e of res.elsewhere) {
+    // where a language lets one definition stand in two places — a header and its source file, the parts of a partial class, a Go
+    // function written once per platform — the index keeps two symbols, and the uses bound to the other one may be uses of this one.
+    // Anywhere else, two of a name in two files are two definitions
+    const dirOf = (p) => p.slice(0, p.lastIndexOf('/') + 1);
+    const split = (e) => /^(c|cpp|csharp)$/.test(s.lang) || (s.lang === 'go' && dirOf(e.path) === dirOf(s.path));
+    const same = (e) => split(e) && e.qname === s.qname && e.kind === s.kind && e.path !== s.path && familyOf(e.lang) === familyOf(s.lang);
+    const line = (e) => {
         const sites = (e.sites ?? []).map((x, i, a) => (i && a[i - 1].path === x.path ? `:${x.line}` : `${x.path}:${x.line}`));
-        out.push(`  ${e.n} → ${e.qname} (${e.path}:${e.line})${sites.length ? `: ${sites.join(', ')}${e.n > sites.length ? ', …' : ''}` : ''}`);
+        return `  ${e.n} → ${e.qname} (${e.path}:${e.line})${sites.length ? `: ${sites.join(', ')}${e.n > sites.length ? ', …' : ''}` : ''}`;
+    };
+    const out = [];
+    const twins = res.elsewhere.filter(same), others = res.elsewhere.filter(e => !same(e));
+    if (twins.length) {
+        out.push(`Possibly the same definition: ${plural(twins.length, 'other declaration')} of ${s.qname} (same name and kind: a declaration and its definition, the parts of a partial class, or one per platform) hold${twins.length === 1 ? 's' : ''} uses the index bound there, not here. They may be uses of ${s.qname} too — count them in after a look:`);
+        out.push(...twins.map(line));
     }
-    if (more.n > 0) out.push(`  … ${more.n} more to ${plural(more.d, 'other definition')}`);
+    if (others.length) {
+        out.push(`Other uses of the name "${s.name}" are bound to other definitions — not uses of ${s.qname}, leave them out:`);
+        out.push(...others.map(line));
+    }
+    if (more.n > 0) out.push(`  … ${more.n} more to ${plural(more.d, 'other definition')}${twins.length ? ' (not looked at one by one: some may be the same definition)' : ''}`);
     return out;
 }
 
@@ -505,6 +557,14 @@ export function normalizeArgs(name, raw, { root = null } = {}) {
         if (has(k)) args[k] = v;
         else if (has(snake(k)) && !Object.hasOwn(raw, snake(k))) args[snake(k)] = v;
         else unknown.push([k, v]);
+    }
+    // a list given as one string is that list: read one character at a time it would be several nonsense names
+    for (const k of Object.keys(args)) {
+        if (props[k].type !== 'array' || typeof args[k] !== 'string' || k === 'queries') continue; // a phrasing is a sentence, not a name
+        const text = args[k].trim();
+        const names = /[<>()\[\]{}]/.test(text) ? [text] : text.includes(',') ? text.split(/[\s,]+/) : /^[\w$.:#@-]+(\s+[\w$.:#@-]+)+$/.test(text) ? text.split(/\s+/) : [text];
+        args[k] = names.filter(Boolean);
+        notes.push(`note: "${k}" is a list; read the text as ${args[k].length === 1 ? 'one entry' : `${args[k].length} entries`}.`);
     }
     const given = (k) => args[k] !== undefined && args[k] !== null && args[k] !== '' && !(Array.isArray(args[k]) && !args[k].length);
     for (const [k, v] of unknown) {
@@ -639,7 +699,7 @@ async function toolText(intel, { pattern, path: p = null, literal = false, ignor
         if (sm.defs) parts.push(`${sm.defs} definition${sm.defs === 1 ? '' : 's'}`);
         if (sm.unbound) parts.push(`${sm.unbound} unbound`);
         if (sm.external) parts.push(`${sm.external} of a "${sm.ident}" outside the repository (a library's or the language's)`);
-        if (sm.text) parts.push(`${sm.text} with no reference in the index (comments, strings, uses of other packages' names)`);
+        if (sm.text) parts.push(`${sm.text} with no reference in the index (comments, strings, import lines, uses of other packages' names)`);
         if (sm.nonCode) parts.push(`${sm.nonCode} in non-code files`);
         out.push(`"${sm.ident}" across ${r.annotated < r.total ? `the first ${r.annotated} of` : 'all'} ${r.total} matches: ${parts.join(', ')}.`);
     }
@@ -889,20 +949,28 @@ function restOfReferences(rest, n, limit) {
     }
     const counts = files.map(f => `  ${f.file}  ×${f.rows.length}${f.tag}`);
     if (fits(counts)) return [`… ${n} more in ${plural(files.length, 'file')}, as the number in each (${how}):`, ...counts];
+    // two directories below the longest one all the files share (a path given is shared by all of them), and a file right in that one by itself:
+    // each is narrower than the list, so passing one as path always shortens it
+    const folders = files.map(f => f.file.split('/').slice(0, -1));
+    let shared = folders[0] ?? [];
+    for (const d of folders) { let i = 0; while (i < shared.length && i < d.length && shared[i] === d[i]) i++; shared = shared.slice(0, i); }
+    const root = shared.length ? `${shared.join('/')}/` : '';
     const dirs = new Map();
     for (const f of files) {
-        const dir = f.file.split('/').slice(0, 2).join('/') + (f.file.split('/').length > 2 ? '/' : '');
+        const below = f.file.slice(root.length).split('/').slice(0, -1);
+        const dir = below.length ? `${root}${below.slice(0, 2).join('/')}/` : f.file;
         const d = dirs.get(dir) ?? dirs.set(dir, { uses: 0, files: 0 }).get(dir);
         d.uses += f.rows.length; d.files++;
     }
     const top = [...dirs].sort((x, y) => y[1].uses - x[1].uses);
     const out = [`… ${n} more in ${plural(files.length, 'file')}, too many to list: the number under each directory (pass one as path to list its uses; ${how}):`];
     for (const [dir, d] of top.slice(0, 40)) out.push(`  ${dir}  ×${d.uses}${d.files > 1 ? ` in ${d.files} files` : ''}`);
-    if (top.length > 40) out.push(`  … ${plural(top.length - 40, 'more directory', 'more directories')} with ${top.slice(40).reduce((s, [, d]) => s + d.uses, 0)}`);
+    if (top.length > 40) out.push(`  … ${plural(top.length - 40, 'more path')} with ${top.slice(40).reduce((s, [, d]) => s + d.uses, 0)}`);
     return out;
 }
 
-async function toolReferences(intel, { symbol, kind = 'all', include_tests = true, limit = 80, path: p = null }) {
+async function toolReferences(intel, args, again = false) {
+    const { symbol, kind = 'all', include_tests = true, limit = 80, path: p = null } = args;
     const matches = pickSymbol(intel, symbol);
     // a Prisma model is no indexed symbol: its uses are the client's calls (unless a definition has its exact name)
     if (!matches.some(m => m.name === symbol)) {
@@ -920,7 +988,9 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
     const groups = new Map(kept.sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, , g]) => g));
     const res = { ...all, groups, total: p ? [...groups.values()].reduce((n, rows) => n + rows.length, 0) : all.total };
     const files = [...res.groups.keys()];
-    await intel.revalidate(files);
+    // a file edited since the index read it is read again, and the answer is worked out again from what was read: the lines
+    // above were the old file's, and the code printed under them is the new one's
+    if ((await intel.revalidate(files)).length && !again) return toolReferences(intel, args, true);
     const counts = {};
     for (const rows of res.groups.values()) for (const r of rows) counts[r.confidence] = (counts[r.confidence] ?? 0) + 1;
     const cstr = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ');
@@ -949,7 +1019,7 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
         }
     }
     out.push(...restOfReferences(rest, res.total - shown, limit));
-    out.push(...dispatchNote(intel, s, res, p ? all : null));
+    out.push(...dispatchNote(intel, s, res, p ? all : null, { includeTests: include_tests }));
     if (TYPE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'inherit')) out.push(...indirectNote(intel, s, { includeTests: include_tests, inPath, p }));
     const allKinds = !res.total && !all.total && kind && kind !== 'all' ? intel.references(s.id, { includeTests: include_tests }).total : 0;
     if (!res.total && all.total) {
@@ -957,15 +1027,14 @@ async function toolReferences(intel, { symbol, kind = 'all', include_tests = tru
         const where = [...all.groups.keys()].slice(0, 4);
         out.push(`None of the ${plural(all.total, 'reference')} is in a file under "${p}"${p === s.path ? ' (the file that declares it)' : ''}: path keeps the files that USE the symbol. They are in ${where.join(', ')}${all.groups.size > where.length ? ` and ${all.groups.size - where.length} more files` : ''} — call again without path.`);
     } else if (allKinds) out.push(`No references of kind "${kind}"; ${plural(allKinds, 'reference')} of other kinds exist (use kind: "all").`);
-    else if (!res.total) out.push(VALUE_KINDS.has(s.kind)
-        ? `No bound references. Uses of fields/attributes through untyped receivers are not all indexed — grep "${s.name}" before concluding it is unused.`
-        : 'No bound references. It may be unused, an entry point, invoked by a framework/reflection, or only called through dynamic receivers.');
+    else if (!res.total) out.push(...await unreadNote(intel, s, { includeTests: include_tests }));
     const filteredOut = !res.total && all.total; // the path filter left nothing: the notes below would be about other files
-    if (!filteredOut) out.push(...elsewhereNote(res, s));
+    const elsewhere = filteredOut ? [] : elsewhereNote(res, s);
+    out.push(...elsewhere);
     if (!filteredOut) out.push(...unboundNote(res.unbound, s));
     const gaps = parseGaps(intel, s);
     if (CALLABLE_KINDS.has(s.kind) && (!kind || kind === 'all' || kind === 'call') && all.total && !res.unbound?.total) {
-        out.push(`Complete${gaps.length ? ' in the files the parser read' : ''}: every "${s.name}(…)" call in the indexed files${include_tests ? ', tests included,' : ' outside tests (include_tests is false)'} is bound${res.elsewhere?.length ? ', here or to the definitions named above' : ' to this definition'}; none is left unresolved.`);
+        out.push(completeNote(s.name, { gaps: gaps.length, includeTests: include_tests, elsewhere: elsewhere.length > 0, outside: intel.outsideNamed(s.name, all, { includeTests: include_tests }) }));
     }
     if (!filteredOut && (!kind || kind === 'all' || kind === 'call')) out.push(...await textOnlyNote(intel, s, { includeTests: include_tests }));
     out.push(...await signatureNote(intel, s));
@@ -1129,6 +1198,14 @@ function stringMentionNote(intel, s, max = 8) {
         ...(sm.length > max ? [`  … ${sm.length - max} more`] : [])];
 }
 
+/** Every module-level line of a file that uses a symbol (the index keeps up to 20 per file), or how many are left out. */
+const MODULE_SITES_KEPT = 20;
+function moduleSites(file, sites, max = 6) {
+    const lines = [...new Set(sites)].sort((a, b) => a - b);
+    const left = lines.length - max;
+    return `${file}:${lines.slice(0, max).join(', :')}${left > 0 ? ` (${lines.length >= MODULE_SITES_KEPT ? 'at least ' : ''}+${left} more at module level)` : ''}`;
+}
+
 async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, limit = 40, include_tests = true }) {
     const matches = pickSymbol(intel, symbol);
     if (!matches.length) return notFound(intel, symbol, matches);
@@ -1166,12 +1243,14 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         const lines = [];
         const expanded = new Set([s.id]);
         let count = 0, cut = false;
+        const shownIds = new Set();
         const walk = (id, indent, d) => {
             const { callers, modules } = kids.get(id) ?? { callers: [], modules: [] };
             for (const k of callers) {
                 if (count >= limit) { cut = true; return; }
                 const ks = k.s, here = level.get(k.id) === d && !expanded.has(k.id);
                 count++;
+                shownIds.add(k.id);
                 lines.push(`${'  '.repeat(indent)}← ${ks.qname}  ${loc(ks)}${ks.is_test ? '  (test)' : ''}${k.kind === 'override' ? '  (override)' : ''}${k.conf < 0.9 ? `  [${confWord(k.conf)}]` : ''}${here ? '' : '  (also listed elsewhere)'}`);
                 if (here) { expanded.add(k.id); if (d < depth) walk(k.id, indent + 1, d + 1); }
             }
@@ -1179,7 +1258,8 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
             for (const [file, m] of modules) {
                 if (count >= limit) { cut = true; return; }
                 count++;
-                lines.push(`${'  '.repeat(indent)}← module level of ${file}:${m.sites[0]}${isTestFile(file) ? '  (test)' : ''}${m.conf < 0.9 ? `  [${confWord(m.conf)}]` : ''}`);
+                shownIds.add(`module:${file}`);
+                lines.push(`${'  '.repeat(indent)}← module level of ${moduleSites(file, m.sites)}${isTestFile(file) ? '  (test)' : ''}${m.conf < 0.9 ? `  [${confWord(m.conf)}]` : ''}`);
             }
         };
         // a recursive function is one of its own direct callers
@@ -1187,7 +1267,7 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         if (recursive) { lines.push(`  ← ${s.qname}  ${loc(s)}  (itself: recursive)`); count++; }
         walk(s.id, 1, 1);
         const distinct = level.size - 1 + (recursive ? 1 : 0) + new Set([...kids.values()].flatMap(g => g.modules.map(([f]) => f))).size;
-        out.push(`callers (${distinct} distinct${cut ? ' shown' : ''}, depth ≤ ${depth}${include_tests ? '' : ', tests left out'}; indentation = one call level):`);
+        out.push(`callers (${cut ? `${shownIds.size + (recursive ? 1 : 0)} shown of ${distinct}` : distinct} distinct, depth ≤ ${depth}${include_tests ? '' : ', tests left out'}; indentation = one call level):`);
         out.push(...lines);
         if (!lines.length) out.push('  (no bound callers — entry point, framework-invoked, or dynamic dispatch)');
         if (cut) out.push(`  … more callers not shown (raise limit or lower depth)`);
@@ -1200,13 +1280,13 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
     }
     if (direction === 'callees' || direction === 'both') {
         out.push('callees:');
-        let count = 0;
+        let count = 0, left = 0;
         const seen = new Set([s.id]);
         const walk = (id, indent, d) => {
             const uniq = new Map();
             for (const c of intel.callees(id)) if (c.dst_id != null && !uniq.has(c.dst_id)) uniq.set(c.dst_id, c);
             for (const c of uniq.values()) {
-                if (count >= limit) return;
+                if (count >= limit) { left++; continue; }
                 count++;
                 const again = seen.has(c.dst_id);
                 seen.add(c.dst_id);
@@ -1216,6 +1296,7 @@ async function toolCallGraph(intel, { symbol, direction = 'both', depth = 2, lim
         };
         walk(s.id, 1, 1);
         if (count === 0) out.push('  (calls nothing inside this repository)');
+        if (left) out.push(`  … at least ${plural(left, 'more callee')} not shown (raise limit or lower depth)`);
         const external = intel.callees(s.id).filter(c => c.dst_id == null).map(c => (c.recv ? `${c.recv}.` : '') + c.name);
         if (external.length) out.push(`  external/unbound: ${[...new Set(external)].slice(0, 12).join(', ')}${external.length > 12 ? ', …' : ''}`);
     }
@@ -1297,7 +1378,7 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
         }
     }
     if (siteCount > shown) out.push(`    … ${siteCount - shown} more (${tn('find_references')} on the symbol lists them all)`);
-    for (const [file, info] of moduleUses.slice(0, 8)) out.push(`    ${file}:${info.sites[0]}  (module level)${info.conf < 0.9 ? `  [${confWord(info.conf)}]` : ''}`);
+    for (const [file, info] of moduleUses.slice(0, 8)) out.push(`    ${moduleSites(file, info.sites)}  (module level)${info.conf < 0.9 ? `  [${confWord(info.conf)}]` : ''}`);
     if (moduleUses.length > 8) out.push(`    … ${moduleUses.length - 8} more files with module-level uses`);
     if (overrides.length) {
         out.push(`overrides / implementations (keep them in line with the change): ${overrides.length}`);
@@ -1344,10 +1425,9 @@ async function toolImpact(intel, { symbols = [], files = [], diff = false, depth
     if (co.length) out.push(`often changed together (git): ${co.map(c => `${c.file} (${c.together}/${c.of})`).join(', ')}`);
     // functions the history changed with these ones, wherever they are: a ranking of where else to look, not a finding
     const coSyms = intel.coChangedSymbols(seedSyms.map(s => s.id));
-    if (coSyms.length) out.push(`past commits also changed, with ${seedSyms.length === 1 ? 'it' : 'these'} (most often first; a place to look, not a rule): ${coSyms.map(c => `${c.qname} ${c.path}:${c.start_line} (${c.together} of its ${plural(c.commits, 'commit')})`).join(', ')}`);
+    if (coSyms.length) out.push(`past commits also changed, with ${seedSyms.length === 1 ? 'it' : 'these'} (likeliest first; a place to look, not a rule): ${coSyms.map(c => `${c.qname} ${c.path}:${c.start_line} (${c.together} of its ${plural(c.commits, 'commit')})`).join(', ')}`);
     const total = direct.length + overrides.length + inheritors.size + transTotal + moduleUses.length;
-    let risk = total > 40 || affectedFiles.size > 15 ? 'high' : total > 8 ? 'medium' : 'low';
-    if (!total && (blind.length || exported.length)) risk = `unknown (no bound dependents, but ${blind.length ? 'the index has blind spots listed above' : 'the code is exported and may be used by callers outside this repository or by a framework'})`;
+    const risk = impactRisk({ total, files: affectedFiles.size, blind: blind.length, exported: exported.length }).text;
     out.push(`risk: ${risk} (${direct.length} direct, ${overrides.length} overrides, ${inheritors.size ? `${inheritors.size} inheriting subclasses, ` : ""}${transTotal} transitive, ${tests.size} test files)`);
     return out.join('\n');
 }
@@ -1386,7 +1466,7 @@ async function toolRename(intel, { symbol, new_name: newName, apply = false, min
         if (es.length > 6) { out.push(`  … ${es.length - 6} more on lines ${es.slice(6, 14).map(e => e.line).join(', ')}${es.length > 14 ? ', …' : ''}`); shown += es.length - 6; }
     }
     const left = [];
-    for (const s of r.skipped.slice(0, 10)) left.push(`  ${s.path}:${s.line}  ${s.why}`);
+    for (const s of r.skipped.slice(0, 10)) left.push(`  ${s.path}:${s.line}  ${s.why}${s.text ? `  │ ${clip(s.text, 100)}` : ''}`);
     if (r.skipped.length > 10) left.push(`  … ${r.skipped.length - 10} more references bound less surely`);
     if (r.unbound.plausible.length) left.push(`  ${plural(r.unbound.plausible.length, 'call')} of that name on a receiver whose type the index does not know, in files that use ${r.unbound.typeNames.slice(0, 3).join(', ') || 'its module'}: ${r.unbound.plausible.slice(0, 8).map(u => `${u.path}:${u.line}`).join(', ')}${r.unbound.plausible.length > 8 ? ', …' : ''}`);
     for (const s of r.strings.slice(0, 6)) left.push(`  ${s.path}:${s.line}  names it in a string  │ ${clip(s.text, 100)}`);
@@ -1566,7 +1646,7 @@ function exploreCallers(intel, s) {
     }
     code.sort((a, b) => pathRank(a.c.path) - pathRank(b.c.path) || b.info.conf - a.info.conf || a.c.path.localeCompare(b.c.path) || a.site.line - b.site.line);
     const modules = [], testModules = [];
-    for (const [file, m] of fileLevel) (isTestPath(intel, file) ? testModules : modules).push({ file, line: m.sites[0], conf: m.conf });
+    for (const [file, m] of fileLevel) (isTestPath(intel, file) ? testModules : modules).push({ file, line: m.sites[0], sites: m.sites, conf: m.conf });
     return { code, tests, modules, testModules, more: truncated ? overflow : 0 };
 }
 
@@ -1605,8 +1685,8 @@ async function toolExplore(intel, { query = '', queries = null, symbols = [], pa
                 // the one an edit misses
                 const lines = (x) => { const ss = (x.info.sites?.length ? x.info.sites : [x.site]).filter(y => y.path === x.site.path).map(y => y.line); return [...new Set(ss)].sort((p, q) => p - q); };
                 const shown = code.slice(0, 8).map(x => `${x.c.qname} ${x.site.path}:${lines(x).slice(0, 6).join(', :')}${lines(x).length > 6 ? ', …' : ''}${x.info.conf < 0.9 ? ` [${confWord(x.info.conf)}]` : ''}`);
-                for (const m of modules.slice(0, Math.max(0, 8 - shown.length))) shown.push(`module level ${m.file}:${m.line}`);
-                const sites = code.reduce((n, x) => n + lines(x).length, 0) + modules.length;
+                for (const m of modules.slice(0, Math.max(0, 8 - shown.length))) shown.push(`module level ${moduleSites(m.file, m.sites)}`);
+                const sites = code.reduce((n, x) => n + lines(x).length, 0) + modules.reduce((n, m) => n + new Set(m.sites).size, 0);
                 const fns = code.length + modules.length + more;
                 facts.push(`called by (${plural(fns, 'caller')}${sites > fns ? `, ${sites} call sites` : ''}${inTests ? `; ${inTests} more in tests, below` : ''}): ${shown.join('; ')}${fns > shown.length ? `; … (${tn('find_references')} for all)` : ''}`);
             } else if (why.startsWith('handles ')) facts.push(`called by: the web framework, for ${why.slice(8)}`);
@@ -1726,7 +1806,7 @@ function fileOutline(intel, rel, maxTokens = 1500) {
 const MAP_NAMES = 15;
 
 /**
- * A map that leaves no file out: every file that holds code under `rel` (the whole repository when empty), each with
+ * A map that leaves no indexed file out: every file that holds code under `rel` (the whole repository when empty), each with
  * its main definitions, or null when the paths alone do not fit in `budgetChars`. To find where a change belongs, a
  * file the map does not show is a file its reader cannot name; the definitions of a few central files, however
  * detailed, do not make up for the rest. Names are dealt in rounds, the most central files first, so that every file
@@ -1739,8 +1819,11 @@ function coverageMap(intel, rel, budgetChars) {
     const files = rows.filter(f => !f.is_test && codeSpecForPath(f.path)).map(f => f.path);
     if (!files.length) return null;
     const tests = rows.filter(f => f.is_test).length, docs = rows.length - tests - files.length;
-    const out = [tests && plural(tests, 'test file'), docs && plural(docs, 'documentation file')].filter(Boolean);
-    const head = `${rel ? `Map of ${rel}/` : 'Repository map'}: every file that holds code, with its main definitions${out.length ? ` (${out.join(' and ')} ${tests + docs === 1 ? 'is' : 'are'} left out)` : ''}`;
+    // code files on disk that were not indexed (over the size limit, minified): the index holds nothing to map of them
+    const indexed = new Set(rows.map(f => f.path));
+    const unindexed = [...(intel.ix?.modules?.files ?? [])].filter(f => f.startsWith(prefix) && !indexed.has(f) && codeSpecForPath(f)).length;
+    const out = [tests && plural(tests, 'test file'), docs && plural(docs, 'documentation file'), unindexed && `${plural(unindexed, 'code file')} too large or too minified to index`].filter(Boolean);
+    const head = `${rel ? `Map of ${rel}/` : 'Repository map'}: every indexed file that holds code, with its main definitions${out.length ? ` (${out.join(' and ')} ${tests + docs + unindexed === 1 ? 'is' : 'are'} left out)` : ''}`;
     let size = head.length + files.reduce((n, f) => n + f.length + 1, 0);
     if (size > budgetChars) return null;
 

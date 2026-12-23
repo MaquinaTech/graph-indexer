@@ -14,7 +14,7 @@ import readline from 'node:readline';
 import { TOOLS, LEGACY_TOOLS, SERVER_INSTRUCTIONS, READ_ONLY_INSTRUCTIONS, callTool, normalizeArgs, readOnlyTool } from './tools.mjs';
 import { NO_ROOT_MESSAGE } from './roots.mjs';
 
-const ROOTS_WAIT_MS = 3_000;    // a client that announced roots but does not answer roots/list
+const ROOTS_WAIT_MS = 3_000;    // how long a call waits for the client to say which folder is open; the answer is followed whenever it comes
 
 const MAX_ITEMS = 100;          // an array argument with no maxItems of its own
 const MAX_STRING = 200_000;     // a string argument (an issue pasted as a query is long, not this long)
@@ -74,6 +74,10 @@ export class McpServer {
         this.pending = new Map();      // our requests to the client (roots/list) by id
         this.nextId = 0;
         this.choosing = null;          // the first choice of folder, once started
+        this.changing = null;          // the last change of folder the client announced, while it is not followed yet
+        this.asked = 0;                // roots/list requests made; an answer older than the one followed is dropped
+        this.followed = 0;
+        this.openError = null;         // why the folder could not be opened, until a call has been told
         this.readOnly = !!readOnly;    // no tool writes: `rename_symbol` lists its edits
         this.info = { name, version };
         this.log = log;
@@ -120,7 +124,7 @@ export class McpServer {
         const isNotification = id === undefined;
         if (method === 'notifications/cancelled') { if (params?.requestId !== undefined) this.cancelled.add(params.requestId); return; }
         if (method === 'notifications/initialized') { if (this.openRoot && !this.choosing) this.#chooseRoot(); return; }
-        if (method === 'notifications/roots/list_changed') { if (this.openRoot && this.choosing) this.#rootsChanged(); return; }
+        if (method === 'notifications/roots/list_changed') { if (this.openRoot) { if (this.choosing) this.#rootsChanged(); else this.#chooseRoot(); } return; }
         if (isNotification) return; // progress, …
 
         const reqVersion = params?._meta?.[META_VERSION];
@@ -187,10 +191,19 @@ export class McpServer {
                     }
                     let slot = null;
                     try {
-                        if (!this.slot && this.openRoot) await (this.choosing ?? this.#chooseRoot());
+                        if (this.openRoot) {
+                            const waiting = await this.#folderSettled();
+                            if (waiting) { done({ content: [{ type: 'text', text: waiting }], isError: true }); return; }
+                        }
                         // the index this call runs on is fixed here: a later switch of folders retires it, but only closes it after this call
                         slot = this.slot;
-                        if (!slot) { done({ content: [{ type: 'text', text: NO_ROOT_MESSAGE }], isError: true }); return; }
+                        if (!slot) {
+                            const why = this.openError;
+                            this.openError = null;
+                            if (why) this.choosing = null;   // the next call tries again
+                            done({ content: [{ type: 'text', text: why ? safeText(`graph-indexer: the index of the project folder could not be opened: ${why}`) : NO_ROOT_MESSAGE }], isError: true });
+                            return;
+                        }
                         slot.inflight++;
                         const intel = slot.intel;
                         const note = await this.#awaitReady(slot);
@@ -232,29 +245,40 @@ export class McpServer {
         }
     }
 
-    /** A request to the client; resolves to its response, or null after `ms` without one. */
-    #request(method, params, ms) {
+    /** A request to the client; resolves to its response, whenever it comes. */
+    #request(method, params) {
         const id = `gi-${++this.nextId}`;
         return new Promise((resolve) => {
-            const t = setTimeout(() => { this.pending.delete(id); resolve(null); }, ms);
-            this.pending.set(id, (msg) => { clearTimeout(t); resolve(msg); });
+            this.pending.set(id, resolve);
             this.#send({ jsonrpc: '2.0', id, method, ...(params ? { params } : {}) });
         });
     }
 
-    /** The client's roots, or null when it has none to give (no capability, an error, no answer). */
+    /** The client's roots, or null when it has none to give (no capability, an error). Waits for as long as the client takes. */
     async #listRoots() {
         if (!this.clientCaps?.roots) return null;
-        const res = await this.#request('roots/list', undefined, ROOTS_WAIT_MS);
+        const res = await this.#request('roots/list');
         return Array.isArray(res?.result?.roots) ? res.result.roots : null;
     }
 
-    /** Opens the index for `roots`, one switch at a time: a second notification waits for the first. */
-    #open(roots) {
+    /**
+     * Opens the index for `roots`, one switch at a time: a second notification waits for the first. `seq` is the number
+     * of the request the roots answered: one that was already followed by a later answer is dropped. null from `openRoot`
+     * (no folder it may index) retires the open index, so that no call is answered from the folder the client has left.
+     */
+    #open(roots, seq = 0) {
         const run = this.switching.then(async () => {
+            if (seq && seq < this.followed) return null;
+            if (!seq && this.followed) return null; // the client's own answer came first
+            if (seq) this.followed = seq;
             const opened = await this.openRoot(roots);
-            if (!opened?.intel || opened.intel === this.slot?.intel) return opened;
+            this.openError = null;
             const old = this.slot;
+            if (!opened?.intel) {
+                if (old) { this.slot = null; old.retired = true; this.retiredSlots.set(old.intel, old); this.#maybeClose(old); }
+                return opened;
+            }
+            if (opened.intel === old?.intel) return opened;
             // back to an index that was retired but not closed yet: take it again, its pending close is called off
             const back = this.retiredSlots.get(opened.intel);
             if (back) { this.retiredSlots.delete(opened.intel); back.retired = false; this.slot = back; }
@@ -277,20 +301,55 @@ export class McpServer {
         });
     }
 
+    /** Asks for the roots and follows the answer, whenever it comes: the folder the client names is the one served. */
+    #follow({ change = false } = {}) {
+        const seq = ++this.asked;
+        return (async () => {
+            try {
+                const roots = await this.#listRoots();
+                if (!roots && change) return;   // an answer that says nothing leaves the folder as it is
+                await this.#open(roots, seq);
+            } catch (err) {
+                this.log(`opening the index failed: ${err.stack || err.message}`);
+                if (seq >= this.followed) {
+                    this.openError = err.message;
+                    const old = this.slot;
+                    if (old) { this.slot = null; old.retired = true; this.retiredSlots.set(old.intel, old); this.#maybeClose(old); }
+                }
+            }
+        })();
+    }
+
     /** Picks the folder once: after the handshake, or at the first tool call of a client without one. */
     #chooseRoot() {
-        this.choosing ??= (async () => {
-            try { await this.#open(await this.#listRoots()); } catch (err) { this.log(`opening the index failed: ${err.stack || err.message}`); }
-        })();
+        this.choosing ??= this.#follow();
         return this.choosing;
     }
 
     /** The client opened other folders: follow it when that moves the index to another repository. */
-    async #rootsChanged() {
-        await this.choosing;
-        const roots = await this.#listRoots();
-        if (!roots) return;
-        try { await this.#open(roots); } catch (err) { this.log(`switching folders failed: ${err.stack || err.message}`); }
+    #rootsChanged() {
+        const mine = this.changing = this.#follow({ change: true }).finally(() => { if (this.changing === mine) this.changing = null; });
+        return mine;
+    }
+
+    /**
+     * Before a call: waits, for a while, for the client to say which folder is open (or has changed to). null when it is
+     * known; otherwise what the call is waiting for. The first answer of a client that never gives one is made up for by the
+     * working directory's repository, and followed if it comes later.
+     */
+    async #folderSettled() {
+        const within = async (p) => { let t; const ok = await Promise.race([p.then(() => true), new Promise(r => { t = setTimeout(() => r(false), ROOTS_WAIT_MS); })]); clearTimeout(t); return ok; };
+        const waiting = (what) => `graph-indexer: ${what}; the answer comes from the folder the client names, so try again in a moment.`;
+        if (this.changing && !await within(this.changing)) return waiting('the client said that its open folders changed and has not yet answered which they are now');
+        if (!this.slot && !this.openError) {
+            if (!await within(this.#chooseRoot()) && !this.followed) {
+                // no answer yet: the working directory's repository, until the client's answer replaces it
+                this.log('the client has not answered roots/list; using the working directory until it does');
+                await this.#open(null).catch((err) => { this.log(`opening the index failed: ${err.stack || err.message}`); this.openError = err.message; });
+                if (!this.slot && !this.openError) return waiting('the client has not said which folder is open');
+            }
+        }
+        return null;
     }
 
     /** Wait for the initial index; on very large repos answer from the partial index after a while. */

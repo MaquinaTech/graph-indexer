@@ -29,8 +29,15 @@ import { prepareLanguage, parseSource } from '../parse/extract.mjs';
 import { withinRoot } from '../util/paths.mjs';
 
 const MEMBER = new Set(['method', 'property', 'field']);
-const PACKAGE_SCOPED = new Set(['go', 'java', 'kotlin']);
+const PACKAGE_SCOPED = new Set(['go', 'java', 'kotlin', 'scala', 'csharp']);
 const TYPE_KINDS = new Set(['class', 'interface', 'enum', 'record', 'struct', 'trait', 'object', 'annotation']);
+/** The files that see a top-level definition without importing it: its package's, in the languages that scope a name by package (in Go the directory). */
+function packageFiles(intel, s) {
+    if (!PACKAGE_SCOPED.has(s.lang)) return [];
+    const pkg = intel.store.get('SELECT package FROM files WHERE id = ?', s.file_id)?.package ?? null, dir = path.posix.dirname(s.path);
+    return intel.store.all('SELECT path, package FROM files WHERE lang = ?', s.lang)
+        .filter(f => (s.lang === 'go' || pkg == null ? path.posix.dirname(f.path) === dir : f.package === pkg)).map(f => f.path);
+}
 // a definition of the file's (or package's) own scope: a Go method has no parent and is still a member of its receiver's type
 const isTopLevel = (s) => s.parent_id == null && !MEMBER.has(s.kind) && s.kind !== 'constructor';
 const ECMA = new Set(['javascript', 'typescript', 'tsx']);
@@ -274,7 +281,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
         WHERE r.dst_id IN (${marks}) AND (r.recv_type IS NULL OR r.recv_type != '~structural') ORDER BY f.is_test, f.path, r.line, r.col`, ...ids);
     for (const r of rows) {
         if (r.conf >= minConf) add(r.path, r.line, r.col, r.kind, { src: r.src_id });
-        else skipped.push({ path: r.path, line: r.line, why: `bound with ${confidenceLabel(r.conf)} confidence${r.recv ? ` (receiver \`${r.recv}\`)` : ''}` });
+        else skipped.push({ path: r.path, line: r.line, why: `bound with ${confidenceLabel(r.conf)} confidence${r.recv ? ` (receiver \`${r.recv}\`)` : ''}`, text: lineOf(r.path, r.line)?.trim() });
     }
 
     // import and re-export statements that name a top-level definition (or a type's static owner)
@@ -406,10 +413,7 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
     if (top.length && builtins?.has(newName)) {
         const holders = new Set(top.map(s => s.path));
         for (const r of intel.store.all('SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.imported = ? AND i.local = ?', old, old)) holders.add(r.path);
-        for (const s of top) if (PACKAGE_SCOPED.has(s.lang)) {
-            const pkg = intel.store.get('SELECT package FROM files WHERE id = ?', s.file_id)?.package ?? null, dir = path.posix.dirname(s.path);
-            for (const f of intel.store.all('SELECT path, package FROM files WHERE lang = ?', s.lang)) if (s.lang === 'go' ? path.posix.dirname(f.path) === dir : pkg != null ? f.package === pkg : path.posix.dirname(f.path) === dir) holders.add(f.path);
-        }
+        for (const s of top) for (const p of packageFiles(intel, s)) holders.add(p);
         const kwarg = (l, at) => sym.lang === 'python' && /^\s*=(?!=)/.test(l.slice(at + newName.length)) && (l.slice(0, at).match(/\(/g) ?? []).length > (l.slice(0, at).match(/\)/g) ?? []).length;
         outer: for (const p of [...holders].sort()) {
             const lines = intel.fileLines(p) ?? [];
@@ -443,12 +447,16 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
         const dirs = [...new Set(famSyms.filter(s => s.lang === 'go').map(s => path.posix.dirname(s.path)))];
         if (dirs.length) for (const r of intel.store.all(`SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_dir IN (${qs(dirs)})`, ...dirs)) files.add(r.path);
         if (parentIds.length) for (const r of intel.store.all(`SELECT DISTINCT f.path FROM refs r JOIN files f ON f.id = r.file_id WHERE r.dst_id IN (${qs(parentIds)})`, ...parentIds)) files.add(r.path);
+        for (const s of famSyms) if (isTopLevel(s)) for (const p of packageFiles(intel, s)) files.add(p);
         const listed = new Set([...skipped, ...unbound.plausible, ...strings, ...unreadable].map(x => `${x.path}:${x.line}`));
         const oldRe = new RegExp(`(?<![\\w$])${escapeRegExp(old)}(?![\\w$])`, 'g');
-        // lines where the index does know what the name means: a reference bound (to it, or to another definition), a definition, an import
-        const known = (p) => new Set(intel.store.all(`SELECT r.line FROM refs r JOIN files f ON f.id = r.file_id WHERE f.path = ? AND r.name = ? AND r.dst_id IS NOT NULL
-            UNION SELECT s.name_line FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.name = ?
-            UNION SELECT i.line FROM imports i JOIN files f ON f.id = i.file_id WHERE f.path = ? AND (i.imported = ? OR i.local = ?)`, p, old, p, old, p, old, old).map(r => r.line));
+        // where the index does know what the name means: a reference bound (to it, or to another definition) or a definition, by the
+        // position of the name, since another use of it can stand on the same line; an import, by its line
+        const known = (p) => ({
+            at: new Set(intel.store.all(`SELECT r.line, r.col FROM refs r JOIN files f ON f.id = r.file_id WHERE f.path = ? AND r.name = ? AND r.dst_id IS NOT NULL
+                UNION SELECT s.name_line, s.name_col FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.name = ?`, p, old, p, old).map(r => `${r.line}:${r.col}`)),
+            imports: new Set(intel.store.all('SELECT i.line FROM imports i JOIN files f ON f.id = i.file_id WHERE f.path = ? AND (i.imported = ? OR i.local = ?)', p, old, old).map(r => r.line)),
+        });
         // a member called on some receiver (`x.get(…)`) is a call the index saw and judged: the unbound ones of note are listed above
         const memberCall = MEMBER.has(sym.kind) ? (l, at) => /(\.|\?\.|->)\s*$/.test(l.slice(0, at)) && /^\s*\(/.test(l.slice(at + old.length)) : () => false;
         const scan = [...files].sort();
@@ -461,10 +469,9 @@ export async function renameSymbol(intel, { symbol, newName, apply = false, minC
             for (let k = 0; k < lines.length && mentions.length < 20; k++) {
                 const l = lines[k];
                 if (!l.includes(old) || /^\s*(\/\/|#|\*|\/\*)/.test(l) || listed.has(`${p}:${k + 1}`)) continue;
-                const hit = [...l.matchAll(oldRe)].find(m => !edits.has(`${p}:${k + 1}:${m.index}`) && !inString(l, m.index) && !memberCall(l, m.index));
-                if (!hit) continue;
                 seen ??= known(p);
-                if (!seen.has(k + 1)) mentions.push({ path: p, line: k + 1, text: l.trim() });
+                const hit = [...l.matchAll(oldRe)].find(m => !edits.has(`${p}:${k + 1}:${m.index}`) && !inString(l, m.index) && !memberCall(l, m.index) && !seen.at.has(`${k + 1}:${m.index}`) && !seen.imports.has(k + 1));
+                if (hit) mentions.push({ path: p, line: k + 1, text: l.trim() });
             }
         }
     }

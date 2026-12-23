@@ -15,7 +15,7 @@ process.emitWarning = function (warning, ...rest) {
 };
 const { DatabaseSync } = await import('node:sqlite');
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -93,9 +93,13 @@ CREATE TABLE IF NOT EXISTS refs_unbound (
   recv TEXT,
   recv_type TEXT,
   argc INTEGER,
-  arg_types TEXT
+  arg_types TEXT,
+  -- Go: the interface from outside the repository the call goes through (net/http.Flusher), or '#id' of the type here that embeds
+  -- one; on an 'inherit' row, one that the type src_id satisfies
+  via TEXT
 );
 CREATE INDEX IF NOT EXISTS refs_unbound_file ON refs_unbound(file_id);
+CREATE INDEX IF NOT EXISTS refs_unbound_via ON refs_unbound(name) WHERE via IS NOT NULL;
 CREATE TABLE IF NOT EXISTS imports (
   file_id INTEGER NOT NULL,
   source TEXT,
@@ -184,20 +188,70 @@ export class Store {
         this.stmts = new Map();
         this.writes = new Map(); // write statements (see run)
         fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-        this.db = new DatabaseSync(dbPath);
-        this.#harden();
-        this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536; PRAGMA busy_timeout = 5000;');
-        const v = this.#schemaVersion();
-        if (v !== null && v !== SCHEMA_VERSION) {
-            // schema changed: rebuild from scratch (the index is a cache of the source tree)
+        this.#open();
+        if (this.#outdated()) {
+            // schema changed: rebuild from scratch (the index is a cache of the source tree). One process replaces the file,
+            // and another that came for the same looks again once it is its turn: the file there by then is the new one
             this.db.close();
-            for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch { /* none */ } }
-            this.db = new DatabaseSync(dbPath);
-            this.#harden();
-            this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536; PRAGMA busy_timeout = 5000;');
-        }
+            const free = this.#lock(5000);
+            try {
+                this.#open();
+                if (this.#outdated()) {
+                    this.db.close();
+                    for (const suffix of ['', '-wal', '-shm']) { try { fs.unlinkSync(dbPath + suffix); } catch { /* none */ } }
+                    this.#open();
+                }
+                this.#create();
+            } finally { free(); }
+        } else this.#create();
+    }
+
+    #open() {
+        this.db = new DatabaseSync(this.path);
+        // (the time to wait for another process comes first: the change of journal mode takes a lock too)
+        this.db.exec('PRAGMA busy_timeout = 5000;');
+        this.#harden();
+        this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536;');
+    }
+
+    #create() {
         this.db.exec(SCHEMA);
         this.setMeta('schema_version', String(SCHEMA_VERSION));
+    }
+
+    #outdated() { const v = this.#schemaVersion(); return v !== null && v !== SCHEMA_VERSION; }
+
+    /**
+     * The lock that lets one process at a time replace or update the index: a transaction on a database of its own beside it,
+     * which the system lets go of however the process that holds it ends. Returns what frees it, or null when it is taken; where
+     * there can be none (a folder that takes no locks) nothing is held, and an update still notices another (see Indexer).
+     */
+    #tryLock() {
+        if (this.path === ':memory:') return () => {};
+        try {
+            this.lockDb ??= new DatabaseSync(this.path + '-lock');
+            this.lockDb.exec('PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE');
+            return () => { try { this.lockDb.exec('ROLLBACK'); } catch { /* closed */ } };
+        } catch (e) { return /locked|busy/i.test(e.message) ? null : () => {}; }
+    }
+    #lock(maxMs) {
+        const until = Date.now() + maxMs, wait = new Int32Array(new SharedArrayBuffer(4));
+        for (;;) {
+            const free = this.#tryLock();
+            if (free) return free;
+            if (Date.now() > until) return () => {};
+            Atomics.wait(wait, 0, 0, 25);
+        }
+    }
+    /** The lock of an update, waited for without holding the process: past `maxMs` the update goes on without it. */
+    async lockUpdate(maxMs = 60_000) {
+        const until = Date.now() + maxMs;
+        for (;;) {
+            const free = this.#tryLock();
+            if (free) return free;
+            if (Date.now() > until) return () => {};
+            await new Promise(r => setTimeout(r, 25));
+        }
     }
 
     #schemaVersion() {
@@ -228,7 +282,7 @@ export class Store {
     }
 
     tx(fn) {
-        this.db.exec('BEGIN');
+        this.db.exec('BEGIN IMMEDIATE'); // (one that began as a read could not wait for another writer)
         try { const r = fn(); this.db.exec('COMMIT'); return r; }
         catch (e) { try { this.db.exec('ROLLBACK'); } catch { /* already rolled back */ } throw e; }
     }
@@ -258,5 +312,5 @@ export class Store {
     getMeta(key) { return this.get('SELECT value FROM meta WHERE key = ?', key)?.value ?? null; }
     setMeta(key, value) { this.run('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value); }
 
-    close() { try { this.db.close(); } catch { /* closed */ } }
+    close() { for (const db of [this.db, this.lockDb]) { try { db?.close(); } catch { /* closed */ } } }
 }

@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +33,8 @@ function startServer({ cwd, home, roots = null }) {
             const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
             if (msg.method === 'roots/list') {
                 asked.push(msg);
-                send({ jsonrpc: '2.0', id: msg.id, result: { roots: state.roots ?? [] } });
+                const answer = () => send({ jsonrpc: '2.0', id: msg.id, result: { roots: state.roots ?? [] } });
+                if (state.delay) setTimeout(answer, state.delay); else answer();
             } else if (pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
         }
     });
@@ -197,4 +198,102 @@ test('switching A -> B -> A while the first index of A still runs: one index per
         await new Promise(x => setTimeout(x, 500));
         assert.ok(!/UNIQUE constraint|indexing failed|not open|finalized/.test(srv.log()), srv.log());
     } finally { srv.close(); rmrf(big); }
+});
+
+const textOf = (r) => r.content[0].text;
+const untilText = async (srv, symbol, re, tries = 60) => {
+    let text = '';
+    for (let i = 0; i < tries && !re.test(text); i++) { text = textOf(await refsText(srv, symbol)); if (!re.test(text)) await new Promise(r => setTimeout(r, 100)); }
+    return text;
+};
+
+test('a client that answers roots/list late is followed: the folder it names is the one served', async () => {
+    // started in B, whose repository serves meanwhile; the client says A after 4 s
+    const srv = startServer({ cwd: repoB, home, roots: [{ uri: pathToFileURL(repoA).href }] });
+    srv.state.delay = 4000;
+    try {
+        await srv.handshake({ roots: { listChanged: true } });
+        assert.match(textOf(await refsText(srv, 'beta')), /References to beta/, 'until it answers, the working directory');
+        assert.match(await untilText(srv, 'alpha', /References to alpha \(function\) src\/a\.js:1/), /References to alpha/);
+    } finally { srv.close(); }
+    // started in the home directory: it says what it waits for, not that the client did not say
+    const lost = startServer({ cwd: home, home, roots: [{ uri: pathToFileURL(repoA).href }] });
+    lost.state.delay = 4000;
+    try {
+        await lost.handshake({ roots: { listChanged: true } });
+        const first = await refsText(lost, 'alpha');
+        assert.equal(first.isError, true);
+        assert.match(textOf(first), /has not said which folder is open/);
+        assert.match(await untilText(lost, 'alpha', /References to alpha/), /References to alpha/);
+    } finally { lost.close(); }
+});
+
+test('after the client changes its folders no call is answered from the previous repository', async () => {
+    const srv = startServer({ cwd: home, home, roots: [{ uri: pathToFileURL(repoA).href }] });
+    try {
+        await srv.handshake({ roots: { listChanged: true } });
+        assert.match(textOf(await refsText(srv, 'alpha')), /References to alpha/);
+        // (a) the call comes straight after the notification, while the client is still answering
+        srv.state.roots = [{ uri: pathToFileURL(repoB).href }];
+        srv.state.delay = 500;
+        srv.notify('notifications/roots/list_changed');
+        const at = await refsText(srv, 'beta');
+        assert.match(textOf(at), /References to beta/);
+        // (b) no usable folder any more: the message for that, not the old repository
+        srv.state.roots = [];
+        srv.state.delay = 0;
+        srv.notify('notifications/roots/list_changed');
+        const none = await refsText(srv, 'beta');
+        assert.equal(none.isError, true);
+        assert.match(textOf(none), /no project folder to index/);
+    } finally { srv.close(); }
+});
+
+test('a folder that cannot be opened says why, and is tried again by the next call', { skip: process.getuid?.() === 0 }, async () => {
+    const closed = fs.realpathSync(makeRepo({ 'c.py': 'def gamma():\n    return 3\n' }));
+    fs.chmodSync(closed, 0o555);
+    const srv = startServer({ cwd: closed, home });
+    try {
+        await srv.handshake({});
+        const bad = await refsText(srv, 'gamma');
+        assert.equal(bad.isError, true);
+        assert.doesNotMatch(textOf(bad), /no project folder to index/);
+        assert.match(textOf(bad), /could not be opened/);
+        fs.chmodSync(closed, 0o755);
+        assert.match(textOf(await refsText(srv, 'gamma')), /References to gamma/);
+    } finally { srv.close(); fs.chmodSync(closed, 0o755); rmrf(closed); }
+});
+
+test('hooks and the daemon never serve the home directory: the folder of the session is served instead', async () => {
+    const { hookRoot } = await import('../src/cli/hook.mjs');
+    const plugin = await import('../integrations/claude-code-local/hooks/gi-hook.mjs');
+    const h = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gi-home-')));
+    const was = process.env.HOME;
+    try {
+        process.env.HOME = h;
+        const proj = path.join(h, 'proj');
+        fs.mkdirSync(proj);
+        // a session in the home directory, which is no repository: nothing to serve
+        assert.equal(hookRoot(null, h), null);
+        assert.equal(plugin.sessionRoot(h), null);
+        // the home directory is a repository (dotfiles) and the session is in a folder without one: that folder
+        fs.mkdirSync(path.join(h, '.git'));
+        assert.equal(hookRoot(null, h), null);
+        assert.equal(hookRoot(null, proj), proj);
+        assert.equal(plugin.sessionRoot(proj), proj);
+        assert.equal(hookRoot(h, proj), null, 'named with --repo, it is still the home directory');
+        // a repository of its own inside it is served as itself
+        fs.mkdirSync(path.join(proj, '.git'));
+        assert.equal(hookRoot(null, path.join(proj, 'src')), proj);
+        assert.equal(plugin.sessionRoot(path.join(proj, 'src')), proj);
+        // end to end: the hook leaves nothing in the home directory, and the daemon does not start there
+        fs.rmSync(path.join(proj, '.git'), { recursive: true });
+        const env = { ...process.env, HOME: h, USERPROFILE: h };
+        delete env.GRAPH_INDEXER_RESIDENT;
+        const hook = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { input: JSON.stringify({ cwd: h, session_id: `home-${process.pid}`, source: 'startup' }), env, encoding: 'utf8', timeout: 20_000 });
+        assert.equal(hook.status, 0);
+        const daemon = spawnSync(process.execPath, [BIN, 'daemon', '--repo', h], { env, encoding: 'utf8', timeout: 20_000 });
+        assert.equal(daemon.status, 0);
+        assert.ok(!fs.existsSync(path.join(h, '.graph-indexer')), 'nothing is written in the home directory');
+    } finally { process.env.HOME = was; rmrf(h); }
 });

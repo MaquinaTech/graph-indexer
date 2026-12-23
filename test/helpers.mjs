@@ -59,3 +59,31 @@ export function fillerCommits(root, n) {
     git(s, 'fast-import', '--quiet');
     git('', 'reset', '-q', '--hard');
 }
+
+/**
+ * The uses of a repository's definitions, written beside the code: a line that uses `Item.on` ends in `//= Item.on` (`#=` in
+ * Python). Every definition named in a mark, or in `unused`, must be found used on the marked lines and on no other. A name
+ * declared in several files is written with its file: `b/decoy.ts:Item.on`.
+ */
+export async function checkUses(t, files, { unused = [], family = false } = {}) {
+    const { CodeIntel } = await import('../src/query/intel.mjs');
+    const root = makeRepo(files);
+    const intel = new CodeIntel({ root });
+    await intel.open();
+    t.after(() => { intel.close(); rmrf(root); });
+    const want = new Map(unused.map(d => [d, []]));
+    for (const [file, text] of Object.entries(files)) text.split('\n').forEach((l, i) => {
+        for (const d of /(?:\/\/|#)= (.+)$/.exec(l)?.[1].trim().split(/\s+/) ?? []) (want.get(d) ?? want.set(d, []).get(d)).push(`${file}:${i + 1}`);
+    });
+    const wrong = [];
+    for (const [d, lines] of want) {
+        const colon = d.lastIndexOf(':'), file = colon > 0 ? d.slice(0, colon) : null, qname = d.slice(colon + 1);
+        const found = intel.store.all('SELECT s.id, f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.qname = ?', qname).filter(s => !file || s.path === file);
+        if (!found.length) { wrong.push(`${d}: no such definition`); continue; }
+        const got = new Set(found.flatMap(s => [...intel.references(s.id, { family }).groups.values()].flat().filter(r => r.kind !== 'import').map(r => `${r.path}:${r.line}`)));
+        const missing = lines.filter(l => !got.has(l)), extra = [...got].filter(l => !lines.includes(l));
+        if (missing.length || extra.length) wrong.push(`${d}:${missing.length ? ' missing ' + missing.join(' ') : ''}${extra.length ? ' extra ' + extra.join(' ') : ''}`);
+    }
+    if (wrong.length) throw new Error('uses that differ from the marks\n  ' + wrong.join('\n  '));
+    return { root, intel };
+}

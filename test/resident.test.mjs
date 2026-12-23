@@ -122,3 +122,39 @@ test('OpenCode/Kilo Code plugin: maps tool calls to the hook and appends the res
         assert.deepEqual(await GraphIndexer({ directory: root }), {}, 'registers once when loaded from two directories');
     } finally { delete globalThis.__graphIndexerPlugin; rmrf(root); }
 });
+
+test('askResident says when a resident it reached did not answer in time, and not when there was none', { skip: process.platform === 'win32' }, async () => {
+    const root = makeRepo({ 'a.js': 'export const a = 1;\n' }, { git: false });
+    const net = await import('node:net');
+    try {
+        const none = {};
+        assert.equal(await askResident(root, { op: 'ping' }, { version: 'v1', totalMs: 200, outcome: none }), null);
+        assert.equal(none.timedOut, undefined);
+        const file = socketPath(root);
+        fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+        const silent = net.createServer(() => {});
+        await new Promise(r => silent.listen(file, r));
+        try {
+            const slow = {};
+            assert.equal(await askResident(root, { op: 'hook' }, { version: 'v1', totalMs: 300, outcome: slow }), null);
+            assert.equal(slow.timedOut, true);
+        } finally { silent.close(); }
+    } finally { rmrf(root); }
+});
+
+test('a CLI query asked while the first index is being built waits for it and does not say "no such symbol"', { skip: process.platform === 'win32' }, async () => {
+    const files = {};
+    for (let i = 0; i < 3000; i++) files[`src/m${i}.js`] = `function f${i}(a) { return a + ${i}; }\nfunction g${i}() { return f${i}(1); }\n`;
+    files['src/alpha.js'] = 'function alpha() { return 1; }\nfunction useAlpha() { return alpha(); }\n';
+    const root = makeRepo(files);
+    const server = spawn(process.execPath, [BIN, 'serve', '--repo', root], { stdio: ['pipe', 'ignore', 'ignore'] });
+    try {
+        const file = socketPath(root);
+        for (let i = 0; i < 200 && !(fs.existsSync(file) && (await askResident(root, { op: 'ping' }, { version: VERSION }))); i++) await sleep(25);
+        assert.ok(await askResident(root, { op: 'ping' }, { version: VERSION }), 'the server answers on its socket');
+        const r = spawnSync(process.execPath, [BIN, 'symbol', 'alpha', '--repo', root], { encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: 'require' } });
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stdout, /alpha/);
+        assert.doesNotMatch(r.stdout, /No symbol|not found/i);
+    } finally { server.kill(); await sleep(200); rmrf(root); }
+});

@@ -494,3 +494,119 @@ test('Go: a call of a builtin is not a reference of the method of that name the 
         assert.deepEqual(calls, ['8:min:min', '8:len:queue.len'], JSON.stringify(calls));
     } finally { it.close(); rmrf(repo); }
 });
+
+test('Go: a struct that embeds a type of another package may have from it what an interface takes from the standard library', async () => {
+    const repo = makeRepo({
+        'go.mod': 'module example.com/w\n\ngo 1.21\n',
+        'w.go': [
+            'package w',                                             // 1
+            '',
+            'import (',
+            '\t"bytes"',
+            '\t"io"',                                                // 5
+            '\t"sync"',
+            ')',
+            '',
+            'type WriteSyncer interface {',                          // 9
+            '\tio.Writer',
+            '\tSync() error',                                        // 11
+            '}',
+            '',
+            'type Buffer struct{ bytes.Buffer }',                    // 14
+            '',
+            'func (b *Buffer) Sync() error { return nil }',          // 16
+            '',
+            'type Outer struct{ Buffer }',                           // 18
+            '',
+            'type Plain struct{ n int }',                            // 20
+            '',
+            'func (p *Plain) Sync() error { return nil }',           // 22
+            '',
+            'type Locked struct{ sync.Mutex }',                      // 24
+            '',
+            'func (l *Locked) Sync() error { return nil }',          // 26
+            '',
+            'func use(w WriteSyncer) { w.Sync() }',                  // 28
+            '',
+        ].join('\n'),
+    });
+    const it = new CodeIntel({ root: repo });
+    await it.open();
+    try {
+        // Plain embeds nothing and Locked a Mutex, whose methods are known: neither has a Write
+        const impls = it.store.all("SELECT s.name FROM refs r JOIN symbols s ON s.id = r.src_id WHERE r.kind = 'inherit' AND r.recv_type = '~structural' ORDER BY 1").map(r => r.name);
+        assert.deepEqual(impls, ['Buffer', 'Outer']);
+        const sync = it.store.get("SELECT s.id FROM symbols s WHERE s.qname = 'Buffer.Sync'");
+        assert.deepEqual([...it.references(sync.id).groups.values()].flat().map(r => r.line), [28]);
+    } finally { it.close(); rmrf(repo); }
+});
+
+test('Go: with no go.mod, or one that quotes its path, a package of the repository is not held as outside it', async () => {
+    const files = {
+        'cmd/m.go': [
+            'package main',                                          // 1
+            '',
+            'import (',
+            '\t"github.com/me/proj/store"',
+            '\t"github.com/other/dep"',                              // 5
+            ')',
+            '',
+            'type app struct{ db *store.DB }',                       // 8
+            '',
+            'func main() {',
+            '\tdb, _ := store.Open()',                               // 11
+            '\tdb.Vacuum()',
+            '\ta := app{}',
+            '\ta.db.Vacuum()',                                       // 14
+            '\tdep.Vacuum()',                                        // 15
+            '}',
+            '',
+        ].join('\n'),
+        'store/s.go': 'package store\n\ntype DB struct{}\n\nfunc Open() (*DB, error) { return nil, nil }\n\nfunc (d *DB) Vacuum() {}\n',
+    };
+    const calls = async (extra) => {
+        const repo = makeRepo({ ...files, ...extra });
+        const it = new CodeIntel({ root: repo });
+        await it.open();
+        try {
+            const s = it.store.get("SELECT s.id FROM symbols s WHERE s.qname = 'DB.Vacuum'");
+            const refs = [...it.references(s.id).groups.values()].flat();
+            return { bound: refs.map(r => r.line), sure: refs.every(r => r.conf >= 0.8), outside: it.store.all("SELECT line FROM refs WHERE name = 'Vacuum' AND recv_type = '~external' ORDER BY line").map(r => r.line) };
+        } finally { it.close(); rmrf(repo); }
+    };
+    assert.deepEqual((await calls({ 'go.mod': 'module "github.com/me/proj"\n' })).bound, [12, 14]);
+    const bare = await calls({});
+    assert.deepEqual(bare.bound, [12, 14]);
+    assert.equal(bare.sure, false, 'which path the repository has is not known: a guess, and said to be one');
+});
+
+test('Go: an element of a slice reached through a pointer has its type, also in a variable named like it', async () => {
+    const repo = makeRepo({
+        'go.mod': 'module example.com/n\n\ngo 1.21\n',
+        'n.go': [
+            'package n',                                             // 1
+            '',
+            'type node struct{ count int }',                         // 3
+            '',
+            'type other struct{ count int }',                        // 5
+            '',
+            'func walk(xs *[]node, p *node) int {',                  // 7
+            '\tnode := (*xs)[0]',
+            '\ttotal := node.count',                                 // 9
+            '\tfor _, n := range *xs {',
+            '\t\ttotal += n.count',                                  // 11
+            '\t}',
+            '\tq := *p',
+            '\treturn total + (*p).count + q.count',                 // 14
+            '}',
+            '',
+        ].join('\n'),
+    });
+    const it = new CodeIntel({ root: repo });
+    await it.open();
+    try {
+        const lines = (q) => [...it.references(it.store.get('SELECT id FROM symbols WHERE qname = ?', q).id).groups.values()].flat().map(r => r.line).sort((a, b) => a - b);
+        assert.deepEqual(lines('node.count'), [9, 11, 14, 14]);
+        assert.deepEqual(lines('other.count'), []);
+    } finally { it.close(); rmrf(repo); }
+});

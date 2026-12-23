@@ -54,12 +54,12 @@ test('outline renders a file and a repository map within budget', async () => {
 
 test('a map leaves no file out when they all fit: each with its main definitions, tests and documentation counted', async () => {
     assert.equal(await callTool(intel, 'outline', {}), [
-        'Repository map: every file that holds code, with its main definitions (1 test file is left out)',
+        'Repository map: every indexed file that holds code, with its main definitions (1 test file is left out)',
         'examples/demo.ts: verifyTokenDemo',
         'src/auth/jwt.ts: verifyToken, checkSignature, isExpired', // what the file gives to others first; equals as written
         'src/http/retry.ts: withRetry, sleep',
     ].join('\n'));
-    assert.equal(await callTool(intel, 'outline', { path: 'src/http/' }), 'Map of src/http/: every file that holds code, with its main definitions (1 test file is left out)\nsrc/http/retry.ts: withRetry, sleep');
+    assert.equal(await callTool(intel, 'outline', { path: 'src/http/' }), 'Map of src/http/: every indexed file that holds code, with its main definitions (1 test file is left out)\nsrc/http/retry.ts: withRetry, sleep');
     // around a focus the map is still the most central symbols, with their signatures
     assert.match(await callTool(intel, 'outline', { focus: 'retry with backoff' }), /most central symbols first, focused on "retry with backoff"\nsrc\/http\/retry\.ts\n +2 async function withRetry<T>/);
 
@@ -75,7 +75,7 @@ test('a map leaves no file out when they all fit: each with its main definitions
         await other.open();
         const map = await callTool(other, 'outline', { max_tokens: 120 });
         const lines = map.split('\n');
-        assert.equal(lines[0], 'Repository map: every file that holds code, with its main definitions (1 test file and 2 documentation files are left out)');
+        assert.equal(lines[0], 'Repository map: every indexed file that holds code, with its main definitions (1 test file and 2 documentation files are left out)');
         assert.deepEqual(lines.slice(1).map(l => l.split(':')[0]), ['src/auth/login.js', 'src/authz/policy.js', 'src/store/empty.js', 'src/store/rows.js']);
         assert.ok(map.length <= 120 * 4, String(map.length));
         // the budget is spent in rounds: no file has two names more than another that had as many to give
@@ -116,7 +116,7 @@ test('a map by directory when the files do not all fit: where every file is, the
     const map = async (args) => { const it = new CodeIntel({ root: root4 }); try { await it.open(); return await callTool(it, 'outline', args); } finally { it.close(); } };
     try {
         // every file fits: the map of every file, as before
-        assert.match(await map({ max_tokens: 300 }), /^Repository map: every file that holds code/);
+        assert.match(await map({ max_tokens: 300 }), /^Repository map: every indexed file that holds code/);
         // they do not: a line per directory, the directories that only lead to `org/acme` written as one name; what
         // other files use comes first (Engine, which the server and a test use, then Clock, which Engine does)
         const wide = await map({ max_tokens: 150 });

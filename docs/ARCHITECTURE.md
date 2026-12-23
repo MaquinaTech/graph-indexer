@@ -202,9 +202,14 @@ Updates run one after the other (`Indexer.#serial`): tool calls arrive while ano
 syncing, and two updates interleaved at their awaits would write the same file twice. A call
 waits for the update in flight before it answers. From its first write to its last an update
 holds a mark in the store (`resolve_pending`); a run that stops half way is made good by the
-next one, which resolves every reference and every import again. And when another process has
-written the store (the edit hook opens its own index when the resident does not answer in time;
-SQLite's `data_version` tells), the state held in memory is read again before anything else.
+next one, which resolves every reference and every import again.
+
+Several processes share one index: a server, the hooks of a session, a command in a terminal.
+They take turns too: an update holds a lock (a transaction on `index.db-lock`, which the system
+lets go of however the process ends), and so does replacing an index of another schema. When
+another process has written the store, SQLite's `data_version` tells, and the state held in
+memory is read again before anything else; if it wrote during an update all the same (one that
+gave up waiting for the lock), the mark stays and the next update resolves everything.
 
 A path handed over on its own — by the file watcher, by a tool that edited a file — goes through
 what a full discovery would have applied to it: a directory stands for the files the index holds
@@ -359,8 +364,15 @@ would otherwise read the hook's). The walk ends at fixed amounts of what it read
 re-maps, and what it holds in memory is bounded by what the index holds. The clock is a last
 resort: a walk it stops holds the newest commits and is stored as it is. A file that changed while
 the history was read (an editor, a checkout under way) gets no words from that walk, and the
-history is read once more at the next sync. It is brought up to date by a full sync after HEAD
-moves, and `GI_HISTORY=0` turns it off.
+history is read once more at the next sync. A history that could not be read is tried again ten
+minutes later. `GI_HISTORY=0` turns it off.
+
+It is read again once HEAD has moved, by whoever has the time: `index` and `init` before they
+end, a command that answers from it (search, impact) before it answers, and a process that stays
+(the server, the resident) after it has answered, while updates go on. A hook, which has a few
+seconds, leaves it to the others. So this is the one kind of evidence an updated index may hold
+differently from a fresh one: it follows HEAD and not the working tree, and a function or a file
+renamed and not yet committed has no words until the commit.
 
 The walk also records which focused commits changed which callable. `change_impact` reads it for
 the functions past commits changed together with the ones asked about, wherever they are: each

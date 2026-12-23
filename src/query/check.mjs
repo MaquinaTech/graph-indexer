@@ -129,6 +129,8 @@ function defNodeAt(tree, s) {
     let best = null;
     for (let g = 0; n && g < 12; g++, n = n.parent) {
         if (n.startPosition.row !== s.startLine - 1 || n.startPosition.column !== s.startCol) { if (best) break; continue; }
+        // a class whose only member is this method has a block or body with the very same range: not the definition
+        if (/^(block|body_statement|module|program|source_file)$/.test(n.type)) break;
         if (n.endPosition.row === s.endLine - 1) best = n;
     }
     return best;
@@ -374,7 +376,10 @@ function throughClass(intel, { recv, recv_type: recvType }) {
     return (Map.prototype.get.call(intel.ix.table.byName, last) ?? []).some(id => TYPE_KINDS.has(intel.ix.table.sym(id)?.kind));
 }
 
-export async function checkChanges(intel, { base = 'HEAD', files = null, tests = true, byName = false } = {}) {
+export async function checkChanges(intel, { base = 'HEAD', files = null, tests = true, byName = false, complete = false } = {}) {
+    // the text an agent reads looks up at most 40 changed signatures and 30 removed definitions; `complete` (the machine
+    // formats, read by a gate) looks up all of them
+    const maxSigs = complete ? Infinity : 40, maxRemoved = complete ? Infinity : 30;
     const root = intel.root;
     if (!isRevision(base)) return { error: `Not a git revision: ${base}` };
     lastGitError = '';
@@ -388,7 +393,9 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     await intel.ensureFresh();
     await intel.ix.syncPaths([...changed].flatMap(([p, info]) => (info.was ? [info.was, p] : [p])));
     const targets = [...changed.keys()].filter(f => specForPath(f) && (!files || files.some(x => f === x || f.startsWith(x.replace(/\/?$/, '/')))));
-    const report = { base, files: targets.length, syntax: [], arity: [], imports: [], removed: [], untouched: [], loose: [], changed: [], family: [], maybeRemoved: [], sigChanged: [], inherited: [], tests: [], commands: [], byName: [], byNameCommands: [], cases: [], casesTotal: 0, caseCommands: [], notes: [] };
+    const report = { base, files: targets.length, syntax: [], arity: [], imports: [], removed: [], untouched: [], loose: [], changed: [], family: [], maybeRemoved: [], sigChanged: [], inherited: [], tests: [], commands: [], byName: [], byNameCommands: [], cases: [], casesTotal: 0, caseCommands: [], notes: [], unlooked: [] };
+    /** Something of the change that nobody looked at: a note, and what a gate must not pass over. */
+    const unlooked = (note) => { report.notes.push(note); report.unlooked.push(note); };
     if (!targets.length) return report;
     // callers only need a syntax tree; definitions (changed files, callees) also need symbols + arities
     const treeCache = new Map(), symCache = new Map();
@@ -428,7 +435,7 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         const cur = info.status === 'D' ? null : await analysed(rel);
         // either side unreadable: its definitions are not compared (they would all look removed)
         if (baseA === undefined || unparsable.has(rel)) {
-            report.notes.push(`${rel} could not be parsed (given up: pathological syntax); its definitions were not compared`);
+            unlooked(`${rel} could not be parsed (given up: pathological syntax); its definitions were not compared`);
             continue;
         }
         if (cur) {
@@ -474,11 +481,11 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
         baseTree.delete();
     }
 
-    if (changedSigs.length > 40) report.notes.push(`${changedSigs.length - 40} more definitions changed their parameters and were not checked against their call sites: ${changedSigs.slice(40, 46).map(c => c.qname).join(', ')}${changedSigs.length > 46 ? ', …' : ''} (narrow with files)`);
-    if (removedSyms.length > 30) report.notes.push(`${removedSyms.length - 30} more definitions were removed or renamed and were not looked up: ${removedSyms.slice(30, 36).map(c => c.qname).join(', ')}${removedSyms.length > 36 ? ', …' : ''} (narrow with files)`);
+    if (changedSigs.length > maxSigs) unlooked(`${changedSigs.length - maxSigs} more definitions changed their parameters and were not checked against their call sites: ${changedSigs.slice(maxSigs, maxSigs + 6).map(c => c.qname).join(', ')}${changedSigs.length > maxSigs + 6 ? ', …' : ''} (narrow with files)`);
+    if (removedSyms.length > maxRemoved) unlooked(`${removedSyms.length - maxRemoved} more definitions were removed or renamed and were not looked up: ${removedSyms.slice(maxRemoved, maxRemoved + 6).map(c => c.qname).join(', ')}${removedSyms.length > maxRemoved + 6 ? ', …' : ''} (narrow with files)`);
     // ── call sites of changed signatures ────────────────────────────────────────
     const seen = new Set();
-    for (const c of changedSigs.slice(0, 40)) {
+    for (const c of changedSigs.slice(0, maxSigs)) {
         const rows = intel.store.all(`SELECT s.id, s.parent_id, s.is_static FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.qname = ? AND s.kind = ?`, c.path, c.qname, c.kind);
         if (!rows.length) continue;
         const ids = rows.map(r => r.id);
@@ -593,8 +600,8 @@ export async function checkChanges(intel, { base = 'HEAD', files = null, tests =
     }
 
     // ── removed or renamed definitions still in use ─────────────────────────────
-    const { uses: stillBound, family: removedFamily } = usesOfRemoved(intel, removedSyms.slice(0, 30), changed);
-    for (const s of removedSyms.slice(0, 30)) {
+    const { uses: stillBound, family: removedFamily } = usesOfRemoved(intel, removedSyms.slice(0, maxRemoved), changed);
+    for (const s of removedSyms.slice(0, maxRemoved)) {
         const owner = s.owner ?? (s.qname.includes('.') ? s.qname.split('.').slice(-2, -1)[0] : null);
         // calls only the name ties to a removed member: on a receiver whose type the index does not
         // know, in a file that names the member's type. A removed top-level name has no such

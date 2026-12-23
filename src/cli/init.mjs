@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot } from '../util/paths.mjs';
+import { tooBroad } from '../mcp/roots.mjs';
 import { HELPER_NAME, claudeAgentFile } from './helper.mjs';
 
 const BLOCK_START = '<!-- graph-indexer:start -->';
@@ -52,10 +53,12 @@ const AGENTS = {
  * A text file of the repository init reads before it edits it. Only a regular file up to 4 MB: a
  * committed `CLAUDE.md` linked to /dev/zero or a FIFO would otherwise hang init or fill memory.
  */
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 function readRegular(file) {
     const st = fs.statSync(file);
     if (!st.isFile() || st.size > 4_000_000) throw new Error(`${file} is not a regular file of at most 4 MB; not read`);
-    return fs.readFileSync(file, 'utf8');
+    // a file in another encoding would be written back with its text changed: it is left alone
+    try { return UTF8.decode(fs.readFileSync(file)); } catch { throw new Error(`${path.basename(file)} is not UTF-8 text; left as it is`); }
 }
 
 function readJson(p) {
@@ -216,14 +219,13 @@ function writeOpenCodePlugin(repo, local, dryRun) {
 function upsertClaudeHooks(repo, local, dryRun) {
     const rel = '.claude/settings.json', file = path.join(repo, rel);
     const cmd = cliCommand(local);
-    const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@\d+)? hook /.test(h?.command ?? '');
+    const ours = (h) => /graph-indexer(\.mjs|\.cmd)?"?(@[\w.^~-]+)? hook /.test(h?.command ?? '');
     const want = {
         SessionStart: { hooks: [{ type: 'command', command: `${cmd} hook session-start`, timeout: 10 }] },
         Stop: { hooks: [{ type: 'command', command: `${cmd} hook stop`, timeout: 10 }] },
     };
     // a file that is not what this expects is the user's to edit: never written over
     const byHand = (why) => `Claude Code hooks: ${rel} ${why}, so it was left as is; add under "hooks": ${JSON.stringify(Object.fromEntries(Object.entries(want).map(([k, v]) => [k, [v]])))}`;
-    const plain = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
     let cfg = {};
     if (fs.existsSync(file)) {
         const raw = readRegular(file);
@@ -263,8 +265,43 @@ function upsertClaudeHelper(repo, dryRun) {
     return `Claude Code: structural helper ${have == null ? 'written to' : 'updated in'} ${rel} (a sub-agent on a small model that answers call-site, caller, subclass and impact questions from the index)`;
 }
 
+const plain = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
+
+/**
+ * The server entry to write where `have` is already there: our command and version, and whatever the user added to it
+ * (arguments after `serve`, `env`, a disabled state, other keys) as it was.
+ */
+function mergeEntry(have, want, agent) {
+    if (!plain(have)) return want;
+    const argvKey = agent.opencode ? 'command' : 'args';
+    const argv = (e) => (agent.opencode ? e.command : e.args);
+    const mine = argv(want), theirs = Array.isArray(argv(have)) ? argv(have) : null;
+    const merged = { ...have };
+    const at = mine.indexOf('serve'), had = theirs ? theirs.indexOf('serve') : -1;
+    if (had < 0) merged[argvKey] = mine;
+    else {
+        const extras = theirs.slice(had + 1), ours = mine.slice(at + 1), i = ours.indexOf('--repo');
+        // (the folder of the workspace stays, unless the user named another)
+        merged[argvKey] = [...mine.slice(0, at + 1), ...extras, ...(i >= 0 && !extras.includes('--repo') ? ours.slice(i, i + 2) : [])];
+    }
+    if (!agent.opencode) merged.command = want.command;
+    for (const k of Object.keys(want)) if (!(k in merged)) merged[k] = want[k];
+    return merged;
+}
+
 export async function runInit({ opt, flag, repo: repoArg = null }) {
-    const repo = path.resolve(repoArg ?? opt('--repo') ?? findRepoRoot(process.cwd()));
+    const named = repoArg ?? opt('--repo');
+    let repo = path.resolve(named ?? findRepoRoot(process.cwd()));
+    if (!named && tooBroad(repo)) {
+        // never the home directory by itself (a dotfiles repository there makes it the repository around a project's folder)
+        const here = path.resolve(process.cwd());
+        if (tooBroad(here)) {
+            process.stderr.write(`graph-indexer init: ${here} is the home directory or above it, which is never a project. Run it inside a project folder, or name this one on purpose with --repo.\n`);
+            process.exitCode = 1;
+            return;
+        }
+        repo = here;
+    }
     const dryRun = flag('--dry-run');
     const local = flag('--local');
     const hooks = !flag('--no-hooks');
@@ -275,59 +312,78 @@ export async function runInit({ opt, flag, repo: repoArg = null }) {
     const all = flag('--all');
     const agentList = opt('--agents');
     let chosen;
-    if (agentList) chosen = agentList.split(',').map(s => s.trim()).filter(k => AGENTS[k]);
+    if (agentList) {
+        chosen = agentList.split(',').map(s => s.trim()).filter(Boolean);
+        const unknown = chosen.filter(k => !Object.hasOwn(AGENTS, k));
+        if (unknown.length || !chosen.length) {
+            process.stderr.write(`graph-indexer init: unknown agent${unknown.length > 1 ? 's' : ''} ${unknown.join(', ') || '(none given)'}. The known ones: ${Object.keys(AGENTS).join(', ')}.\n`);
+            process.exitCode = 2;
+            return;
+        }
+    }
     else if (all) chosen = Object.keys(AGENTS);
     else {
         chosen = Object.entries(AGENTS).filter(([, a]) => a.detect.some(d => fs.existsSync(path.join(repo, d)))).map(([k]) => k);
         if (!chosen.length) chosen = ['claude'];
     }
     const report = [];
+    // a step that cannot be done is reported and the rest goes on; the exit code says there was one
+    let failed = false;
+    const step = (label, fn) => { try { const r = fn(); if (r) report.push(r); } catch (e) { failed = true; report.push(`${label}: NOT DONE, ${e.message}`); } };
     for (const key of chosen) {
         const a = AGENTS[key];
-        if (a.file) {
-            const rel = configFile(a, repo);
-            const file = path.join(repo, rel);
-            const raw = fs.existsSync(file) ? readRegular(file) : null;
-            const entry = serverEntry(a, { local });
-            // never rewrite a file whose comments or JSONC syntax a JSON round trip would lose
-            const cfg = raw == null ? {} : readJson(file);
-            if (!cfg || /^\s*\/\/|\/\*/m.test(raw ?? '')) {
-                const already = JSON.stringify(cfg?.[a.key]?.['graph-indexer'] ?? null) === JSON.stringify(entry);
-                report.push(already ? `${a.label}: already configured ${rel}`
-                    : `${a.label}: ${rel} has comments or is not plain JSON, so it was left as is; add under "${a.key}": "graph-indexer": ${JSON.stringify(entry)}`);
-                continue;
+        step(a.label, () => {
+            if (a.file) {
+                const rel = configFile(a, repo);
+                const file = path.join(repo, rel);
+                const raw = fs.existsSync(file) ? readRegular(file) : null;
+                const entry = serverEntry(a, { local });
+                // never rewrite a file whose comments or JSONC syntax a JSON round trip would lose, nor one that is not
+                // a config of this agent (a list, a `"mcpServers": "x"`)
+                const cfg = raw == null ? {} : readJson(file);
+                const odd = cfg && (!plain(cfg) || (cfg[a.key] !== undefined && !plain(cfg[a.key])));
+                if (!cfg || odd || /^\s*\/\/|\/\*/m.test(raw ?? '')) {
+                    const have = plain(cfg) && plain(cfg[a.key]) ? cfg[a.key]['graph-indexer'] : undefined;
+                    const already = have !== undefined && JSON.stringify(have) === JSON.stringify(mergeEntry(have, entry, a));
+                    return already ? `${a.label}: already configured ${rel}`
+                        : `${a.label}: ${rel} ${odd ? `is not as ${a.label} writes it` : 'has comments or is not plain JSON'}, so it was left as is; add under "${a.key}": "graph-indexer": ${JSON.stringify(entry)}`;
+                }
+                cfg[a.key] ??= {};
+                const have = cfg[a.key]['graph-indexer'];
+                const before = JSON.stringify(have ?? null);
+                const next = mergeEntry(have, entry, a);
+                cfg[a.key]['graph-indexer'] = next;
+                const changed = before !== JSON.stringify(next);
+                if (changed && !dryRun) writeInRepo(repo, file, JSON.stringify(cfg, null, 2) + '\n');
+                return `${a.label}: ${changed ? (before === 'null' ? 'added' : 'updated') : 'already configured'} ${rel}`;
             }
-            cfg[a.key] ??= {};
-            const before = JSON.stringify(cfg[a.key]['graph-indexer'] ?? null);
-            cfg[a.key]['graph-indexer'] = entry;
-            const changed = before !== JSON.stringify(entry);
-            if (changed && !dryRun) {
-                writeInRepo(repo, file, JSON.stringify(cfg, null, 2) + '\n');
+            if (key === 'codex') {
+                const entry = serverEntry(a, { local });
+                return `Codex CLI: add to ~/.codex/config.toml →\n  [mcp_servers.graph-indexer]\n  command = "${entry.command}"\n  args = ${JSON.stringify(entry.args)}\n  cwd = "${repo}"`;
             }
-            report.push(`${a.label}: ${changed ? (before === 'null' ? 'added' : 'updated') : 'already configured'} ${rel}`);
-        } else if (key === 'codex') {
-            const entry = serverEntry(a, { local });
-            report.push(`Codex CLI: add to ~/.codex/config.toml →\n  [mcp_servers.graph-indexer]\n  command = "${entry.command}"\n  args = ${JSON.stringify(entry.args)}\n  cwd = "${repo}"`);
-        } else if (key === 'devin') {
-            const entry = serverEntry(a, { local });
-            report.push(`Devin: reads AGENTS.md${hooks ? ' and the Claude Code hooks in .claude/settings.json' : ''}; add the MCP server in Devin's MCP settings → command "${entry.command}", args ${JSON.stringify([...entry.args, '--repo', repo])}`);
-        }
+            if (key === 'devin') {
+                const entry = serverEntry(a, { local });
+                return `Devin: reads AGENTS.md${hooks ? ' and the Claude Code hooks in .claude/settings.json' : ''}; add the MCP server in Devin's MCP settings → command "${entry.command}", args ${JSON.stringify([...entry.args, '--repo', repo])}`;
+            }
+        });
     }
-    if (!noHelper && chosen.includes('claude')) report.push(upsertClaudeHelper(repo, dryRun));
+    if (!noHelper && chosen.includes('claude')) step('Claude Code helper', () => upsertClaudeHelper(repo, dryRun));
     // Devin Desktop/CLI, Copilot CLI and Cursor also run the Claude Code hooks in .claude/settings.json
-    if (hooks && (chosen.includes('claude') || chosen.includes('devin'))) report.push(upsertClaudeHooks(repo, local, dryRun));
-    if (asked && chosen.includes('opencode')) report.push(writeOpenCodePlugin(repo, local, dryRun));
+    if (hooks && (chosen.includes('claude') || chosen.includes('devin'))) step('Claude Code hooks', () => upsertClaudeHooks(repo, local, dryRun));
+    if (asked && chosen.includes('opencode')) step('OpenCode / Kilo Code plugin', () => writeOpenCodePlugin(repo, local, dryRun));
     if (!noInstructions) {
         const targets = [...new Set(chosen.map(k => AGENTS[k].instructions))].sort(); // AGENTS.md before the CLAUDE.md that may import it
-        for (const t of targets) report.push(`${t}: ${upsertBlock(repo, t, local, dryRun)} graph-indexer instructions block`);
+        for (const t of targets) step(t, () => `${t}: ${upsertBlock(repo, t, local, dryRun)} graph-indexer instructions block`);
     }
     // keep the index out of version control
-    const gi = path.join(repo, '.gitignore');
-    const giText = fs.existsSync(gi) ? readRegular(gi) : '';
-    if (!/^\/?\.graph-indexer\/?$/m.test(giText)) {
+    step('.gitignore', () => {
+        const gi = path.join(repo, '.gitignore');
+        const giText = fs.existsSync(gi) ? readRegular(gi) : '';
+        if (/^\/?\.graph-indexer\/?$/m.test(giText)) return null;
         if (!dryRun) writeInRepo(repo, gi, (giText.trimEnd() ? giText.trimEnd() + '\n' : '') + '.graph-indexer/\n');
-        report.push('.gitignore: added .graph-indexer/');
-    }
+        return '.gitignore: added .graph-indexer/';
+    });
+    if (failed) process.exitCode = 1;
     process.stdout.write(`graph-indexer init ${dryRun ? '(dry run) ' : ''}in ${repo}\n  ${report.join('\n  ')}\n\n` +
         `Other agents (Claude Desktop, JetBrains AI Assistant, Cline): add an MCP server with command "npx" and args ${JSON.stringify([...NPX_ARGS, 'serve', '--repo', repo])}.\n` +
         (dryRun || noDemo ? `Build the index now with: npx ${NPX_ARGS.map(a => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')} index   (the server also builds it on first start)\n` : ''));

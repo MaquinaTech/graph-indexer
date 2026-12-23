@@ -9,7 +9,8 @@
  * so references from untouched files stay valid.
  *
  * An updated index holds the same facts as one built from scratch (bench/eval-incremental.mjs
- * replays real history to check it). Three things make that so:
+ * replays real history to check it), but for what the history says, which follows HEAD (history.mjs).
+ * Three things make that so:
  *   - resolving a file's references records what it asked of the rest of the repository (the
  *     definitions of a name, a file's imports, a type's inferred fields, the module map), and a
  *     change emits the keys of what it altered: exactly the files that asked are resolved again;
@@ -50,7 +51,13 @@ function lineStarts(src) {
 const MODULE_MAP_READERS = new Set(['rust']);
 
 export class Indexer {
-    constructor({ root, store, log = () => {}, include = null }) {
+    /**
+     * `history`: when the repository's history is read again, once HEAD has moved. true, before an update ends (the command that
+     * builds the index); 'after', once whoever asked has been answered (a process that stays: see readHistory); false, never (a
+     * hook, which has a few seconds and leaves it to the others).
+     */
+    constructor({ root, store, log = () => {}, include = null, history = true }) {
+        this.history = history;
         this.root = path.resolve(root);
         this.store = store;
         this.log = log;
@@ -137,6 +144,14 @@ export class Indexer {
         return run;
     }
 
+    /** …and one process at a time: two that update at once would each resolve against definitions the other is replacing. */
+    #update(fn) {
+        return this.#serial(async () => {
+            const free = await this.store.lockUpdate();
+            try { return await fn(); } finally { free(); }
+        });
+    }
+
     /**
      * Another process wrote the index (the edit hook opens its own when the resident is busy): what
      * this one holds in memory is no longer what the store holds, so it is read again. SQLite's
@@ -156,7 +171,7 @@ export class Indexer {
     }
 
     /** Full reconciliation with the working tree. */
-    sync(opts = {}) { return this.#serial(() => this.#sync(opts)); }
+    sync(opts = {}) { return this.#update(() => this.#sync(opts)); }
 
     async #sync({ onProgress = null } = {}) {
         if (!this.loaded) this.load();
@@ -182,14 +197,29 @@ export class Indexer {
         this.modules.setFiles(onDisk);
         const res = await this.#apply(toParse, removed, { onProgress, modulesChanged: sha1(this.modules.fingerprint()) !== this.modulesFp });
         // what the history says about the code, once HEAD has moved: evidence for search, never a reason for a sync to fail
-        if (viaGit) { try { res.history = await syncHistory(this); } catch (e) { this.log(`history: ${e.message}`); } }
+        if (viaGit && this.history === true) { try { res.history = await syncHistory(this); } catch (e) { this.log(`history: ${e.message}`); } }
         this.store.setMeta('last_sync', String(Date.now()));
         this.store.setMeta('root', this.root);
         return { ...res, total: files.length, ms: Date.now() - t0 };
     }
 
+    /**
+     * Read the history if HEAD has moved since, for a process that stays (`history: 'after'`): the walk may take seconds, and
+     * nobody waits for it. Updates go on meanwhile; only what it found is written in their turn.
+     */
+    readHistory() {
+        if (this.history !== 'after' || !this.viaGit || this.walk) return;
+        this.walk = new AbortController();
+        syncHistory(this, { signal: this.walk.signal, write: (fn) => this.#update(fn) })
+            .catch(e => { if (!this.walk?.signal.aborted) this.log(`history: ${e.message}`); })
+            .finally(() => { this.walk = null; });
+    }
+
+    /** The index is being closed: a walk under way ends, and writes nothing. */
+    stop() { this.walk?.abort(); this.history = false; }
+
     /** Re-check specific paths (created/modified/deleted). Cheap; used before answering queries. */
-    syncPaths(paths) { return this.#serial(() => this.#syncPaths(paths)); }
+    syncPaths(paths) { return this.#update(() => this.#syncPaths(paths)); }
 
     async #syncPaths(paths) {
         if (!this.loaded) this.load();
@@ -459,7 +489,14 @@ export class Indexer {
         const fp = sha1(this.modules.fingerprint());
         if (fp !== this.modulesFp) { this.modulesFp = fp; s.setMeta('modules_fp', fp); }
         this.modulesStale = false;
-        if (marks) s.setMeta('resolve_pending', '0');
+        // (another process wrote meanwhile, one that did not wait for the lock: what it changed was not in the symbols this
+        // update resolved against, and it may have stopped half way. The mark stays, and the next update resolves everything)
+        const alone = s.tx(() => {
+            const same = this.dataVersion == null || s.get('PRAGMA data_version')?.data_version === this.dataVersion;
+            if (marks && same) s.setMeta('resolve_pending', '0');
+            return same;
+        });
+        if (!alone) this.#forget();
         if (touched.size || removed.length) this.version++;
         return { added, changed, removed: removed.length, unchangedContent, resolved, dependents: this.lastFanout.dependents };
     }
@@ -478,7 +515,7 @@ export class Indexer {
             let anc = '';
             for (let p = y.parentId != null ? t.sym(y.parentId) : null, g = 0; p && g < 32; p = p.parentId != null ? t.sym(p.parentId) : null, g++) anc += p.kind + '/';
             out.set(id, {
-                name: y.name, qname: y.qname, owner: y.owner, top: y.parentId == null && y.exported, span: y.endLine - y.startLine,
+                name: y.name, qname: y.qname, owner: y.owner, child: y.parentId != null, top: y.parentId == null && y.exported, span: y.endLine - y.startLine,
                 sig: JSON.stringify([y.name, y.qname, y.kind, y.parentId, y.owner, y.type, y.declaredBases ?? y.bases, y.exported, y.isStatic, y.byRef, sigs.get(id) ?? null, anc, rank]),
             });
         }
@@ -494,6 +531,7 @@ export class Indexer {
     #emitSym(fileId, d, emit) {
         emit('N', d.name);
         emit('Q', d.qname);
+        if (d.child) emit('M', d.qname.slice(0, -d.name.length - 1)); // what it is a member of
         if (d.owner) emit('O', d.owner);
         if (d.top) emit('X', fileId);
     }
@@ -668,7 +706,7 @@ export class Indexer {
     #stripStructural() {
         const s = this.store, t = this.table;
         const old = s.all("SELECT DISTINCT src_id FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'");
-        s.run("DELETE FROM refs WHERE kind = 'inherit' AND recv_type = '~structural'");
+        for (const tb of ['refs', 'refs_unbound']) s.run(`DELETE FROM ${tb} WHERE kind = 'inherit' AND recv_type = '~structural'`);
         for (const o of old) {
             const sym = t.sym(o.src_id);
             if (sym?.structural?.size) { sym.bases = sym.bases.filter(b => !sym.structural.has(b)); sym.structural.clear(); }
@@ -695,7 +733,7 @@ export class Indexer {
                 // (an alias, `type A = pkg.B`, is no type of its own: B is the one that implements)
                 else if (sym.kind === 'struct' || sym.kind === 'class' || (sym.kind === 'type' && !isAlias(sym))) types.push(sym);
             }
-            if (!ifaces.length || !types.length) return;
+            if (!types.length) return;
             // in the table's canonical order, whatever order the files were indexed in
             ifaces.sort((a, b) => t.cmp(a, b));
             types.sort((a, b) => t.cmp(a, b));
@@ -713,8 +751,9 @@ export class Indexer {
                 const imp = (t.imports.get(fileId) ?? []).find(x => x.local === base.slice(0, dot) && x.targetFileId == null && x.targetDir == null);
                 return imp ? spec.stdInterface(imp.source + base.slice(dot)) : null;
             };
-            // methods of an interface (name → shape), following embedded interfaces declared in the same package
-            const methodSet = (i, seen = new Set()) => {
+            // methods of an interface (name → shape), following embedded interfaces declared in the same package;
+            // `lib` collects the names that only a standard interface it embeds asks for
+            const methodSet = (i, seen = new Set(), lib = null) => {
                 const out = new Map();
                 if (seen.has(i.id)) return out;
                 seen.add(i.id);
@@ -723,8 +762,8 @@ export class Indexer {
                     if (m) out.set(n, shapeOf(m));
                 }
                 for (const b of i.declaredBases ?? i.bases ?? []) {
-                    for (const e of ifaceByName.get(b) ?? []) if (dirOf(e.fileId) === dirOf(i.fileId)) for (const [n, sh] of methodSet(e, seen)) if (!out.has(n)) out.set(n, sh);
-                    for (const [n, sh] of std(b, i.fileId) ?? []) if (!out.has(n)) out.set(n, sh);
+                    for (const e of ifaceByName.get(b) ?? []) if (dirOf(e.fileId) === dirOf(i.fileId)) for (const [n, sh] of methodSet(e, seen, lib)) if (!out.has(n)) out.set(n, sh);
+                    for (const [n, sh] of std(b, i.fileId) ?? []) if (!out.has(n)) { out.set(n, sh); lib?.add(n); }
                 }
                 return out;
             };
@@ -739,6 +778,8 @@ export class Indexer {
                 }
                 return out;
             };
+            // types that embed one of another package whose methods are not known here (`struct { bytes.Buffer }`)
+            const open = new Set();
             const promoted = (ty, depth = 0, seen = new Set()) => {
                 const out = own(ty);
                 if (depth > 4 || seen.has(ty.id)) return out;
@@ -748,9 +789,15 @@ export class Indexer {
                 if (alias && alias.id !== ty.id) for (const [n, sh] of promoted(t.sym(alias.id) ?? alias, depth + 1, seen)) if (!out.has(n)) out.set(n, sh);
                 for (const b of ty.declaredBases ?? ty.bases ?? []) {
                     const e = this.resolver.resolveTypeName(b, ty.fileId);
-                    if (e && e.id !== ty.id) for (const [n, sh] of promoted(t.sym(e.id) ?? e, depth + 1, seen)) if (!out.has(n)) out.set(n, sh);
+                    if (e && e.id !== ty.id) {
+                        for (const [n, sh] of promoted(t.sym(e.id) ?? e, depth + 1, seen)) if (!out.has(n)) out.set(n, sh);
+                        if (open.has(e.id)) open.add(ty.id);
+                    }
+                    if (e) continue;
                     // `struct { io.Writer }`: the embedded interface's methods are the struct's
-                    if (!e) for (const [n, sh] of std(b, ty.fileId) ?? []) if (!out.has(n)) out.set(n, sh);
+                    const known = std(b, ty.fileId);
+                    if (!known) open.add(ty.id);
+                    for (const [n, sh] of known ?? []) if (!out.has(n)) out.set(n, sh);
                 }
                 return out;
             };
@@ -759,16 +806,27 @@ export class Indexer {
                 for (const [n, sh] of promoted(ty)) (byMethod.get(n) ?? byMethod.set(n, new Map()).get(n)).set(ty.id, sh);
             }
             const fits = (a, b) => a == null || b == null || a === b;
+            // the interfaces of the standard library each type satisfies: a call on an `io.Writer` may run its Write
+            for (const [name, methods] of this.resolver.specs.go?.stdInterfaces?.() ?? []) {
+                const need = [...methods];
+                for (const tyId of byMethod.get(need[0][0])?.keys() ?? []) {
+                    const ty = t.sym(tyId);
+                    if (need.every(([n, sh]) => byMethod.get(n)?.has(tyId) && fits(sh, byMethod.get(n).get(tyId)))) s.run("INSERT INTO refs_unbound (file_id, src_id, name, kind, line, col, recv_type, via) VALUES (?, ?, ?, 'inherit', ?, 0, '~structural', ?)", ty.fileId, ty.id, name.split('.').pop(), ty.startLine, name);
+                }
+            }
             for (const i of ifaces) {
-                const need = [...methodSet(i)];
+                const lib = new Set(), need = [...methodSet(i, new Set(), lib)];
                 if (!need.length) continue;
+                // `struct { bytes.Buffer }` with the methods the interface itself declares: those it takes from the
+                // standard library (`io.Writer`) may come from the embedded type, so their absence proves nothing
+                const maybe = (n, tyId) => lib.has(n) && open.has(tyId);
                 // a method that is not exported is its package's: only a type declared there has it
                 const local = need.some(([n]) => !/^[A-Z]/.test(n)) ? dirOf(i.fileId) : null;
-                need.sort((a, b) => (byMethod.get(a[0])?.size ?? 0) - (byMethod.get(b[0])?.size ?? 0));
+                need.sort((a, b) => lib.has(a[0]) - lib.has(b[0]) || (byMethod.get(a[0])?.size ?? 0) - (byMethod.get(b[0])?.size ?? 0));
                 const cands = byMethod.get(need[0][0]);
                 if (!cands) continue;
                 for (const tyId of cands.keys()) {
-                    if (!need.every(([n, sh]) => byMethod.get(n)?.has(tyId) && fits(sh, byMethod.get(n).get(tyId)))) continue;
+                    if (!need.every(([n, sh]) => (byMethod.get(n)?.has(tyId) ? fits(sh, byMethod.get(n).get(tyId)) : maybe(n, tyId)))) continue;
                     const ty = t.sym(tyId);
                     if (local != null && dirOf(ty.fileId) !== local) continue;
                     s.run("INSERT INTO refs (file_id, src_id, name, kind, line, col, recv, recv_type, dst_id, conf, ncand) VALUES (?, ?, ?, 'inherit', ?, 0, NULL, '~structural', ?, 0.8, 1)",
@@ -802,7 +860,7 @@ export class Indexer {
             for (const fid of fileIds) {
                 if (!t.file(fid)) continue;
                 const rows = s.all("SELECT id, file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types, dst_id, conf, ncand FROM refs WHERE file_id = ? AND (recv_type IS NULL OR recv_type != '~structural')", fid);
-                const unbound = s.all('SELECT id, file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types FROM refs_unbound WHERE file_id = ?', fid);
+                const unbound = s.all("SELECT id, file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types, via FROM refs_unbound WHERE file_id = ? AND (recv_type IS NULL OR recv_type != '~structural')", fid);
                 // nothing computed for another file is reused: what this file's answers read is all recorded here
                 this.resolver.resetMemo();
                 const deps = t.deps = newDeps();
@@ -813,8 +871,9 @@ export class Indexer {
                     const all = [...rows, ...unbound.map(r => ({ ...r, aside: true }))].sort((x, y) => x.line - y.line || x.col - y.col || (x.kind < y.kind ? -1 : x.kind > y.kind ? 1 : 0) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
                     for (const r of all) {
                         const res = this.resolver.resolve(r);
+                        const via = r.kind === 'call' ? res.via ?? null : null;
                         if (r.aside) {
-                            if (droppable(r, res)) continue;
+                            if (droppable(r, res)) { if (via !== r.via) s.run('UPDATE refs_unbound SET via = ? WHERE id = ?', via, r.id); continue; }
                             s.run('DELETE FROM refs_unbound WHERE id = ?', r.id);
                             s.run('INSERT INTO refs (file_id, src_id, name, kind, line, col, recv, recv_type, dst_id, conf, ncand, argc, arg_types) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, r.src_id, r.name, r.kind, r.line, r.col, r.recv, r.recv_type, res.id, res.conf, res.ncand ?? 0, r.argc, r.arg_types);
                             if (res.id != null) n++;
@@ -822,7 +881,7 @@ export class Indexer {
                         }
                         if (droppable(r, res)) {
                             s.run('DELETE FROM refs WHERE id = ?', r.id);
-                            s.run('INSERT INTO refs_unbound (file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', fid, r.src_id, r.name, r.kind, r.line, r.col, r.recv, r.recv_type, r.argc, r.arg_types);
+                            s.run('INSERT INTO refs_unbound (via, file_id, src_id, name, kind, line, col, recv, recv_type, argc, arg_types) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', via, fid, r.src_id, r.name, r.kind, r.line, r.col, r.recv, r.recv_type, r.argc, r.arg_types);
                             continue;
                         }
                         const ncand = res.ncand ?? 0;

@@ -44,6 +44,7 @@
  * it ends at fixed amounts of what it reads, records and re-maps (MAX_BYTES, MAX_RANGES, MAX_STEPS):
  * the same commits whoever runs it, the newest ones, each read whole. The clock is only a last resort.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { gitSync, gitStream, gitAtLeast, diffPath } from '../util/git.mjs';
@@ -54,6 +55,7 @@ const MAX_COMMITS = 5000;   // first-parent commits walked
 const MAX_BYTES = 1 << 28;  // patch text read
 const MAX_RANGES = 1 << 20; // hunks and line ranges recorded: the walk's memory (5,000 commits of networkx take a fifth of it)
 const MAX_STEPS = 1 << 24;  // segments re-mapped: a file in many pieces changed by many commits costs pieces x commits (there, a fifteenth)
+const RETRY_MS = 600_000;    // a history that could not be read is tried again after this long
 const BUDGET_MS = 10000;    // the last resort, in time
 const MESSAGES_MS = 5000;   // and for the pass that reads what the commits say
 const LINE = 1 << 14;       // characters read of a line: its start says what it is, and no path is longer
@@ -153,7 +155,7 @@ const gitPath = (p, prefixed) => diffPath(p, prefixed, true);
  *   when it wrote an earlier text of them or deleted lines next to them. `stopped`: the walk ended at one of its
  *   bounds, `timedOut`: at the clock. Null when git cannot be read
  */
-export async function walkHistory(root, files, { rev = 'HEAD', max = MAX_COMMITS, budgetMs = BUDGET_MS, maxBytes = MAX_BYTES, maxRanges = MAX_RANGES, maxSteps = MAX_STEPS } = {}) {
+export async function walkHistory(root, files, { rev = 'HEAD', max = MAX_COMMITS, budgetMs = BUDGET_MS, maxBytes = MAX_BYTES, maxRanges = MAX_RANGES, maxSteps = MAX_STEPS, signal = null } = {}) {
     const commits = [];
     const touches = new Map();
     // path at the cursor -> { head, segs }, or null: no counterpart in the working tree. A path the index does not hold
@@ -268,7 +270,7 @@ export async function walkHistory(root, files, { rev = 'HEAD', max = MAX_COMMITS
     cur = { ci: -1, files: [] };
     const dirtyLines = pieces('\n', (l) => { if (!over) patchLine(l); });
     const dirty = await gitStream(root, ['diff', ...PATCH, rev, '--'], // `--`: a file may be named as the commit is
-        (chunk, stop) => { dirtyLines.feed(chunk); if (over) stop(); }, { timeoutMs: budgetMs });
+        (chunk, stop) => { dirtyLines.feed(chunk); if (over) stop(); }, { timeoutMs: budgetMs, signal });
     if (!dirty.ok || dirty.stopped) return null;
     dirtyLines.end();
     flush();
@@ -297,8 +299,8 @@ export async function walkHistory(root, files, { rev = 'HEAD', max = MAX_COMMITS
         bytes += chunk.length;
         lines.feed(room < chunk.length ? chunk.slice(0, Math.max(0, room)) : chunk);
         if (over || bytes > maxBytes) stop();
-    }, { timeoutMs: Math.max(1, budgetMs - (Date.now() - t0)) });
-    if (!r.ok) return null;
+    }, { timeoutMs: Math.max(1, budgetMs - (Date.now() - t0)), signal });
+    if (!r.ok || signal?.aborted) return null;
     // stopped: the commit being read is incomplete (past a bound, it is the one that began after the last one kept)
     if (r.stopped) { if (cur && cur.ci >= 0) commits.pop(); cur = null; }
     else { lines.end(); flush(); }
@@ -341,21 +343,33 @@ export function describeCommit(c) {
 export async function syncHistory(indexer, opts = {}) {
     const { store, root } = indexer;
     if (process.env.GI_HISTORY === '0') return null;
-    const head = gitSync(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
-    const sha = head.status === 0 ? head.stdout.trim() : '';
+    const head = gitSync(root, ['rev-parse', '--git-path', 'shallow', 'HEAD^{commit}']);
+    const [edge, sha] = head.status === 0 ? head.stdout.split(/\r?\n/) : [];
     if (!sha) return null;
-    const stamp = `${HISTORY_VERSION}:${sha}`;
+    // (where a shallow clone's history ends is part of what was read: `git fetch --unshallow` moves it and not HEAD)
+    let ends = '';
+    try { ends = ':' + crypto.createHash('sha1').update(fs.readFileSync(path.resolve(root, edge))).digest('hex').slice(0, 12); } catch { /* not a shallow clone */ }
+    const stamp = `${HISTORY_VERSION}:${sha}${ends}`;
     const seen = store.getMeta('hist_head');
     if (seen === stamp) return null;
     const t0 = Date.now();
+    const { retryMs = RETRY_MS, write = (fn) => fn() } = opts;
+    if (seen?.startsWith(stamp + '!') && t0 - Number(seen.slice(stamp.length + 1)) < retryMs) return null;
     const indexed = new Map(store.all('SELECT path, size, mtime_ms, hash FROM files').map(f => [f.path, f]));
     const W = await walkHistory(root, new Set(indexed.keys()), { ...opts, rev: sha });
     // The history could not be read (no git; a partial clone, whose missing objects are never fetched; uncommitted
     // changes too large or too slow to step over; the commits' messages), or the clock stopped the walk before it had
-    // read a commit: not tried again until HEAD moves, and what an earlier walk found stays. A walk the clock stopped
-    // later is written like any other: it holds the newest commits of this HEAD, and what an older HEAD's walk held
-    // beyond them would never be brought up to date
-    if (!W || (W.timedOut && !W.commits.length)) { store.setMeta('hist_head', stamp); return null; }
+    // read a commit: not tried again for a while, unless HEAD moves, and what an earlier walk found stays. A walk the
+    // clock stopped later is written like any other: it holds the newest commits of this HEAD, and what an older HEAD's
+    // walk held beyond them would never be brought up to date
+    if (opts.signal?.aborted) return null;
+    if (!W || (W.timedOut && !W.commits.length)) { await write(() => store.setMeta('hist_head', `${stamp}!${Date.now()}`)); return null; }
+    return write(() => (opts.signal?.aborted ? null : writeHistory(indexer, { W, indexed, stamp, seen, t0 })));
+}
+
+/** What a walk found, by callable: a document of what its commits say, and which commits those are. */
+function writeHistory(indexer, { W, indexed, stamp, seen, t0 }) {
+    const { store, root } = indexer;
     const { commits, touches } = W;
     // how focused each commit is; one over too many files, or with no parent (the first commit, or the edge of a
     // shallow clone, which seems to have written everything before it), describes no function

@@ -572,3 +572,41 @@ test('rust: a name bound earlier in a chain of lets is that local in the rest of
     });
     assert.deepEqual(at('src/lib.rs:a', 'src/lib.rs'), [6]);
 });
+
+test('rust: a macro called in a module is a use of it, whatever its arguments hold', async (t) => {
+    const at = await repo(t, {
+        'src/lib.rs': [
+            'pub fn check(text: &str, want: u32) {}',                                    // 1
+            '#[cfg(test)]',
+            'mod tests {',
+            '    use super::check;',
+            '    macro_rules! case {',                                                   // 5
+            '        ($name:ident, $text:expr) => { #[test] fn $name() { check($text, 1); } };',
+            '    }',
+            '    case!(one, "$foo");',                                                   // 8
+            '    case!(two, "x");',                                                      // 9
+            '    case!(three, "$10");',                                                  // 10
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:tests.case', 'src/lib.rs'), [8, 9, 10]);
+});
+
+test('rust: what an `if let` binds is not there in its else', async (t) => {
+    const at = await repo(t, {
+        'src/lib.rs': [
+            'pub fn parse(x: u32) {}',                                                   // 1
+            'pub fn run(f: fn(u32)) {}',
+            'pub fn go(custom: Option<fn(u32)>) {',
+            '    if let Some(parse) = custom {',
+            '        run(parse);',                                                       // 5
+            '    } else {',
+            '        run(parse);',                                                       // 7
+            '    }',
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/lib.rs:parse', 'src/lib.rs'), [7]);
+});

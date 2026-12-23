@@ -48,9 +48,10 @@ const SAFE_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL
  * Never in it: what tells git of a repository other than the one the working directory is in. git sets these for
  * what it runs itself (a hook, the command of `rebase --exec`), and with them every call made here would read that
  * repository, its index or its objects, whatever `root` is. GIT_CONFIG: the one file `git config` would read
- * instead of the repository's, so the overrides below would be made for another configuration.
+ * instead of the repository's, so the overrides below would be made for another configuration. GIT_DIFF_OPTS: the
+ * context lines of a diff, over what its own options ask for.
  */
-const REPO_ENV = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+const REPO_ENV = new Set(['GIT_DIFF_OPTS', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
     'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_SHALLOW_FILE', 'GIT_GRAFT_FILE', 'GIT_REPLACE_REF_BASE', 'GIT_CONFIG']);
 /** The environment git is run in: the process's own without REPO_ENV, then `more`, then SAFE_ENV. */
 function gitEnv(...more) {
@@ -81,6 +82,25 @@ const supportsNoLazyFetch = () => gitAtLeast(2, 44);
  * Returns null when the overrides cannot be expressed (an old git and such a name): git is not run.
  */
 function hardening(root) {
+    const r = spawnSync(gitExecutable(), CONFIG_QUERY, { cwd: root, encoding: 'utf8', windowsHide: true, env: gitEnv(), timeout: timeFor(root, CONFIG_MS) });
+    if (timedOut(root, r)) return null;
+    return hardeningFor(r.status === 0 ? r.stdout : '');
+}
+
+/**
+ * git waits for ever on a file that never ends (a repository whose config includes a named pipe, or names one as its
+ * excludes file): a call that is given no time of its own ends after GIT_MS, and once one has, those that follow in that
+ * repository are given little. It is then as if git could not answer.
+ */
+const GIT_MS = 60_000, CONFIG_MS = 5000, AGAIN_MS = 1000;
+const stuck = new Set();
+const timeFor = (root, ms) => (stuck.has(root) ? Math.min(ms, AGAIN_MS) : ms);
+const timedOut = (root, r) => { const over = r.error?.code === 'ETIMEDOUT'; if (over) stuck.add(root); return over; };
+
+const CONFIG_QUERY = ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff|extensions|remote)\\.'];
+
+/** `hardening` for the config keys git printed (`-z`, names only). */
+function hardeningFor(names) {
     // core.quotePath off: a path with an accent is printed as it is, not as "\303\272til.py"
     const pairs = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['diff.external', ''], ['log.showSignature', 'false'], ['core.quotePath', 'false'],
         // the a/ and b/ prefixes the diff headers are read with: a user's diff.noprefix, diff.mnemonicPrefix or (git 2.45)
@@ -88,9 +108,11 @@ function hardening(root) {
         ['diff.noprefix', 'false'], ['diff.mnemonicPrefix', 'false'], ['diff.srcPrefix', 'a/'], ['diff.dstPrefix', 'b/'],
         // what a log prints is read as UTF-8 (UTF-16 would leave no line as it is looked for), and a file is compared
         // as text up to git's own default size, not a smaller one a repository sets to have its diffs say nothing
-        ['i18n.logOutputEncoding', 'UTF-8'], ['core.bigFileThreshold', '512m']];
-    const r = spawnSync(gitExecutable(), ['config', '-z', '--name-only', '--get-regexp', '^(filter|diff|extensions|remote)\\.'], { cwd: root, encoding: 'utf8', windowsHide: true, env: gitEnv() });
-    const keys = (r.status === 0 ? r.stdout : '').split('\0');
+        ['i18n.logOutputEncoding', 'UTF-8'], ['core.bigFileThreshold', '512m'],
+        // the files of a diff in git's own order (a diff.orderFile that is missing makes every diff fail), and renames looked
+        // for as far as git does by default
+        ['diff.orderFile', '/dev/null'], ['diff.renameLimit', '1000']];
+    const keys = names.split('\0');
     // git < 2.44 does not know GIT_NO_LAZY_FETCH: a partial clone is not run there at all
     if (!supportsNoLazyFetch() && keys.some(k => PROMISOR_KEY.test(k))) return null;
     for (const key of keys) {
@@ -130,19 +152,61 @@ const NO_GIT = { status: 1, stdout: '', stderr: 'git not found on PATH', error: 
 export function gitSync(root, args, opts = {}) {
     if (!gitExecutable()) return NO_GIT;
     const h = hardening(root);
-    if (!h) return { status: 1, stdout: '', stderr: 'git not run: the repository config names a filter or diff driver, or a partial clone, this git cannot make safe', error: null };
-    return spawnSync(gitExecutable(), [...h.args, ...command(args)], { cwd: root, encoding: 'utf8', windowsHide: true, ...opts, env: gitEnv(opts.env, h.env) });
+    if (!h) return { status: 1, stdout: '', stderr: 'git not run: the repository config could not be read, or names a filter or diff driver, or a partial clone, this git cannot make safe', error: null };
+    const r = spawnSync(gitExecutable(), [...h.args, ...command(args)], { cwd: root, encoding: 'utf8', windowsHide: true, ...opts, timeout: opts.timeout ?? timeFor(root, GIT_MS), env: gitEnv(opts.env, h.env) });
+    if (opts.timeout == null) timedOut(root, r);
+    return r;
+}
+
+/**
+ * gitSync without holding the process: for a process that answers others meanwhile (the MCP server, answering a hook).
+ * One clock for the whole call, the check of the repository's config included: past `timeoutMs` git is killed and the
+ * result is a failure. Resolves, never rejects: `{ status, stdout }`, status 0 when git succeeded.
+ */
+export async function gitAsync(root, args, { timeoutMs = 2000, maxBuffer = 1 << 26 } = {}) {
+    const failed = { status: 1, stdout: '' };
+    if (!gitExecutable()) return failed;
+    const until = Date.now() + timeoutMs;
+    const run = (argv, env) => new Promise((resolve) => {
+        const left = until - Date.now();
+        if (left <= 0) return resolve(failed);
+        let child, out = '', over = false;
+        try { child = spawn(gitExecutable(), argv, { cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env }); } catch { return resolve(failed); }
+        const timer = setTimeout(() => child.kill(), left);
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (d) => { if (over) return; out += d; if (out.length > maxBuffer) { over = true; child.kill(); } });
+        child.on('error', () => { clearTimeout(timer); resolve(failed); });
+        child.on('close', (status) => { clearTimeout(timer); resolve(over || status == null ? failed : { status, stdout: out }); });
+    });
+    if (gitVersion == null) {   // (gitAtLeast would otherwise ask git, and wait for it, in the middle of the process)
+        const v = await run(['--version'], gitEnv());
+        const m = v.status === 0 ? /(\d+)\.(\d+)/.exec(v.stdout) : null;
+        if (!m) return failed;
+        gitVersion = [+m[1], +m[2]];
+    }
+    const keys = await run(CONFIG_QUERY, gitEnv());
+    const h = hardeningFor(keys.status === 0 ? keys.stdout : '');
+    if (!h) return failed;
+    return run([...h.args, ...command(args)], gitEnv(h.env));
+}
+
+/** What `gitAsync` printed, or null when it failed or the time `until` (a timestamp) is over: one clock for several calls. */
+export async function gitUntil(root, until, ...args) {
+    const left = until - Date.now();
+    if (left <= 0) return null;
+    const r = await gitAsync(root, args, { timeoutMs: left });
+    return r.status === 0 ? String(r.stdout ?? '') : null;
 }
 
 /**
  * git, hardened as gitSync, with its output handed over in chunks as it is produced: for a command
  * whose output can be large (a log with patches), so that none of it is held. `onData(chunk, stop)`
  * may call `stop()` to end the command early; `timeoutMs` ends it after that long. Resolves, never
- * rejects: `{ ok, stopped, timedOut }`, ok when git ran to its end or was stopped on purpose,
+ * rejects: `{ ok, stopped, timedOut }`, ok when git ran to its end or was stopped on purpose (by `signal` too),
  * timedOut when it was the clock that stopped it. An exception thrown by `onData` ends the
  * command and is an `ok: false`, not an exception of the process.
  */
-export function gitStream(root, args, onData, { timeoutMs = 0 } = {}) {
+export function gitStream(root, args, onData, { timeoutMs = 0, signal = null } = {}) {
     return new Promise((resolve) => {
         const h = gitExecutable() ? hardening(root) : null;
         if (!h) return resolve({ ok: false, stopped: false, timedOut: false });
@@ -153,6 +217,7 @@ export function gitStream(root, args, onData, { timeoutMs = 0 } = {}) {
         let stopped = false, failed = false, timedOut = false;
         const stop = () => { if (!stopped) { stopped = true; child.kill(); } };
         const timer = timeoutMs > 0 ? setTimeout(() => { timedOut = !stopped; stop(); }, timeoutMs) : null;
+        if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
         // bytes as they are: a path or a message is decoded where it is read, a chunk may end inside a character
         child.stdout.setEncoding('latin1');
         child.stdout.on('data', (chunk) => {

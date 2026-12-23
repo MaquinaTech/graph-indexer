@@ -324,3 +324,23 @@ test('java: a member type named through a subclass, an annotation with arguments
     assert.deepEqual(at('src/p/Use.java', 'fmt', 'src/p/Use.java', 8), []);
     assert.deepEqual(at('src/p/Use.java', 'one', 'src/p/Use.java'), [12]);
 });
+
+test('java: a method reference does not say which of the overloads of one arity it is', async (t) => {
+    const at = await repo(t, {
+        'src/p/A.java': [
+            'package p;',                                                  // 1
+            'import java.util.function.Function;',                         // 2
+            'public class A {',                                            // 3
+            '    static String two(int a) { return ""; }',                 // 4
+            '    static String two(String s) { return ""; }',              // 5
+            '    static String one(String s) { return ""; }',              // 6
+            '    Function<String, String> f = A::two;',                    // 7
+            '    Function<String, String> g = A::one;',                    // 8
+            '}',
+            '',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/p/A.java', 'two', 'src/p/A.java', 4), []);
+    assert.deepEqual(at('src/p/A.java', 'two', 'src/p/A.java', 5), []);
+    assert.deepEqual(at('src/p/A.java', 'one', 'src/p/A.java'), [8]);
+});

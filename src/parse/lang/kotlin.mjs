@@ -38,6 +38,7 @@ const PRIMITIVES = new Set(['String', 'Int', 'Long', 'Double', 'Float', 'Boolean
     'Any', 'Nothing', 'List', 'MutableList', 'Map', 'MutableMap', 'Set', 'MutableSet', 'Array', 'Pair', 'Triple',
     'Flow', 'StateFlow', 'MutableStateFlow', 'LiveData', 'MutableLiveData', 'Sequence']);
 
+const LIBRARIES = /^(android|timber|java|kotlin)\b/;
 function parseImport(node) {
     const text = node.text.split('\n')[0].replace(/^import\s+/, '').replace(/;\s*$/, '').trim();
     const alias = /\s+as\s+(\w+)$/.exec(text);
@@ -59,11 +60,14 @@ export const kotlin = {
     id: 'kotlin',
     grammar: 'kotlin',
     extensions: ['.kt', '.kts'],
+    enumMethods: new Map([['valueOf', 'one'], ['values', 'all'], ['entries', 'all']]),
     family: 'jvm',
     query: QUERY,
     implicitThis: true,
     selfNames: ['this'],
     externalReceivers: new Set(['Log', 'Timber', 'System', 'Math', 'println']),
+    wellKnown: (name, from, { imports }) => (from != null ? LIBRARIES.test(from)
+        : !/^(Log|Timber)$/.test(name) || imports.some(i => i.wildcard && LIBRARIES.test(i.source))),
     builtinCalls: new Set(['println', 'print', 'listOf', 'mutableListOf', 'mapOf', 'mutableMapOf', 'setOf', 'mutableSetOf',
         'arrayOf', 'emptyList', 'emptyMap', 'emptySet', 'require', 'requireNotNull', 'check', 'checkNotNull', 'error',
         'lazy', 'let', 'also', 'apply', 'run', 'with', 'repeat', 'TODO', 'assert', 'assertEquals', 'assertTrue', 'launch',

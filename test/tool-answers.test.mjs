@@ -379,3 +379,20 @@ test('the repository root given to a tool that has no path is not worth a note',
     const sub = await callTool(intel, 'call_graph', { symbol: 'Route.Prepare', path: 'tls', direction: 'callers' });
     assert.match(sub, /^note: call_graph has no argument "path" \(ignored\)/, sub);
 });
+
+test('nothing bound to a definition: where its name is written, or that it is written nowhere', async () => {
+    const files = {
+        'a.cs': 'class A {\n    int limit;\n    int spare;\n    int Go() { return limit; }\n}\n', // (a plain field is not read in C#)
+        'b.py': 'def handler(): pass\ndef alone(): pass\nTABLE = {"on_event": "handler"}\n# alone: see the docs\n',
+    };
+    await withRepo(files, async (ci) => {
+        const of = (symbol) => callTool(ci, 'find_references', { symbol });
+        const limit = await of('A.limit');
+        assert.match(limit, /No bound references, but the name is written in code the index does not read as a use of it[^\n]*Look here before concluding that it is unused:\n  a\.cs:4  │ int Go\(\) \{ return limit; \}/, limit);
+        assert.match(await of('A.spare'), /"spare" is written nowhere else in the indexed csharp code/);
+        const quoted = await of('handler');
+        assert.match(quoted, /The name is written only inside strings or comments: b\.py:3/, quoted);
+        const alone = await of('alone');
+        assert.match(alone, /"alone" is written nowhere else in the indexed python code, strings and comments aside/, alone);
+    });
+});

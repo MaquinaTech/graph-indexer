@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { withinRoot } from '../util/paths.mjs';
+import { wholeWord } from '../util/regex.mjs';
 import { gitListFiles, ownDirectories, underSkippedDir } from '../index/discover.mjs';
 
 const MAX_FILE_BYTES = 1_500_000;
@@ -146,7 +147,7 @@ export async function markLiterals(intel, matches, { ident, maxFiles = 40 } = {}
 /** The identifier a pattern is about (`\bget\(` → get, `Reflector.get` → get), if any. */
 export function identifierOf(pattern, literal) {
     const src = literal ? pattern : pattern.replace(/\\[bBsSdDwW]/g, ' ').replace(/\\(.)/g, '$1').replace(/[()[\]{}^$*+?|]/g, ' ');
-    const words = src.split(/[^A-Za-z0-9_$]+/).filter(w => /^[A-Za-z_$][\w$]*$/.test(w));
+    const words = src.split(/[^\p{L}\p{N}_$]+/u).filter(w => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(w));
     return words.length ? words[words.length - 1] : null;
 }
 
@@ -159,24 +160,29 @@ function rank(p, isTest) {
 /**
  * @returns {{ error?: string, total: number, files: number, shown: object[], summary: object|null, truncated: boolean }}
  */
-export async function textSearch(intel, { pattern, path: prefix = null, literal = false, ignoreCase = false, limit = 60, onlyFiles = null }) {
+export async function textSearch(intel, { pattern, word = null, path: prefix = null, literal = false, ignoreCase = false, limit = 60, onlyFiles = null, contains = null, deadlineMs = null }) {
     let re;
     try {
-        const src = literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pattern;
-        re = new RegExp(src, ignoreCase ? 'i' : '');
+        // `word`: this exact name as a whole word (what the annotations are about too), whatever characters it has
+        const src = word != null ? wholeWord(word) : literal ? pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : pattern;
+        re = new RegExp(src, (ignoreCase ? 'i' : '') + (word != null ? 'u' : ''));
     } catch (e) {
         return { error: `Invalid regular expression: ${e.message}. Pass literal: true to search for the text as is.` };
     }
     const root = intel.root;
     const pre = prefix ? String(prefix).replace(/^\.\//, '').replace(/^\/+/, '') : null;
-    // `onlyFiles`: the files to read, for a caller that knows which ones matter (no walk of the tree)
+    // `onlyFiles`: the files to read, for a caller that knows which ones matter (no walk of the tree); `contains`: a text every
+    // match holds, so a file without it is not scanned; `deadlineMs`: stop reading files after this long (the
+    // answer is then a part of the matches: `partial`)
     const files = onlyFiles ? [...onlyFiles] : listFiles(root).filter(p => !pre || p === pre || p.startsWith(pre.endsWith('/') ? pre : pre + '/') || p.startsWith(pre));
     const indexed = new Map(intel.store.all('SELECT id, path, is_test, parse_errors FROM files').map(f => [f.path, f]));
     const matches = [];
     let total = 0, nfiles = 0;
     const ctx = vm.createContext({ re, text: '' });
-    let budget = REGEX_BUDGET_MS;
+    let budget = REGEX_BUDGET_MS, partial = false;
+    const started = performance.now();
     for (const rel of files) {
+        if (deadlineMs != null && performance.now() - started > deadlineMs) { partial = true; break; }
         let text;
         try {
             if (!withinRoot(root, rel)) continue;
@@ -185,6 +191,7 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
             text = fs.readFileSync(path.join(root, rel), 'utf8');
         } catch { continue; }
         if (text.indexOf('\0') >= 0 && text.indexOf('\0') < 8000) continue; // binary
+        if (contains != null && !text.includes(contains)) continue; // what every match holds, checked without the guarded scan
         ctx.text = text;
         let scan;
         const t0 = performance.now();
@@ -202,7 +209,7 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
             if (matches.length < MAX_KEPT) matches.push({ path: rel, line: i + 1, text: scan.lines[i], fileId: f?.id ?? null, isTest: !!f?.is_test, code: !!f });
         }
     }
-    const ident = identifierOf(pattern, literal);
+    const ident = word ?? identifierOf(pattern, literal);
     // annotate: enclosing definition, and what an identifier match refers to
     const byFile = new Map();
     for (const m of matches) (byFile.get(m.path) ?? byFile.set(m.path, []).get(m.path)).push(m);
@@ -252,5 +259,5 @@ export async function textSearch(intel, { pattern, path: prefix = null, literal 
         }
     }
     matches.sort((a, b) => rank(a.path, a.isTest) + (a.code ? 0 : 1) - (rank(b.path, b.isTest) + (b.code ? 0 : 1)) || a.path.localeCompare(b.path) || a.line - b.line);
-    return { total, files: nfiles, shown: matches.slice(0, limit), all: matches, summary, truncated: total > limit, annotated: matches.length };
+    return { total, files: nfiles, shown: matches.slice(0, limit), all: matches, summary, truncated: total > limit, annotated: matches.length, partial };
 }

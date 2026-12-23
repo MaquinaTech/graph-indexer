@@ -318,3 +318,69 @@ test('typescript: a doc comment names what the file declares under that name, wh
     assert.deepEqual(at('src/k.ts:MAX_SIZE', 'src/k.ts'), [3]);
     assert.deepEqual(at('src/k.ts:Helper', 'src/k.ts'), [3]);
 });
+
+test('typescript: a union has the member of the one type that declares it, however many types it names', async (t) => {
+    const n = 12, all = Array.from({ length: n }, (_, i) => i);
+    const at = await repo(t, {
+        'src/n.ts': [
+            ...all.map(i => `export interface N${i} { k${i}: string${i === 0 || i === n - 1 ? '; body: string' : ''} }`),   // 1–12
+            `export type Node = ${all.map(i => 'N' + i).join(' | ')};`,                  // 13
+            'export function f(x: Node) { return [x.k0, x.k5, x.k11]; }',                // 14
+            'export function g(x: Node) { return x.body; }',                             // 15: of two of them
+        ].join('\n'),
+        // unions made of each other: each type is looked at once
+        'src/m.ts': [
+            ...all.map(i => `export type U${i} = ${all.filter(j => j !== i).map(j => 'U' + j).join(' | ')} | S${i};`),       // 1–12
+            ...all.map(i => `export interface S${i} { s${i}: string }`),                 // 13–24
+            'export function h(x: U0) { return [x.s7, x.nothing]; }',                    // 25
+        ].join('\n'),
+    });
+    for (const k of [0, 5, 11]) assert.deepEqual(at(`src/n.ts:N${k}.k${k}`, 'src/n.ts'), [14], `N${k}`);
+    assert.deepEqual(at('src/n.ts:N0.body', 'src/n.ts'), []);
+    assert.deepEqual(at('src/n.ts:N11.body', 'src/n.ts'), []);
+    assert.deepEqual(at('src/m.ts:S7.s7', 'src/m.ts'), [25]);
+});
+
+test('typescript: an object handed to an overloaded function is of the overload that declares its keys', async (t) => {
+    const at = await repo(t, {
+        'src/a.ts': [
+            'export interface CreateOpts { name: string; size: number }',                // 1
+            'export interface FindOpts { name: string; deep: boolean }',                 // 2
+            'export class Repo {',
+            "  run(mode: 'create', o: CreateOpts): void;",
+            "  run(mode: 'find', o: FindOpts): void;",                                   // 5
+            '  run(mode: string, o: any): void {}',
+            '}',
+            'export function go(r: Repo) {',
+            "  r.run('find', { name: 'x', deep: true });",                               // 9
+            "  r.run('create', { name: 'x', size: 1 });",                                // 10
+            "  r.run('find', { name: 'x' } as any);",                                    // 11
+            "  r.run('find', { name: 'y' });",                                           // 12: both have it
+            '}',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/a.ts:CreateOpts.name', 'src/a.ts'), [10]);
+    assert.deepEqual(at('src/a.ts:FindOpts.name', 'src/a.ts'), [9]);
+    assert.deepEqual(at('src/a.ts:FindOpts.deep', 'src/a.ts'), [9]);
+});
+
+test('typescript: a field typed by its class\'s parameter keeps that bound in a method with a parameter of the same name', async (t) => {
+    const at = await repo(t, {
+        'src/a.ts': [
+            'export class A { hit(): void {} }',                                         // 1
+            'export class B { hit(): void {} }',                                         // 2
+            'export class Base<T extends A> {',
+            '  x!: T;',
+            '  me(): T { return this.x; }',                                              // 5
+            '  go<T extends B>(t: T) {',
+            '    t.hit();',                                                              // 7
+            '    this.x.hit();',                                                         // 8
+            '    this.me().hit();',                                                      // 9
+            '  }',
+            '  plain() { this.x.hit(); }',                                               // 11
+            '}',
+        ].join('\n'),
+    });
+    assert.deepEqual(at('src/a.ts:A.hit', 'src/a.ts'), [8, 9, 11]);
+    assert.deepEqual(at('src/a.ts:B.hit', 'src/a.ts'), [7]);
+});

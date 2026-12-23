@@ -56,6 +56,7 @@ export const scala = {
     implicitThis: true,
     selfNames: ['this'],
     externalReceivers: new Set(['System', 'Math', 'Future', 'Option', 'Some', 'Seq', 'List', 'Map', 'Set', 'Vector', 'Array', 'println']),
+    wellKnown: (name, from) => from == null || /^(scala|java)\b/.test(from),
     builtinCalls: new Set(['println', 'print', 'require', 'assert', 'Some', 'None', 'Seq', 'List', 'Map', 'Set', 'Vector', 'Array', 'Option', 'Future']),
     testFile: /(^|\/)src\/test\/|(Spec|Test|Suite)\.scala$/,
     commentTypes: ['comment', 'block_comment'],
