@@ -472,6 +472,7 @@ depends on the changed files and which tests cover them, and updates the comment
 ```yaml
 on: pull_request
 permissions: { contents: read, pull-requests: write }
+concurrency: { group: "graph-indexer-${{ github.event.pull_request.number }}", cancel-in-progress: true }
 jobs:
   impact:
     runs-on: ubuntu-latest
@@ -479,7 +480,7 @@ jobs:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: MaquinaTech/graph-indexer@v3
-        # with: { fail-on: breaks }   fail the job when a use the index sees is broken
+        # with: { fail-on: breaks }   fail the job when a use the index sees is broken, or the check could not look at everything
 ```
 
 It runs from the action's own copy (no download, no dependencies) and needs no secret. On pull

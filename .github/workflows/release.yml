@@ -42,8 +42,21 @@ jobs:
           if [ "$old" = "true" ]; then npm install -g npm@11; fi
           npm --version
 
+      # Safe to re-run after a partial release: a version npm already has is not published again, and a
+      # prerelease goes under `next`, never `latest`.
       - name: Publish with provenance
-        run: npm publish --provenance --access public
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          NAME=$(node -p "require('./package.json').name"); V=$(node -p "require('./package.json').version")
+          if seen=$(npm view "$NAME@$V" version 2>&1); then
+            echo "$NAME@$V is already on npm: not published again"; exit 0
+          fi
+          case "$seen" in *E404*) ;; *) echo "$seen"; echo "could not ask npm whether $NAME@$V exists"; exit 1;; esac
+          TAG=latest
+          case "$V" in *-*) TAG=next;; esac
+          [ "$PRERELEASE" = "true" ] && TAG=next
+          npm publish --provenance --access public --tag "$TAG"
 
       # The official MCP Registry entry (server.json) is published by hand with `mcp-publisher publish`
       # after this job: see the release checklist.
@@ -61,5 +74,9 @@ jobs:
         run: |
           MAJOR="${GITHUB_REF_NAME%%.*}"
           case "$MAJOR" in v[0-9]*) ;; *) echo "not a vX.Y.Z tag: $GITHUB_REF_NAME"; exit 1;; esac
+          # a prerelease never takes the major tag, and neither does a re-run of an older release
+          case "$GITHUB_REF_NAME" in *-*) echo "prerelease $GITHUB_REF_NAME: $MAJOR is not moved"; exit 0;; esac
+          LATEST=$(git ls-remote --tags --refs origin "refs/tags/$MAJOR.*" | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          [ "$LATEST" = "$GITHUB_REF_NAME" ] || { echo "$GITHUB_REF_NAME is not the newest $MAJOR release ($LATEST): $MAJOR is not moved"; exit 0; }
           git tag -f "$MAJOR" "$GITHUB_SHA"
           git push -f origin "refs/tags/$MAJOR"

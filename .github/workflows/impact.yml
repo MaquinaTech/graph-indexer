@@ -11,6 +11,11 @@ permissions:
   contents: read
   pull-requests: write
 
+# two pushes in a row must not both write the comment
+concurrency:
+  group: impact-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   impact:
     runs-on: ubuntu-latest

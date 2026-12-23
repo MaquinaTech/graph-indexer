@@ -20,6 +20,9 @@ branding:
 #           with: { fetch-depth: 0 }
 #         - uses: MaquinaTech/graph-indexer@v3
 #
+# Add `concurrency: { group: graph-indexer-${{ github.event.pull_request.number }}, cancel-in-progress: true }`
+# to the workflow so that two pushes in a row do not both write the comment.
+#
 # Runs on the `pull_request` event. Do not use `pull_request_target`: that would hand a write token to a
 # job that reads the pull request's code. On pull requests from forks GitHub gives a read-only token;
 # the report then goes to the job summary only.
@@ -38,7 +41,7 @@ inputs:
     required: false
     default: "true"
   fail-on:
-    description: "`breaks` fails the job when a change breaks a caller or a use the index sees; `none` never fails."
+    description: "`breaks` fails the job when a change breaks a caller or a use the index sees, or when the check could not look at everything; `none` never fails."
     required: false
     default: "none"
   github-token:
@@ -68,7 +71,7 @@ runs:
     - if: steps.node.outputs.ok != 'true'
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
-        node-version: "24"
+        node-version: "^24.22.3"
 
     # graph-indexer has no dependencies: it runs from the action's own checkout, at the version the
     # workflow pinned with `@`, with nothing downloaded.
