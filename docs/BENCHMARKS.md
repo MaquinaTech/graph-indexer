@@ -1,5 +1,8 @@
 # Benchmarks
 
+**The results of the current version, 3.3.0, are in two places**: [next to 3.2.1](#330-against-321-2026-12-23), and [next to six other tools on ten repositories never
+used before](#the-arena-of-2026-12-23-seven-tools-ten-repositories). The rest of this page is the record of how it got there, each section with its date and version.
+
 Three benchmarks, each answering a question an agent actually depends on:
 
 1. **Are the references right?** — `bench/eval-graph.mjs`, against the TypeScript compiler;
@@ -13,7 +16,7 @@ Three benchmarks, each answering a question an agent actually depends on:
 Each of them also runs graph-indexer 2.x on the same sample ([section 5](#5-against-graph-indexer-2x)).
 
 Everything runs offline on public repositories pinned to exact commits (`bench/fixtures.mjs`).
-Numbers below were produced with graph-indexer 3.0.0 on Node.js 22.
+Unless a section says otherwise, the numbers below were produced with graph-indexer 3.0.0 on Node.js 22.
 
 ## Setup
 
@@ -33,6 +36,84 @@ node bench/fixtures.mjs --history 400   # plus history, for the localization ben
 | rust | Rust | serde-rs/json | `a1ae73a` |
 | cjson | C | DaveGamble/cJSON | `fb16e5c` |
 | nvm | Bash | nvm-sh/nvm | `a6ec739` |
+
+## 3.3.0 against 3.2.1 (2026-12-23)
+
+The code of 3.2.1 and that of 3.3.0, asked for the same 200 symbols of each repository and judged by the same judges, those of
+3.3.0 ([`bench/judges`](../bench/judges)): the TypeScript compiler, pyright, the Java compiler, the Go type checker and rust-analyzer. **These repositories were used while 3.3.0 was built**:
+the table says what changed between the two versions, not what to expect on new code. For that, see [the arena](#the-arena-other-tools-measured-the-same-way),
+whose repositories had never been looked at. *Exactly right*: every use and nothing else.
+
+Functions, methods and types:
+
+| language | repository | precision | recall | exactly right |
+|---|---|---|---|---|
+| TypeScript | nestjs | 1.000 → 0.999 | 0.989 → 0.996 | 0.940 → 0.985 |
+| TypeScript | typeorm | 0.999 → 0.999 | 0.930 → 0.989 | 0.890 → 0.950 |
+| TypeScript | socket.io | 1.000 → 0.997 | 0.708 → 0.900 | 0.795 → 0.915 |
+| Python | scrapy | 0.997 → 0.998 | 0.875 → 0.923 | 0.830 → 0.910 |
+| Python | sqlglot | 0.847 → 0.868 | 0.969 → 0.986 | 0.815 → 0.850 |
+| Python | streamlink | 0.977 → 0.987 | 0.979 → 0.999 | 0.940 → 0.975 |
+| Python | requests | 0.983 → 0.963 | 0.975 → 0.996 | 0.920 → 0.915 |
+| Java | jsoup | 0.992 → 0.995 | 0.934 → 0.960 | 0.890 → 0.975 |
+| Java | commons-collections | 0.996 → 0.997 | 1.000 → 1.000 | 0.985 → 0.990 |
+| Go | gin | 0.998 → 0.996 | 0.951 → 0.999 | 0.950 → 0.985 |
+| Go | cobra | 1.000 → 1.000 | 0.997 → 1.000 | 0.975 → 1.000 |
+| Go | zap | 0.984 → 0.999 | 0.948 → 0.997 | 0.785 → 0.975 |
+| Rust | serde_json | 0.993 → 0.989 | 0.957 → 0.977 | 0.930 → 0.945 |
+| Rust | ripgrep | 0.965 → 0.979 | 0.945 → 0.955 | 0.895 → 0.945 |
+| Rust | bytes | 0.979 → 0.984 | 0.882 → 0.922 | 0.685 → 0.825 |
+| | mean of the 15 | | | **0.882 → 0.943** |
+
+Constants, variables, fields and properties:
+
+| language | repository | precision | recall | exactly right |
+|---|---|---|---|---|
+| TypeScript | nestjs | 0.998 → 0.995 | 0.326 → 0.747 | 0.575 → 0.855 |
+| TypeScript | typeorm | 1.000 → 0.999 | 0.793 → 0.981 | 0.700 → 0.880 |
+| TypeScript | socket.io | 0.999 → 0.997 | 0.782 → 0.955 | 0.695 → 0.870 |
+| Python | scrapy | 1.000 → 1.000 | 0.840 → 0.927 | 0.790 → 0.915 |
+| Python | sqlglot | 0.991 → 0.991 | 0.819 → 0.878 | 0.855 → 0.910 |
+| Python | streamlink | 1.000 → 0.999 | 0.549 → 0.606 | 0.830 → 0.915 |
+| Python | requests | 0.976 → 0.981 | 0.602 → 0.888 | 0.444 → 0.794 |
+| Java | jsoup | 0.972 → 1.000 | 0.137 → 0.985 | 0.120 → 0.970 |
+| Java | commons-collections | 1.000 → 0.997 | 0.080 → 1.000 | 0.275 → 0.990 |
+| Go | gin | 0.963 → 1.000 | 0.881 → 0.999 | 0.615 → 0.995 |
+| Go | cobra | 1.000 → 1.000 | 0.903 → 1.000 | 0.638 → 1.000 |
+| Go | zap | 0.999 → 1.000 | 0.750 → 0.995 | 0.565 → 0.980 |
+| Rust | serde_json | 1.000 → 1.000 | 0.039 → 0.931 | 0.364 → 0.874 |
+| Rust | ripgrep | 0.857 → 0.997 | 0.021 → 0.981 | 0.045 → 0.960 |
+| Rust | bytes | 0.965 → 1.000 | 0.220 → 0.905 | 0.400 → 0.640 |
+| | mean of the 15 | | | **0.527 → 0.903** |
+
+- **One line goes down**: functions of requests, 0.920 → 0.915 exactly right and 0.983 → 0.963 in precision. Its tests write `requests.cookies.RequestsCookieJar()`, a
+  submodule reached as an attribute of the package. 3.3.0 follows it and pyright does not, so uses that are real count as errors. The
+  figures are the judge's, uncorrected.
+- Precision also goes down by 0.001 to 0.004 in nestjs, socket.io, gin and serde_json (functions) and in nestjs, typeorm, socket.io, streamlink and commons-collections (values), next to more uses found.
+- What is still missed most: in streamlink, fields that a base class declares and a plugin assigns (`self.author`), for which pyright lists the uses of the base's field too and
+  3.3.0 keeps the two apart; properties of nestjs (recall 0.747); and fields and constants of bytes (0.640 exactly right).
+- serde_json and bytes have fewer than 200 such constants and fields (151 and 50), and cobra 130; all of them are asked.
+
+**The other instruments**, both versions run on the same day:
+
+| | 3.2.1 | 3.3.0 | ranked grep |
+|---|---|---|---|
+| Finding the code of 169 past commits from their subject ([section 2](#2-localization-from-real-commits)): a changed function among the first five | 0.514 | **0.634** | 0.514 |
+| … a changed file among the first five | 0.793 | **0.828** | 0.763 |
+| … function MRR@10 | 0.412 | **0.476** | 0.369 |
+| … the same three, the subject given to `explore` as a task | | **0.655 / 0.828 / 0.522** | |
+| Symbol search, 377 queries ([section 3](#3-symbol-search)): rank-1 / success@5 / MRR | **0.700 / 0.841 / 0.760** | 0.687 / 0.830 / 0.750 | |
+| … the 169 held-out queries | **0.728 / 0.846 / 0.776** | 0.716 / 0.840 / 0.769 | |
+| `rename` alone on the 17 rename tasks | 17 | 17 | |
+| `check` on 11 commits left half done: the 19 files to follow into, found / finished changes called broken | 14 / 0 | **15** / 0 | |
+| 200 commits replayed through the update path: indexes different from one built from scratch | | 0 | |
+
+**Symbol search lost about 0.01** on every measure. Why has not been looked into. In the localization of nestjs alone, the first file is a changed one a little less often (0.400 → 0.375).
+
+**The figures further down keep the date, build and judge they were made with.** While 3.3.0 was built, reviews found faults in the judges themselves (how the TypeScript program was
+put together, constants of Java enumerations, implementations in Rust, keywords of `cls(…)` in Python) and one in the samples, which were drawn from graph-indexer's own index, so
+that a definition it had not seen could not be asked about. They are drawn from what the judge says is declared now. Where a section below says "3.3.0", it means the development
+build of its date.
 
 ## 1. Reference accuracy against the TypeScript compiler
 
@@ -787,37 +868,164 @@ a destructured parameter.
 
 ## The arena: other tools, measured the same way
 
-`bench/arena/` scores any code-intelligence tool that has an MCP server against the same oracles
-and samples as graph-indexer. Each tool is an entry in `bench/arena/systems.json` (start from
-`systems.example.json`): how to start its server and build its index, which tool answers "where is
-X used" and with which arguments. Nothing about a tool is assumed: `arena.mjs tools --system NAME`
-lists what its server offers, and the entry is written from that.
+`bench/arena/` asks code-intelligence tools for agents one question, *where is this symbol used?*, each through its own MCP server, and has the compilers and type checkers of five languages say what is right.
+
+### The arena of 2026-12-23: seven tools, ten repositories
+
+**Tools.** graph-indexer 3.3.0 and the six most starred tools of this kind on GitHub on 2026-12-22, each in its latest version of that day: Graphify 0.9.132, CodeGraph 1.6.7,
+codebase-memory-mcp 0.13.0, GitNexus 1.6.12, code-review-graph 2.4.0.1 and Serena 2.1.0. grep for the name as a whole word is the floor.
+
+**Repositories.** Ten that had never been used to build graph-indexer, two per language, by a rule written before any tool ran: in order of stars, the first two that are software written
+mainly in the language, up to 130 MB, with 100 to 3,000 source files, under an open licence, that the judge of the language can load. The rule in full, the addresses and the commits are in
+[`repos.json`](../bench/arena/repos.json).
+
+**Questions.** 225 per repository, 2,250 in all: 150 functions, methods and types and 75 constants, variables and fields, drawn with a fixed seed from what **the judge** says is declared outside tests. No index of any tool takes part in the draw. The judges answered them, and
+the answers were frozen, before any tool was started.
+
+**Judges.** TypeScript: the compiler's `findReferences`. Go: `go/types`. Java: `javac`. Python: pyright. Rust: rust-analyzer. For TypeScript, Go and Java a call through a base type or an interface
+that can reach the method counts as a use of it. Import lines and the definition itself count for no tool.
+
+**How each tool is asked** is in [`systems.json`](../bench/arena/systems.json), written from the tool list of each server and its documentation, with the most exact answer we found it can
+give, not the first one an agent would try:
+
+- *graph-indexer*: `find_references` with `path:line:Name`.
+- *CodeGraph*: `codegraph_callers` with the file, all pages. It is off by default; its README documents the variable that turns it on.
+- *codebase-memory-mcp* and *GitNexus*: a query to their graph over every kind of edge that means a use.
+- *code-review-graph*: callers, references and inheritors of the qualified name, together.
+- *Graphify*: the neighbours of the node, leaving out containment and imports.
+- *Serena*: `find_referencing_symbols` on the name path that covers the line.
+
+**How an answer is read.** A use is a line. When an answer names a function and not the lines, all the uses in that function count as found, and it is one mistake where there are none: this favours
+the tools that answer so. A line on which the judge itself cannot say what the name is (a value typed by a package that is not there) counts for and against nobody. pyright and rust-analyzer follow the
+definition alone, so in Python and Rust a use that an answer itself marks as reached through a base type is left out when the judge does not list it.
+
+**Three things to know when reading the figures.**
+
+1. Serena keeps no index of its own: it asks the language servers, among them pyright and rust-analyzer, which are the judges of Python and Rust here, and gopls and the TypeScript compiler, built on the judges of the other two. It is close to a ceiling, at the price of running those servers.
+2. The npm and Python packages the repositories depend on are not installed; Go modules and Rust crates are. A value typed by a library that is not there is unknown to the judge and to Serena.
+3. We are the authors of one of the tools and of the harness. That is why the draw, the judges and the reading of every answer are in the repository, and why [an entry can be corrected](../bench/arena/CONTRIBUTING.md).
+
+**Results.** An answer is *exactly right* when its whole list is: no use missing, none that is not one. Precision, recall and F1 count every line of a repository together and are averaged over the ten.
+Intervals are 95 % bootstraps over the questions of each repository. Tokens and time are medians of one answer, from an index that is ready.
+
+All the questions, 2,250:
+
+| tool | exactly right (95 %) | precision | recall | F1 (95 %) | median answer | median time |
+|---|---|---|---|---|---|---|
+| Serena 2.1.0 | 94.6 % (93.7–95.5) | 0.983 | 0.975 | 0.979 (0.968–0.986) | 341 tokens | 280 ms |
+| graph-indexer 3.3.0 | 92.8 % (91.7–93.8) | 0.976 | 0.949 | 0.961 (0.943–0.975) | 264 tokens | 36 ms |
+| codebase-memory-mcp 0.13.0 | 66.4 % (64.3–68.3) | 0.880 | 0.638 | 0.729 (0.687–0.776) | 96 tokens | 26 ms |
+| CodeGraph 1.6.7 | 59.3 % (57.2–61.2) | 0.945 | 0.462 | 0.612 (0.566–0.666) | 63 tokens | <1 ms |
+| GitNexus 1.6.12 | 54.0 % (52.0–56.0) | 0.968 | 0.427 | 0.582 (0.537–0.638) | 174 tokens | 5 ms |
+| Graphify 0.9.132 | 49.3 % (47.2–51.3) | 0.990 | 0.357 | 0.520 (0.467–0.579) | 171 tokens | 1 ms |
+| code-review-graph 2.4.0.1 | 48.4 % (46.4–50.4) | 0.981 | 0.312 | 0.446 (0.403–0.498) | 905 tokens | 130 ms |
+| grep | 54.7 % (52.7–56.8) | 0.102 | 1.000 | 0.179 (0.155–0.218) |  |  |
+
+Functions, methods and types, 1,500:
+
+| tool | exactly right (95 %) | precision | recall | F1 (95 %) | median answer | median time |
+|---|---|---|---|---|---|---|
+| Serena 2.1.0 | 95.0 % (93.9–96.0) | 0.986 | 0.980 | 0.982 (0.973–0.989) | 307 tokens | 280 ms |
+| graph-indexer 3.3.0 | 94.9 % (93.7–95.9) | 0.963 | 0.959 | 0.960 (0.936–0.983) | 243 tokens | 43 ms |
+| codebase-memory-mcp 0.13.0 | 77.3 % (75.2–79.4) | 0.902 | 0.776 | 0.830 (0.789–0.868) | 96 tokens | 26 ms |
+| CodeGraph 1.6.7 | 76.4 % (74.2–78.4) | 0.967 | 0.698 | 0.807 (0.769–0.847) | 69 tokens | <1 ms |
+| GitNexus 1.6.12 | 68.7 % (66.5–71.1) | 0.969 | 0.578 | 0.713 (0.674–0.758) | 178 tokens | 5 ms |
+| Graphify 0.9.132 | 67.2 % (64.9–69.4) | 0.991 | 0.582 | 0.727 (0.680–0.769) | 227 tokens | 2 ms |
+| code-review-graph 2.4.0.1 | 66.3 % (64.0–68.5) | 0.988 | 0.509 | 0.631 (0.593–0.678) | 1237 tokens | 112 ms |
+| grep | 62.3 % (59.9–64.8) | 0.187 | 1.000 | 0.295 (0.259–0.351) |  |  |
+
+Constants, variables and fields, 750:
+
+| tool | exactly right (95 %) | precision | recall | F1 (95 %) | median answer | median time |
+|---|---|---|---|---|---|---|
+| Serena 2.1.0 | 93.7 % (92.1–95.2) | 0.982 | 0.973 | 0.977 (0.933–0.986) | 438 tokens | 281 ms |
+| graph-indexer 3.3.0 | 88.7 % (86.4–90.8) | 0.997 | 0.920 | 0.954 (0.931–0.970) | 307 tokens | 14 ms |
+| codebase-memory-mcp 0.13.0 | 44.4 % (41.1–47.6) | 0.821 | 0.440 | 0.528 (0.476–0.581) | 96 tokens | 25 ms |
+| CodeGraph 1.6.7 | 25.1 % (22.3–27.9) | 0.743 | 0.092 | 0.153 (0.124–0.199) | 57 tokens | <1 ms |
+| GitNexus 1.6.12 | 24.4 % (21.7–27.2) | 0.953 | 0.213 | 0.327 (0.289–0.378) | 122 tokens | 5 ms |
+| Graphify 0.9.132 | 13.5 % (11.6–15.6) | 0.387 | 0.014 | 0.026 (0.014–0.040) | 30 tokens | 1 ms |
+| code-review-graph 2.4.0.1 | 12.8 % (10.9–14.8) | 0.160 | 0.002 | 0.004 (0.000–0.012) | 553 tokens | 205 ms |
+| grep | 39.5 % (36.5–42.8) | 0.071 | 1.000 | 0.131 (0.107–0.174) |  |  |
+
+Exactly right by repository, % of the 225 questions of each:
+
+| repository | language | Serena | graph-indexer | codebase-memory-mcp | CodeGraph | GitNexus | Graphify | code-review-graph | grep |
+|---|---|---|---|---|---|---|---|---|---|
+| tradingagents | TypeScript | 99.6 | 91.6 | 64.4 | 70.2 | 61.3 | 41.8 | 61.3 | 64.9 |
+| gemini-cli | TypeScript | 89.8 | 87.1 | 54.7 | 52.9 | 54.7 | 38.2 | 55.1 | 46.2 |
+| yt-dlp | Python | 99.6 | 98.2 | 86.2 | 80.0 | 82.2 | 79.6 | 80.9 | 42.7 |
+| stable-diffusion-webui | Python | 99.6 | 93.8 | 68.0 | 63.1 | 58.7 | 64.9 | 63.6 | 45.3 |
+| ollama | Go | 98.2 | 96.9 | 59.1 | 45.8 | 42.7 | 39.1 | 24.9 | 58.2 |
+| caveman | Go | 99.1 | 97.8 | 64.9 | 58.7 | 49.3 | 48.4 | 31.6 | 61.8 |
+| termux-app | Java | 82.7 | 95.1 | 76.0 | 60.4 | 66.7 | 56.0 | 52.9 | 66.2 |
+| jadx | Java | 86.2 | 96.4 | 65.8 | 48.9 | 51.6 | 46.2 | 43.6 | 47.1 |
+| claw-code | Rust | 97.3 | 87.6 | 63.6 | 54.2 | 32.0 | 40.4 | 34.7 | 52.9 |
+| clash-verge-rev | Rust | 93.8 | 83.6 | 60.9 | 58.7 | 40.4 | 38.2 | 36.0 | 61.8 |
+
+**What it says.**
+
+- **Among the tools that keep an index of their own, graph-indexer is first in all ten repositories**, on both kinds of question: 92.8 % of its lists are exactly right, and those of the next one 66.4 %.
+- **Serena is ahead overall: 94.6 % against 92.8 %.** On functions, methods and types they are level (95.0 % and 94.9 %: one is right where the other is not in 55 and 53 questions). On constants and fields Serena
+  leads by five points, most of it in Rust (99.3 % against 76.0 %) and TypeScript (93.3 % against 78.0 %). In Java graph-indexer leads, 95.8 % against 84.4 %.
+- **It gets there without a language server**: 36 ms an answer against 280 ms, in processes that need no Go, Java or Rust toolchain and no `node_modules`.
+- **Where graph-indexer fails** it mostly leaves uses out (recall 0.949, precision 0.976): fields of Rust and TypeScript whose receiver's type it could not work out. Its answer says so when it sees uses of the name it could not bind.
+- **CodeGraph and codebase-memory-mcp give shorter answers**, 63 and 96 tokens against 264: they name the function that holds the uses, not the lines.
+
+**Corrected after the first score.** We read the wrong answers of every tool, looking for faults of ours and not of theirs. There were five, and they are corrected for all alike. The questions and graph-indexer's code did not
+change; the answers of two tools were asked for again.
+
+1. A line that names the symbol only in a comment counts for and against nobody, unless the judge lists it. javac does not read Javadoc; Eclipse's server, which Serena asks, does.
+2. In Java, a call through a base type of a library that the method implements is left out: javac's answer had only followed the types of the repository. In Go this could not be corrected (below).
+3. codebase-memory-mcp names a file as a whole by the lines `0-0`: read as what is outside its functions, and not as line 1.
+4. Where one row of codebase-memory-mcp or Graphify stands for all the uses of a function, a row outside every function stands for those of the file outside its functions, and a wrong row is one mistake and not two.
+5. Our queries to GitNexus and codebase-memory-mcp left out kinds of edge that are uses (`USES`; `WRITES`, `RAISES` and `THROWS`). Both were asked everything again.
+
+Exactly right, first score → published: Serena 2.1.0 92.8 → 94.6, graph-indexer 92.8 → 92.8, codebase-memory-mcp 0.13.0 60.7 → 66.4, CodeGraph 1.6.7 59.3 → 59.3, GitNexus 1.6.12 52.8 → 54.0, Graphify 0.9.132 47.5 → 49.3, code-review-graph 2.4.0.1 48.4 → 48.4. Of the two readings of codebase-memory-mcp, the better one is published.
+
+**Speed and size.** Cold index, every tool in a new copy of the repository and a new home, in the sandbox, taking turns, with nothing else running: medians of three runs (2026-12-23, Apple M2).
+
+| seconds | tradingagents | gemini-cli | yt-dlp | stable-diffusion-webui | ollama | caveman | termux-app | jadx | claw-code | clash-verge-rev | all |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| codebase-memory-mcp 0.13.0 | 1.5 | 12.0 | 3.3 | 1.8 | 14.6 | 5.9 | 1.8 | 4.3 | 3.0 | 2.3 | 51 |
+| CodeGraph 1.6.7 | 2.0 | 13.9 | 4.9 | 2.2 | 9.2 | 7.5 | 1.5 | 5.4 | 2.9 | 2.8 | 52 |
+| graph-indexer 3.3.0 | 1.8 | 14.0 | 4.1 | 1.7 | 11.7 | 9.4 | 1.4 | 5.2 | 5.5 | 3.5 | 58 |
+| Graphify 0.9.132 | 2.6 | 22.1 | 10.9 | 3.7 | 18.6 | 14.9 | 2.4 | 14.0 | 5.0 | 5.1 | 99 |
+| code-review-graph 2.4.0.1 | 2.1 | 48.1 | 11.0 | 3.0 | 21.3 | 20.0 | 2.2 | 12.4 | 5.9 | 4.8 | 131 |
+| GitNexus 1.6.12 | 10.4 | 45.9 | 13.3 | 10.6 | 44.3 | 33.0 | 8.7 | 22.3 | 13.5 | 12.8 | 215 |
+| Serena 2.1.0 | 2.7 | 22.0 | 4.5 | 2.4 | 61.0 | 15.9 | 8.8 | 52.5 | 11.4 | 40.6 | 222 |
+
+| MB on disk | tradingagents | gemini-cli | yt-dlp | stable-diffusion-webui | ollama | caveman | termux-app | jadx | claw-code | clash-verge-rev | all |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| codebase-memory-mcp 0.13.0 | 17 | 302 | 60 | 23 | 287 | 117 | 23 | 109 | 56 | 47 | 1041 |
+| CodeGraph 1.6.7 | 15 | 202 | 56 | 15 | 165 | 129 | 23 | 124 | 53 | 35 | 817 |
+| graph-indexer 3.3.0 | 6 | 94 | 28 | 9 | 77 | 60 | 9 | 38 | 24 | 14 | 360 |
+| Graphify 0.9.132 | 3 | 36 | 46 | 11 | 142 | 82 | 17 | 114 | 28 | 19 | 500 |
+| code-review-graph 2.4.0.1 | 31 | 981 | 173 | 47 | 543 | 532 | 46 | 297 | 178 | 119 | 2948 |
+| GitNexus 1.6.12 | 59 | 537 | 164 | 65 | 523 | 420 | 67 | 227 | 120 | 109 | 2291 |
+| Serena 2.1.0 | 12 | 209 | 43 | 12 | 49 | 27 | 6 | 27 | 14 | 5 | 403 |
+
+- **graph-indexer is not the fastest to build**: codebase-memory-mcp and CodeGraph take 12 % and 10 % less over the ten. **Its index is the smallest over the ten**; Graphify's and Serena's are smaller in some of them.
+- Serena's figure is its cache of symbols (`project index`); the language servers also read the project again when they start.
+
+**What is still unfair, and to whom.**
+
+- rust-analyzer does not read what the macro `generate_handler![…]` of Tauri lists. Seven real uses that graph-indexer finds count as mistakes.
+- In Go, calls through an interface of a library count as mistakes: 4 questions of graph-indexer, 5 of Serena.
+- Serena's Java server misses calls whose types come from libraries that are not installed (the Android SDK, slf4j), and lists the uses of a getter as uses of its field. In a project with its libraries installed its figures would probably be better.
+- CodeGraph's callers leave out the classes that extend one, and none of its other tools lists them: 15 questions are wrong only for that.
+- One run of Serena was void and was repeated: `clash-verge-rev` asks for a version of Rust that could not be downloaded in the sandbox, and Serena, unlike the judge, had not been told to use the one installed.
 
 ```bash
-node bench/arena/arena.mjs tools --system "NAME" --repo test/fixtures/nestjs
-node bench/arena/arena.mjs exactness -- --n 150                   # TypeScript and Python oracles
-node bench/arena/arena.mjs speed --repos test/fixtures/nestjs,test/fixtures/fastapi
+node bench/arena/arena.mjs fetch      # the ten repositories, with Go and Rust dependencies
+node bench/arena/arena.mjs truth      # the questions and the judges' answers
+node bench/arena/arena.mjs ask        # every tool, every question
+node bench/arena/arena.mjs score
+node bench/arena/arena.mjs speed
 ```
 
-`bench/arena/systems.json` holds the entries used below; `systems.example.json` is the template
-for a new one.
-
-A tool is scored on the `path:line` locations its answer names, in any of three shapes (`file:line`
-inline, JSON objects with a file and a line, or a file heading followed by indented line numbers),
-with import lines left out as for every system. An entry may declare `stopAt` (where the answer's
-own list ends and notes about candidates begin) and `ignoreLines` (single lines such as a header
-naming the definition itself); both are in the entry, in the open. The answer's median size in
-tokens is reported next to its accuracy: an exact list that does not fit in an agent's context is
-not an answer.
-
-**Check of the harness.** graph-indexer's own MCP server, entered as an external tool, scores within
-0.007 of its native row on nestjs (dispatch oracle, 150 symbols: precision 0.993 vs 1.000, recall
-0.889 vs 0.889, exact sets 0.913 vs 0.919). On fastapi its micro recall is lower (0.806) only
-because `find_references` returns at most 500 uses and `FastAPI` has 743: per-symbol recall agrees
-(0.990 vs 0.996). Results for other tools are published only from runs with their own maintainers'
-recommended installation; entries that a tool's maintainers correct are welcome.
-
 ### CodeGraph and codebase-memory-mcp (2026-10-11)
+
+An earlier arena, with graph-indexer 3.0.0, two repositories that had been used to build it and samples drawn from its own index. Kept for the record; the one above replaces it. Its commands (`exactness`) no longer exist.
 
 Versions and installation, each as its README recommends, into `bench/arena/.tools` (git-ignored)
 rather than globally, and without running either tool's agent installer, which rewrites agent
@@ -831,7 +1039,7 @@ curl -LO https://github.com/DeusData/codebase-memory-mcp/releases/download/v0.11
 shasum -a 256 -c --ignore-missing checksums.txt && tar xzf codebase-memory-mcp-darwin-arm64.tar.gz -C x
 ```
 
-How each one is asked "where is X used", from what its server lists (`arena.mjs tools`):
+How each one was asked "where is X used", from what its server lists (`arena.mjs tools`):
 
 - **CodeGraph 1.6.2** exposes only `codegraph_explore` by default; its README documents
   `CODEGRAPH_MCP_TOOLS` to list the others, and the entry enables them to call
@@ -1565,7 +1773,22 @@ fastapi only; nestjs and axios are held out; rerun 2026-11-06 with the current v
 | | | grep | 0.485 | 0.769 | 0.514 | 0.627 | 0.374 |
 | | | BM25 | 0.373 | 0.722 | 0.401 | 0.500 | 0.290 |
 
-**Reading it honestly.** On commit subjects, a well-ranked grep is a strong baseline: it wins on
+The same 169 commits with 3.3.0 (2026-12-23), which also reads what the commits that wrote each function said, up to the parent of the commit asked about. *As a task*: the subject given as `explore` gives it.
+
+| fixture | system | file Acc@1 | file Acc@5 | fn Acc@5 | fn Acc@10 | fn MRR@10 |
+|---|---|---|---|---|---|---|
+| nestjs *(held out)* | graph-indexer | 0.375 | 0.675 | 0.378 | 0.459 | 0.274 |
+| | as a task | 0.425 | 0.700 | 0.432 | 0.459 | 0.298 |
+| | grep | 0.325 | 0.600 | 0.162 | 0.243 | 0.097 |
+| axios *(held out)* | graph-indexer | 0.425 | 0.775 | 0.656 | 0.844 | 0.480 |
+| | as a task | 0.525 | 0.750 | 0.688 | 0.906 | 0.623 |
+| | grep | 0.300 | 0.675 | 0.531 | 0.719 | 0.370 |
+| **all five** | graph-indexer | 0.562 | 0.828 | 0.634 | 0.732 | 0.476 |
+| | **as a task** | **0.615** | **0.828** | **0.655** | **0.739** | **0.522** |
+| | grep | 0.479 | 0.763 | 0.514 | 0.613 | 0.369 |
+| | BM25 | 0.367 | 0.716 | 0.401 | 0.500 | 0.287 |
+
+**Reading the table of November.** On commit subjects, a well-ranked grep is a strong baseline: it wins on
 gin and axios at function level. graph-indexer is ahead overall on every metric and clearly on the
 larger repositories (nestjs, fastapi), where there is more to search through. Commit subjects are terse; real issues carry more context, and
 agents combine search with `find_references`/`call_graph`, which this benchmark does not measure.
@@ -1586,7 +1809,7 @@ ranking weights were only ever selected on the tuning set. graph-indexer 2.x res
 queries (`bench/baseline-v2.json`) were produced by its own harness with its default lexical
 configuration.
 
-**Results:**
+**Results** (3.2.1; 3.3.0 gives 0.687 / 0.830 / 0.750 on all of them and 0.716 / 0.840 / 0.769 on the held-out ones):
 
 | queries | n | v3 rank-1 | v3 success@5 | v3 MRR@10 | v2 rank-1 | v2 success@5 | v2 MRR@10 |
 |---|---|---|---|---|---|---|---|
@@ -1772,7 +1995,18 @@ libraries stay unbound; a reference that binds to nothing yet is kept apart, to 
 its definition is written, and is not counted here). After the first build only changed files
 are re-parsed.
 
-**3.3.0 (2026-12-10), the same machine, each build next to the one before these changes, twice,
+**3.3.0 against 3.2.1 (2026-12-23)**, three cold builds each, alternating, medians, with nothing else running:
+
+| | 3.2.1 | 3.3.0 | 3.3.0 without the history (`GI_HISTORY=0`) |
+|---|---|---|---|
+| nestjs (1,703 files) | **2.0 s**, 15.0 MB | 3.7 s, 14.2 MB | 2.4 s |
+| fastapi (1,698 files) | **1.7 s**, 14.1 MB | 2.3 s, 13.8 MB | 1.8 s |
+| Twenty (31,634 files) | **43 s**, 346 MB | 44 s, 385 MB | |
+
+**The first index takes longer than in 3.2.1.** Most of the difference is the git history, read once; the rest, the uses it did not follow before. The gain in
+the table below went into that.
+
+**A development build of 3.3.0 (2026-12-10), the same machine, each build next to the one before these changes, twice,
 alternating:**
 
 | | before | 3.3.0 |

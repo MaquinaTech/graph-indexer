@@ -325,8 +325,8 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   are the ones spelled out. Around a focus query (PageRank personalized to it; Aider's repo-map
   idea applied to symbols) the map is the most central symbols with their signatures. Symbols of
   the same rank are equally central, whatever order they were indexed in. It is only what
-  `outline` answers: a session is not handed one at its start (3.3.0 did; it saved turns, and what the
-  agents then wrote was no better).
+  `outline` answers: a session is not handed one at its start (an internal build of 3.3 did; it saved
+  turns, and what the agents then wrote was no better).
 
 ## 6. Search
 
@@ -411,8 +411,16 @@ confidence tag on anything inferred, and a closing hint for the natural next cal
 
 ## Known limits
 
-- Type inference is intra-file plus declared types across files; it is not a type checker.
-  Contextually typed object literals, generic instantiation and dynamic features (`getattr`,
-  reflection, `any`) are not followed.
-- Dependency-injection frameworks that wire by string tokens are only partially visible.
-- Only the working tree is indexed; other branches and history are used just for co-change hints.
+It is a resolver, not a type checker, and where it stops an answer says so instead of claiming none.
+
+- **Dynamic features** are not followed in any language: `getattr`, reflection, values of type `any`, names built at run time,
+  dependency injection by string tokens.
+- **Plain constants, variables and properties** are bound in TypeScript, JavaScript, Python, Go, Java and Rust. In C#, Kotlin, Scala,
+  PHP, Ruby, C and C++ an answer about one lists the lines that name it, unbound.
+- **TypeScript**: narrowing of discriminated unions, mapped types, types inferred through long chains of generic calls.
+- **Python**: attributes added to an instance from outside, `TypedDict` passed as `**kwargs`, `.pyi` next to its module.
+- **Go**: structs written in place inside others, values that come out of channels and `sync.Pool`.
+- **Rust**: the bodies of `macro_rules!`, modules moved with `#[path]`, dependencies renamed in `Cargo.toml`.
+- **C#**: the parts of a partial class are separate symbols. **C and C++**: a header's prototype is a definition of its own, and `.h` files are
+  read as C.
+- Only the working tree is indexed. Of the history, only what its commits said and changed together is kept.

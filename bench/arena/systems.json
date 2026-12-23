@@ -103,7 +103,7 @@
           "format": "json",
           "max_rows": 5000,
           "max_output_tokens": 1000000,
-          "query": "MATCH (c)-[r:CALLS|USAGE|CALL_REFERENCE|INHERITS|IMPLEMENTS]->(n) WHERE n.file_path = '{path}' AND n.name = '{name}' AND n.start_line <= {line} AND n.end_line >= {line} RETURN c.file_path, r.line, c.start_line, c.end_line"
+          "query": "MATCH (c)-[r:CALLS|USAGE|CALL_REFERENCE|WRITES|RAISES|THROWS|INHERITS|IMPLEMENTS]->(n) WHERE n.file_path = '{path}' AND n.name = '{name}' AND n.start_line <= {line} AND n.end_line >= {line} RETURN c.file_path, r.line, c.start_line, c.end_line"
         },
         "around": true
       }
@@ -166,7 +166,7 @@
             "path": "{path}",
             "name": "{name}"
           },
-          "statement": "MATCH (a)-[r:CodeRelation]->(b) WHERE b.filePath = $path AND b.name = $name AND b.startLine <= {line} AND b.endLine >= {line} - 1 AND r.type IN ['CALLS', 'ACCESSES', 'EXTENDS', 'IMPLEMENTS'] RETURN DISTINCT a.filePath, a.startLine, a.endLine"
+          "statement": "MATCH (a)-[r:CodeRelation]->(b) WHERE b.filePath = $path AND b.name = $name AND b.startLine <= {line} AND b.endLine >= {line} - 1 AND r.type IN ['CALLS', 'ACCESSES', 'USES', 'EXTENDS', 'IMPLEMENTS'] RETURN DISTINCT a.filePath, a.startLine, a.endLine"
         },
         "rows": "\\| (?<file>[^|\\s]+) \\| (?<start>\\d*) \\| (?<end>\\d*) \\|",
         "zeroBased": true
@@ -284,7 +284,8 @@
         "GOMODCACHE",
         "GOFLAGS",
         "CARGO_HOME",
-        "RUSTUP_HOME"
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN"
       ],
       "index": {
         "command": "{gi}/bench/arena/.tools/serena/venv/bin/serena",

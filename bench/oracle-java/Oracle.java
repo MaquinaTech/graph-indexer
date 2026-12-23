@@ -12,7 +12,9 @@
  *   exact     every line with a use of that element (import lines and the declaration excluded);
  *   dispatch  exact plus, for a method, the uses of the methods it overrides or implements (a call
  *             through the supertype may run it) and of the methods that override it.
- * Output: {"files":[…], "declared":[…], "answers":[{"exact":[…],"dispatch":[…]} | null]}
+ *   library   for a method, the uses of the methods of library types it overrides or implements (`Object.toString`,
+ *             `List.clear`): they may run it, and nothing says that they do.
+ * Output: {"files":[…], "declared":[…], "answers":[{"exact":[…],"dispatch":[…],"library":[…]} | null]}
  */
 import com.sun.source.tree.*;
 import com.sun.source.util.*;
@@ -147,7 +149,7 @@ public class Oracle {
             String self = declLine.get(e);
             Set<String> exact = new TreeSet<>(uses.getOrDefault(e, Set.of()));
             exact.remove(self);
-            Set<String> dispatch = new TreeSet<>(exact);
+            Set<String> dispatch = new TreeSet<>(exact), library = new TreeSet<>();
             if (e instanceof ExecutableElement m) {
                 for (ExecutableElement o : methods) {
                     if (o == m || !o.getSimpleName().equals(m.getSimpleName())) continue;
@@ -155,8 +157,11 @@ public class Oracle {
                         dispatch.addAll(dispatched.getOrDefault(o, Set.of()));
                 }
                 dispatch.remove(self);
+                if (m.getEnclosingElement() instanceof TypeElement type)
+                    for (Element o : dispatched.keySet())
+                        if (o instanceof ExecutableElement x && !declLine.containsKey(o) && x.getSimpleName().equals(m.getSimpleName()) && elements.overrides(m, x, type)) library.addAll(dispatched.get(o));
             }
-            answers.append("{\"exact\":").append(json(exact)).append(",\"dispatch\":").append(json(dispatch)).append('}');
+            answers.append("{\"exact\":").append(json(exact)).append(",\"dispatch\":").append(json(dispatch)).append(",\"library\":").append(json(library)).append('}');
         }
         out.append(",\"answers\":[").append(answers).append("]}");
         System.out.println(out);

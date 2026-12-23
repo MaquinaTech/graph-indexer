@@ -161,6 +161,13 @@ export async function ask(srv, refs, d, repo) {
 /** A line without its comment and the contents of its string literals (a rough cut, in the tools' favour). */
 const codeOnly = (l) => /^\s*(\*|\/\*|\/\/|#)/.test(l) ? '' : l.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\s(\/\/|#).*$/, '');
 
+/** Whether a line writes the name in a comment and nowhere else: some judges read comments and some do not, so none is asked. */
+export function onlyInComment(line, word, language) {
+    const l = line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, x => x[0] + ' '.repeat(x.length - 2) + x[0]);
+    const at = l.search(language === 'python' ? /#/ : /\/\/|\/\*|^\s*\*(?=[\s/]|$)/);
+    return at >= 0 && word.test(line.slice(at)) && !word.test(line.slice(0, at));
+}
+
 /**
  * Every `path:line` a text names, for the repository's files: `src/a.ts:12`, `src/a.ts:12:5`, `"file": "src/a.ts", "line": 12`
  * (JSON), absolute paths under the repository included, and ranges (`src/a.ts:10-24`, and JSON rows `["src/a.ts", line]` or
@@ -215,7 +222,9 @@ export function readAnswer(refs, text, d, { root, files, linesOf, aroundOf }) {
     }
     let at = new Set();
     const through = new Set(), spans = [];
-    const span = (f, a, b) => { const lines = within(f, a, b); spans.push((lines.length ? lines : [Math.max(1, a)]).map(l => `${f}:${l}`)); };
+    // (what is written in a file outside its functions, which have rows of their own)
+    const wholeFile = (f) => spans.push(within(f, 1, Infinity).filter(n => !aroundOf(f, n)).map(n => `${f}:${n}`));
+    const span = (f, a, b) => { if (!a && !b) return wholeFile(f); const lines = within(f, a, b); spans.push((lines.length ? lines : [Math.max(1, a)]).map(l => `${f}:${l}`)); };
     if (!refs.rows) at = locationsIn(text, rel, files, span);
     else {
         const from = refs.zeroBased ? 1 : 0, marked = refs.through && new RegExp(refs.through);
@@ -227,16 +236,19 @@ export function readAnswer(refs, text, d, { root, files, linesOf, aroundOf }) {
             if (!files.has(f)) continue;
             const lines = g.line || g.lines ? (g.line ?? g.lines).match(/\d+/g).map(n => Number(n) + from) : [];
             if (g.start && g.end) span(f, Number(g.start) + from, Number(g.end) + from);
-            // (a row that names a file and no lines of it: what is written there outside its functions, which have rows of their own)
-            else if ('start' in g) spans.push(within(f, 1, Infinity).filter(n => !aroundOf(f, n)).map(n => `${f}:${n}`));
+            else if ('start' in g) wholeFile(f); // a row that names a file and no lines of it
             const end = text.indexOf('\n', m.index + m[0].length), whole = marked && text.slice(m.index, end < 0 ? undefined : end);
             for (const n of lines) { at.add(`${f}:${n}`); if (whole && marked.test(whole)) through.add(`${f}:${n}`); }
         }
     }
     for (const x of [...at]) {
         const i = x.lastIndexOf(':'), f = x.slice(0, i), n = Number(x.slice(i + 1)), named = word.test(linesOf(f)[n - 1] ?? ''), e = refs.around || !named ? aroundOf(f, n) : null;
-        if (e) span(f, e[0], e[1]);
-        if (e && !named) at.delete(x);
+        if (e) {
+            const lines = [...new Set([...within(f, e[0], e[1]), ...named ? [n] : []])];
+            spans.push((lines.length ? lines : [e[0]]).map(l => `${f}:${l}`)); at.delete(x);
+        } else if (refs.around && named) { // (outside every function: the row's function is the file itself)
+            spans.push([n, ...within(f, 1, Infinity).filter(l => l !== n && !aroundOf(f, l))].map(l => `${f}:${l}`)); at.delete(x);
+        }
     }
     return { at, through, spans };
 }

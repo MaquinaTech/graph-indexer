@@ -37,10 +37,13 @@
  * Telemetry is turned off where a tool has it (CODEGRAPH_TELEMETRY=0, SERENA_USAGE_REPORTING=false) and so are update checks
  * (CODEGRAPH_NO_UPDATE_CHECK=1): it changes nothing the
  * agent sees, and the sessions work offline.
+ *
+ * CodeGraph and codebase-memory-mcp run in the benchmarks' sandbox (sandbox.sb) from one end to the other: installer, index, MCP
+ * server and hooks, with a home of their own. Serena and zvec-grep do not yet: no new round with them until they do.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { sh, WORK, GI_ROOT } from './lib.mjs';
+import { sh, sandboxed, WORK, GI_ROOT } from './lib.mjs';
 
 const TOOLS = path.join(GI_ROOT, 'bench', 'arena', '.tools');
 const ZVEC_HOME = path.join(WORK, 'tools', 'zvec-home-0.3.1');
@@ -89,6 +92,21 @@ export const COMPETITORS = {
     },
 };
 
+// (what the sandboxed tools keep between runs, where the sandbox lets them write)
+const STATE = path.join(WORK, 'sandbox-cache', 'arms');
+const homeOf = (name) => { const dir = path.join(STATE, `${name}-home`); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const quoted = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
+/** A tool's own command line, run in the sandbox with a home of its own. */
+const confined = (name, line, checkout) => sandboxed(`HOME=${quoted(homeOf(name))} ${line}`, { checkout });
+/** The same for an MCP server's entry and for the hooks of a settings file. */
+const confinedServer = (name, s, checkout) => ({ ...s, command: '/bin/bash', args: ['-c', 'exec ' + confined(name, `exec ${[s.command, ...(s.args ?? [])].map(quoted).join(' ')}`, checkout)] });
+function confineHooks(name, hooks, checkout) {
+    for (const entries of Object.values(hooks ?? {})) for (const e of entries) for (const h of e.hooks ?? []) {
+        if (h.type !== 'command' || h.command.includes('sandbox-exec')) continue;
+        h.command = confined(name, h.args ? [h.command, ...h.args].map(quoted).join(' ') : h.command, checkout); delete h.args;
+    }
+}
+
 function need(c) {
     if (!fs.existsSync(c.bin)) throw new Error(`${c.label} not installed at ${c.bin} (docs/BENCHMARKS.md, "The arena")`);
 }
@@ -114,7 +132,7 @@ export function sessionEnv(name, base) {
     return env;
 }
 
-const cbmCache = () => path.join(WORK, 'tools', 'cbm-cache-0.13.0');
+const cbmCache = () => path.join(STATE, 'cbm-cache-0.13.0');
 
 /** Serena's settings: its defaults, with the dashboard not opened in a browser for every session. */
 function serenaHome() {
@@ -130,7 +148,7 @@ function serenaHome() {
 
 /** What cbm's installer writes for Claude Code, captured once from a scratch HOME. */
 function cbmInstalled() {
-    const root = path.join(WORK, 'tools', 'cbm-install-0.13.0');
+    const root = path.join(STATE, 'cbm-install-0.13.0');
     const home = path.join(root, 'home');
     if (!fs.existsSync(path.join(home, '.claude', 'settings.json'))) {
         fs.rmSync(root, { recursive: true, force: true });
@@ -139,7 +157,7 @@ function cbmInstalled() {
         fs.writeFileSync(path.join(home, '.claude.json'), '{}\n');
         fs.copyFileSync(COMPETITORS.cbm.bin, path.join(root, 'bin', 'codebase-memory-mcp'));
         fs.chmodSync(path.join(root, 'bin', 'codebase-memory-mcp'), 0o755);
-        const r = sh(`${JSON.stringify(path.join(root, 'bin', 'codebase-memory-mcp'))} install -y --clients=claude --dir=${JSON.stringify(path.join(root, 'bin'))}`, { env: { ...process.env, HOME: home } });
+        const r = sh(sandboxed(`HOME=${quoted(home)} ${quoted(path.join(root, 'bin', 'codebase-memory-mcp'))} install -y --clients=claude --dir=${quoted(path.join(root, 'bin'))}`, { checkout: root }), { env: process.env });
         if (r.code !== 0) throw new Error(`codebase-memory-mcp install failed: ${r.stderr.slice(-400)}`);
     }
     return { home, bin: path.join(root, 'bin', 'codebase-memory-mcp') };
@@ -172,14 +190,14 @@ export function installCompetitor(name, checkout) {
     need(c);
     const env = sessionEnv(name, process.env);
     if (name === 'codegraph') {
-        const scratchHome = path.join(WORK, 'tools', 'codegraph-home-1.6.7');
-        fs.mkdirSync(scratchHome, { recursive: true });
-        let r = sh(`${JSON.stringify(c.bin)} install --target=claude --location=local --yes`, { cwd: checkout, env: { ...env, HOME: scratchHome } });
+        let r = sh(confined(name, `${quoted(c.bin)} install --target=claude --location=local --yes`, checkout), { cwd: checkout, env });
         if (r.code !== 0) throw new Error(`codegraph install failed: ${r.stderr.slice(-400)}`);
-        r = sh(`${JSON.stringify(c.bin)} init --yes ${JSON.stringify(checkout)}`, { cwd: checkout, env, timeout: 1_800_000 });
+        r = sh(confined(name, `${quoted(c.bin)} init --yes ${quoted(checkout)}`, checkout), { cwd: checkout, env, timeout: 1_800_000 });
         if (r.code !== 0) throw new Error(`codegraph init failed: ${r.stderr.slice(-400)}`);
         const mcp = JSON.parse(fs.readFileSync(path.join(checkout, '.mcp.json'), 'utf8'));
-        return { mcpServers: mcp.mcpServers, allowed: ['mcp__codegraph'], indexMs: r.ms };
+        const own = path.join(checkout, '.claude', 'settings.json');
+        if (fs.existsSync(own)) { const s = JSON.parse(fs.readFileSync(own, 'utf8')); confineHooks(name, s.hooks, checkout); fs.writeFileSync(own, JSON.stringify(s, null, 2) + '\n'); }
+        return { mcpServers: Object.fromEntries(Object.entries(mcp.mcpServers).map(([k, s]) => [k, confinedServer(name, s, checkout)])), allowed: ['mcp__codegraph'], indexMs: r.ms };
     }
     if (name === 'zvec') {
         const { home } = zvecInstalled();
@@ -246,14 +264,14 @@ export function installCompetitor(name, checkout) {
     for (const entries of Object.values(settings.hooks ?? {})) for (const e of entries) for (const h of e.hooks ?? []) {
         if (h.command === bin) { h.command = `CBM_CACHE_DIR=${JSON.stringify(cbmCache())} ${JSON.stringify(bin)} ${(h.args ?? []).join(' ')}`.trim(); delete h.args; }
     }
+    confineHooks(name, settings.hooks, checkout);
     const own = path.join(claude, 'settings.json');
     const merged = fs.existsSync(own) ? JSON.parse(fs.readFileSync(own, 'utf8')) : {};
     merged.hooks = { ...(merged.hooks ?? {}), ...settings.hooks };
     fs.writeFileSync(own, JSON.stringify(merged, null, 2) + '\n');
     const user = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'));
-    const servers = user.mcpServers ?? {};
-    for (const s of Object.values(servers)) s.env = { ...(s.env ?? {}), CBM_CACHE_DIR: cbmCache() };
-    const r = sh(`${JSON.stringify(c.bin)} cli --quiet index_repository --repo-path ${JSON.stringify(checkout)}`, { env, timeout: 1_800_000 });
+    const servers = Object.fromEntries(Object.entries(user.mcpServers ?? {}).map(([k, s]) => [k, confinedServer(name, { ...s, env: { ...(s.env ?? {}), CBM_CACHE_DIR: cbmCache() } }, checkout)]));
+    const r = sh(confined(name, `${quoted(c.bin)} cli --quiet index_repository --repo-path ${quoted(checkout)}`, checkout), { env, timeout: 1_800_000 });
     if (r.code !== 0) throw new Error(`codebase-memory-mcp index failed: ${r.stderr.slice(-400)}`);
     return { mcpServers: servers, allowed: ['mcp__codebase-memory-mcp'], indexMs: r.ms };
 }

@@ -36,8 +36,8 @@ answer exactly: where something really is used, who calls it, what a change to i
 
 - **Answers are exact, not guesses.** `find_references` binds each use through scopes,
   imports and inferred receiver types, so it lists the callers of *this* `get` and not of every
-  method named `get`. Measured against the TypeScript compiler it finds 96% of the real
-  references at 99.7% precision; grep finds them buried among seven false hits for each real one.
+  method named `get`. On ten repositories it had never seen, in five languages, 93% of its lists
+  are exactly the one the compiler gives; the best of the other code indexes gets 66%.
 - **Answers are never stale.** The index re-syncs with the files on disk before every answer,
   including edits the agent made a second ago, so line numbers and call graphs are current. An
   index that was updated holds the facts of one built from scratch: replaying 870 real commits of
@@ -52,37 +52,31 @@ answer exactly: where something really is used, who calls it, what a change to i
 
 ## Benchmarks at a glance
 
-The last number is a blind reading by a model, a sample of it checked against the code; every other is graded by the compiler or type checker of
-the language, or by the hidden tests of a real fix. [Measured results](#measured-results) has the details.
-
-- **Exact where other code tools guess.** Asked where ~150 random symbols are used, graph-indexer's
-  list is entirely right for 91–93% of them; CodeGraph's for 48–51%, codebase-memory-mcp's for
-  32–49%, grep's for 26–38%.
-- **The code tool agents actually use.** In real Claude Code sessions with each tool installed
-  by its own installer, the agent called graph-indexer in 19 of 19 code questions and refactors
-  (CodeGraph 0, codebase-memory-mcp 0, Serena 2), and it was the only setup that answered all 11
-  code questions exactly, at the lowest cost.
-- **It lets a small local model do the job.** Qwen3.5-9B on a Mac mini answered 6 of 6 code
-  questions exactly with graph-indexer 3.2 and 4 of 6 without it, with 38% fewer tokens, a third
-  less time and almost no grep.
-- **Cheaper and faster for cloud models too.** Claude Haiku 5.5 answers code questions with it at
-  0.88 of the cost and 0.78 of the time of Claude Code alone; earlier rounds measured 0.44 of the
-  cost of grep with a larger model, and a quarter of the cost when the question is handed to the
-  structural helper.
-- **Fast and small.** nestjs (1,641 files) indexes in 1.9 s into 13 MB; CodeGraph takes 3.2 s and
-  48 MB, codebase-memory-mcp 12 s and 28 MB.
-- **More complete changes, from a reminder and not from the index.** Five fixed lines given to Claude Code (Sonnet 5.6) when it was
-  about to finish settled 54% of what a maintainer would still ask for, on 102 real commits of 17 repositories never used to build this, for 17%
-  more cost. With what the history and the index of the repository point to added, 47%: so `init` installs
-  [the reminder alone](#the-review-at-the-end-of-a-change).
-
 <p align="center">
-  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/vs-tools.png" alt="graph-indexer against CodeGraph, codebase-memory-mcp, Serena, zvec-grep and grep: precision and exact answers against the compiler on nestjs and fastapi, code questions answered in real agent sessions and their cost, index time and size, symbol search and commit localization" width="100%" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/arena-dark.svg">
+    <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/arena-light.svg" alt="Where is this used, answered exactly right, in percent of 2,250 questions on ten repositories: graph-indexer 93, codebase-memory-mcp 66, CodeGraph 59, grep 55, GitNexus 54, Graphify 49, code-review-graph 48; apart, Serena, which asks the language servers, 95" width="100%" />
+  </picture>
 </p>
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/benchmarks/qwen-9b.png" alt="Qwen3.5-9B on a Mac mini with and without graph-indexer: 6 of 6 questions answered exactly against 4 of 6, 38% fewer tokens, 34% less time, no wrong or missed callers" width="100%" />
-</p>
+- **The most exact of the code indexes measured.** 2,250 questions on ten repositories chosen by a written rule and
+  never used to build it, put to the six most starred tools of this kind, each through its own MCP server. The compiler or type
+  checker of the language says what is right. graph-indexer is first of the indexes in all ten repositories.
+- **As exact as the language servers on functions and types, in a sixth of the time.** Serena asks gopls, rust-analyzer, pyright
+  and the like for each answer: 95.0% exactly right against 94.9%, 280 ms against 43 ms. graph-indexer needs none of them
+  installed. On constants and fields the language servers are still ahead ([94% against 89%](docs/LEADERBOARD.md)).
+- **Claude Code sessions a third cheaper, in less than half the time.** On 36 questions about uses and callers in those ten repositories
+  (Haiku 5.5, 288 sessions), a session with graph-indexer cost 0.65 of one without an index and 0.54 to 0.59 of one with CodeGraph or
+  codebase-memory-mcp. All four setups answered nearly everything right: [no difference in accuracy is shown](docs/AGENTIC-BENCHMARK.md#exact-uses-and-callers-five-languages-four-setups-q33-2026-12-23-40-questions-304-sessions).
+- **It finds the code a change needs.** Given only the subject of a past commit, it has a function that the commit changed among its
+  first five in 63% of 169 commits; a well-ranked grep, in 51%.
+- **It lets a small local model do the job.** Qwen3.5-9B on a Mac mini answered 6 of 6 code questions exactly with graph-indexer 3.2
+  and 4 of 6 without it, with 38% fewer tokens and a third less time.
+- **More complete changes, from a reminder.** Five fixed lines, given to Claude Code (Sonnet 5.6) when it is about to finish, settled 54%
+  of what a maintainer would still ask for, on 102 real commits, for 17% more cost. `init` installs
+  [the reminder](#the-review-at-the-end-of-a-change).
+
+[Measured results](#measured-results) has the details, and [docs/LEADERBOARD.md](docs/LEADERBOARD.md) every result, the ones graph-indexer loses included.
 
 ## Quick start
 
@@ -115,7 +109,8 @@ It also writes two Claude Code hooks to `.claude/settings.json`: one that notes 
 and one that reminds Claude Code, once, to go over a change to the code before it finishes. Your own hooks stay as they are, and a settings file it cannot read is left
 alone, with what to add printed. Flags: `--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin`, `--all`,
 `--local` (use this checkout instead of `npx`), `--dry-run`, `--no-instructions`, `--no-helper`, `--no-hooks`; `--hooks`
-adds the OpenCode / Kilo Code plugin, which appends context to their tool output.
+adds the OpenCode / Kilo Code plugin, which appends context to their tool output. Run it again after an upgrade: it updates
+its own block and entries, keeps what you added around them, and ends with an error if something could not be written.
 
 In Claude Code (2.1.275 or later), the plugin installs in one step:
 
@@ -220,6 +215,65 @@ with grep.
 All numbers come from scripts in [`bench/`](bench) on public repositories pinned to exact
 commits; [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the methodology and how to reproduce them.
 
+### Where is this used? Seven tools, ten repositories, five languages
+
+Two repositories each in TypeScript, Python, Go, Java and Rust, the first by stars that meet a rule written before any tool ran. In each, 225 symbols drawn at random from
+what the compiler or type checker says is declared. An answer is *exactly right* when the whole list is: no use missing, none that is not one.
+
+| | all | functions, methods, types | constants, fields | median answer | median time |
+|---|---|---|---|---|---|
+| **graph-indexer 3.3.0** | **92.8%** | **94.9%** | **88.7%** | 264 tokens | 36 ms |
+| codebase-memory-mcp 0.13.0 | 66.4% | 77.3% | 44.4% | 96 tokens | 26 ms |
+| CodeGraph 1.6.7 | 59.3% | 76.4% | 25.1% | 63 tokens | <1 ms |
+| grep for the word | 54.7% | 62.3% | 39.5% | | |
+| GitNexus 1.6.12 | 54.0% | 68.7% | 24.4% | 174 tokens | 5 ms |
+| Graphify 0.9.132 | 49.3% | 67.2% | 13.5% | 171 tokens | 1 ms |
+| code-review-graph 2.4.0.1 | 48.4% | 66.3% | 12.8% | 905 tokens | 130 ms |
+| *Serena 2.1.0, which asks the language servers* | 94.6% | 95.0% | 93.7% | 341 tokens | 280 ms |
+
+Of the lines graph-indexer lists, 97.6% are uses, and it lists 94.9% of those there are. The others were asked with the most exact query we found they
+can answer, not the first one an agent would try, and [everything needed to dispute a figure](docs/BENCHMARKS.md#the-arena-of-2026-12-23-seven-tools-ten-repositories)
+is published: the rule, the commits, the questions, how each answer is read, what was corrected after the first score and what is still unfair to whom.
+
+### In Claude Code sessions
+
+The same ten repositories, now with an agent: Claude Code with Haiku 5.5 is asked where a symbol is used, or who calls it and who calls those callers, with each
+tool as its own installer leaves it. 36 questions, each asked twice in every setup; the compiler grades the list.
+
+| | cost of a session | time | answered exactly | sessions that used the tool |
+|---|---|---|---|---|
+| **with graph-indexer 3.3.0** | **$0.0053** | **9.7 s** | 67 of 72 | **72 of 72** |
+| Claude Code alone | $0.0081 | 21.9 s | 61 of 72 | |
+| with codebase-memory-mcp 0.13.0 | $0.0088 | 22.1 s | 68 of 72 | 19 of 72 |
+| with CodeGraph 1.6.7 | $0.0098 | 23.5 s | 63 of 72 | 26 of 72 |
+
+The cost and the time are lower than each of the others' beyond chance (against Claude Code alone, 0.65 of the cost, 95% interval 0.58–0.73, and 0.45 of the time,
+0.37–0.53). The exact answers are not: the agent gets there with grep too, in more steps. On fixing issues and on finding which files to change, no tool measured has been
+shown to make the agent more accurate. Every round, with its tasks, its rules and what graph-indexer loses, is in
+[docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md#results).
+
+### Finding the code a change needs
+
+169 focused commits of five repositories are replayed: the commit subject is the query, the files and functions it changed are the answer, and the index is
+rolled back to the parent commit first.
+
+| | file Acc@1 | file Acc@5 | function Acc@5 | function MRR@10 |
+|---|---|---|---|---|
+| graph-indexer, `search_code` | 0.562 | **0.828** | 0.634 | 0.476 |
+| graph-indexer, asked as `explore` asks | **0.615** | **0.828** | **0.655** | **0.522** |
+| grep, files ranked by idf-weighted hits | 0.479 | 0.763 | 0.514 | 0.369 |
+| BM25 over the same index | 0.367 | 0.716 | 0.401 | 0.287 |
+
+By name or by what it does, on 377 hand-written queries over nine repositories in eight languages, the right symbol comes first for 0.687 and among the first five
+for 0.830 ([docs](docs/BENCHMARKS.md#3-symbol-search), with zvec-grep's hybrid search on the same queries).
+
+### After an edit
+
+`check_changes` is measured on real commits applied in part: the definition changed, its users elsewhere not yet. On 120 held-out commits of ten repositories, with 288
+files a developer had to follow a change into, 3.2 pointed into 62% of them, and called the developer's finished change broken in 2 commits. The rename behind
+`rename_symbol`, run alone on the 17 rename tasks of the agent benchmark and graded by the TypeScript compiler and the Go type checker, solves all 17
+([docs](docs/BENCHMARKS.md#check-on-changes-left-half-done)).
+
 ### The review at the end of a change
 
 When Claude Code is about to finish a session that changed code, the hook that `init` installs asks it, once, to go over the change: the request,
@@ -236,140 +290,33 @@ settled. The protocol was fixed before the first session.
 | the reminder, and what the history and the index point to | 47% | 0.16 | ×1.18 |
 | a shorter reminder, and what they point to | 35% | 0.08 | ×1.13 |
 
-- **What the history and the index know adds nothing with this model**: net of faults, −0.15 a task [−0.29, −0.005] after the whole reminder, −0.34
-  [−0.57, −0.11] after the shorter one.
+- **What the history and the index know adds nothing here**: net of faults, −0.15 a task [−0.29, −0.005] after the whole reminder, −0.34
+  [−0.57, −0.11] after the shorter one. So the gain is the reminder's, not the index's.
 - What was missing is mostly small: 400 of the 441 things listed would be mentioned and not hold the merge.
-- **The index does not make changes better by itself.** Installed whole, then with the shorter notice, its changes could not be told from those of Claude Code
+- **The index does not make changes better by itself.** Installed whole, with the shorter notice, its changes could not be told from those of Claude Code
   alone (69 of the tasks, cost ×1.05), and in 65 of those sessions the agent asked the index nothing. The install with today's reminder has not been measured whole.
-- **A smaller model did gain from those facts.** With Haiku 5.5, on 82 commits of 14 other repositories, the review that named them had made the more complete change in 40 and
-  Claude Code alone in 15 (27 even), at 1.4 times the cost; in development the reminder alone did about half of that. They are gone all the same: one
-  text for every model, and the larger one gains nothing from them.
-- **Version 3.3.0 made changes less complete than no tool** in that same test: they covered every file of the commit in 57% of the tasks, against 66%
-  (p .015). It spoke while the agent worked: a map at the start, notes after searches, reads and edits. That is gone too.
+- With Haiku 5.5, on 82 commits of 14 other repositories, a review that named those facts made the more complete change in 40 and Claude Code alone in 15 (27 even), at 1.4 times
+  the cost. How much of that the reminder alone gives was looked at in development only: about half.
 
-The protocols, every row and the scripts that give these figures are in [bench/changes](bench/changes); the whole results, with what was tried on the way, in
+The protocols, every row and the scripts that give these figures are in [bench/changes](bench/changes); the whole results in
 docs/AGENTIC-BENCHMARK.md: [Sonnet 5.6](docs/AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions),
 [Haiku 5.5](docs/AGENTIC-BENCHMARK.md#the-review-at-the-end-of-a-change-final-2026-12-22-82-tasks-328-sessions).
 
-### What the index answers
+### Speed
 
-**References vs the TypeScript compiler.** For 400 randomly sampled functions, methods, classes
-and interfaces of nestjs, the references each system reports are compared with the compiler's
-own `findReferences` (import lines and declarations excluded):
+The first index of the ten repositories above, one after the other, from nothing (medians of three runs on an Apple M2):
 
-| | precision | recall | F1 |
-|---|---|---|---|
-| graph-indexer `find_references` | **0.997** | **0.962** | **0.979** |
-| same-name references (no binding) | 0.252 | 0.975 | 0.400 |
-| grep for the name | 0.128 | 0.993 | 0.227 |
+| | time | index on disk |
+|---|---|---|
+| codebase-memory-mcp 0.13.0 | 51 s | 1041 MB |
+| CodeGraph 1.6.7 | 52 s | 817 MB |
+| **graph-indexer 3.3.0** | 58 s | 360 MB |
+| Graphify 0.9.132 | 99 s | 500 MB |
+| code-review-graph 2.4.0.1 | 131 s | 2948 MB |
+| GitNexus 1.6.12 | 215 s | 2291 MB |
+| Serena 2.1.0 | 222 s | 403 MB |
 
-For 400 properties and fields of the same packages — used mostly as keys of object literals and
-in destructurings, where no `x.member` is written — precision is 0.995 and recall 0.791 (before
-3.3.0: 0.968 and 0.344; grep: precision 0.035).
-
-*Dispatch semantics: calls through a base class or interface count, calls to sibling overrides
-do not. Against the compiler's full rename set (sibling overrides included) recall is 0.925. The
-fixture has no `node_modules`, so library-typed values are invisible to the compiler: precision is
-a lower bound.* The same measurement against the Go type checker (gin, caddy, nats-server) gives
-precision 0.992–1.000 and recall 0.978–0.983, against the Java compiler (spring-petclinic,
-jsoup, Commons Collections) 0.991–1.000 and 0.904–0.995, against pyright (six Python
-repositories) 0.954–0.999 and 0.970–0.998, and against rust-analyzer (serde_json, ripgrep, tokio)
-0.990–0.993 and 0.906–0.948; grep's precision there is 0.01–0.61. On three repositories nobody
-had looked at while this was built (gson, urllib3, arrayvec) precision is 0.964–0.991 and recall
-0.759–0.987.
-In the server of Twenty, an open-source CRM monorepo (28,512 files), precision is 0.999 and
-recall 0.924; grep's precision is 0.009.
-
-**Against other code-intelligence tools.** The same question, "where is this used", put to each
-tool through its own MCP server, installed as its README recommends, on ~150 random symbols per
-repository and graded by the compiler's references (*exact set*: the symbol's whole list is right):
-
-| | nestjs precision | nestjs exact set | fastapi precision | fastapi exact set | cold index, nestjs | index size |
-|---|---|---|---|---|---|---|
-| graph-indexer | **0.993** | **0.913** | **0.997** | **0.927** | **1.9 s** | **13.2 MB** |
-| CodeGraph 1.6.2 | 0.743 | 0.510 | 0.652 | 0.480 | 3.0–3.3 s | 47.8 MB |
-| codebase-memory-mcp 0.11.0 | 0.559 | 0.322 | 0.929 | 0.493 | 11.8–12.1 s | 27.8 MB |
-| grep | 0.140 | 0.255 | 0.273 | 0.380 | | |
-
-In real Claude Code sessions (Sonnet 5.5, 11 new code questions and 8 refactors on nestjs, each
-tool installed by its own installer), graph-indexer was called in all 19 sessions and answered
-every question exactly; CodeGraph and codebase-memory-mcp were never called, Serena twice. Cost of
-a code question against Claude Code alone:
-
-| | questions answered exactly | cost of a question | graph-indexer's cost against it |
-|---|---|---|---|
-| graph-indexer | **11 / 11** | **0.92** (0.85–0.99) | |
-| Serena 1.7.0 | 9 / 11 | 1.05 (1.02–1.09) | 0.87 (0.79–0.95) |
-| codebase-memory-mcp 0.11.0 | 10 / 11 | 1.16 (1.10–1.24) | 0.79 (0.73–0.85) |
-| CodeGraph 1.6.2 | 10 / 11 | 1.42 (1.33–1.53) | 0.65 (0.60–0.69) |
-| Claude Code alone | 9 / 11 | 1 | |
-
-On the refactors graph-indexer cost 0.74 of CodeGraph's sessions, 0.91 of codebase-memory-mcp's
-and 0.93 of Serena's. [Details](docs/BENCHMARKS.md#codegraph-and-codebase-memory-mcp-2026-10-11).
-
-**Localization from real commits.** 169 focused commits of five repositories are replayed: the
-commit subject is the query, the files and functions it changed are the answer, and the index is
-rolled back to the parent commit first.
-
-| | file Acc@1 | file Acc@5 | function Acc@5 | function MRR@10 |
-|---|---|---|---|---|
-| graph-indexer `search_code` | **0.550** | **0.799** | **0.528** | **0.433** |
-| grep, files ranked by idf-weighted hits | 0.485 | 0.769 | 0.514 | 0.374 |
-| BM25 over the same index | 0.373 | 0.722 | 0.401 | 0.290 |
-
-**Symbol search.** 377 hand-written queries over nine repositories in eight languages, scored
-strictly at symbol level: rank-1 0.703 and MRR 0.760. On the 169 held-out queries (never used
-for tuning) MRR is 0.773.
-
-**Against zvec-grep 0.3.0** (hybrid BM25 + vector search, with its default embedding model,
-Qwen3-Embedding-0.6B, run on the same Mac): on the same 377 queries its best setting, code only,
-reaches rank-1 0.581 and MRR 0.639 (graph-indexer 0.703 and 0.761); on the 169 commits it puts
-the changed file first in 0.420 of them (graph-indexer 0.550, ranked grep 0.485). It has no
-references or callers. On 11 code questions in Claude Code sessions (Haiku 5.5), graph-indexer
-answered all 11 at 0.73 of zvec-grep's cost; with zvec-grep installed one caller was missed.
-[Details](docs/BENCHMARKS.md#zvec-grep-030-2026-11-06).
-
-**Agents.** The same model gets the same task with built-in tools only, with graph-indexer added,
-or with graph-indexer instead of grep, and an oracle it never sees grades the result: the
-TypeScript compiler or the Go type checker for code questions and multi-site refactors, the
-hidden tests of the real fix for issues reported after the model's training cutoff.
-
-| Model and round | Code questions answered exactly | Cost | Time |
-|---|---|---|---|
-| Qwen3.5-9B on a Mac mini, 3.2 (6 questions) | **6 / 6** against 4 / 6 with no index | 0.62 of the tokens | 0.66 |
-| Claude Haiku 5.5, 3.2 (11 questions, 2 runs each) | 22 / 22, as without it | **0.88** (0.80–0.97) | **0.78** (0.66–0.90) |
-| Claude Code as `init` installs it (12 questions, 252 runs) | **12 / 12** against 8–9 / 12 | 0.80 | 0.65 |
-| fourth round, against grep alone (19 tasks, 122 runs) | all | **0.44** (0.32–0.67) | 0.37 |
-| a smaller model, against grep alone | **7 / 7** against 5 / 7 | 0.26 (0.18–0.50) | 0.32 |
-| Go, caddy (57 sessions) | **14 / 14** against 13 / 14 | 0.87 | |
-
-- **The misses without it are the questions that need callers of callers**, which grep cannot
-  follow and graph-indexer answers in one `call_graph` call.
-- **With Qwen3.5-9B** graph-indexer 3.2 also removed every wrong or missed caller (0 against 3
-  across the 6 questions), cut the uncached tokens a local model must prefill from 48k to 29k per
-  question, and replaced 14 greps per question with 0.2.
-- **Handed to the structural helper** `init` installs, 24 new code questions were answered as
-  exactly as by a general-purpose sub-agent with grep (20 of 24 each), at 0.24 of the cost
-  (0.18–0.33) and 0.28 of the time, with about 170 tokens handed back instead of the 23k a lookup
-  adds to the asking agent's context.
-- **Multi-site refactors** cost 0.81 (0.73–0.89) of grep's over three rounds, 0.69 (0.56–0.87)
-  with the smaller model, and in Go 0.81 of the cost in half the time.
-
-The rounds, with every task, run and the cases where graph-indexer does not help, are in
-[docs/AGENTIC-BENCHMARK.md](docs/AGENTIC-BENCHMARK.md).
-
-**After an edit.** `check_changes` is measured on real commits applied in part — the definition
-changed, its users elsewhere not yet. On 120 held-out commits of ten repositories, with 288
-files a developer had to follow a change into, it points into 62% of them, and reports the
-developer's finished change as broken in 2 commits (3.1.0: 55% and 18). The rename behind
-`rename_symbol` and `graph-indexer rename`, run alone on the 17 rename tasks of the agent
-benchmark and graded by the TypeScript compiler and the Go type checker, solved 15 at the first
-run and all 17 after one fix to the Go engine
-([docs/BENCHMARKS.md](docs/BENCHMARKS.md#check-on-changes-left-half-done)).
-
-**Speed.** A full index of nestjs (1,703 files, 102k lines) takes 1.7 s; afterwards only changed
-files are re-parsed. Warm tool calls take 1–4 ms for the graph tools, about 30 ms for search and
-18 ms for a repository outline.
+Twenty, a monorepo of 31,634 files, takes 44 s. Afterwards only changed files are read again.
 
 ### The benchmark is open
 
@@ -400,7 +347,7 @@ installation, and disagreements are published next to the numbers.
 6. **Rank.** Search fuses exact/qualified name matches, BM25F over name, signature, doc, path and
    body, file-level relevance and a small concept thesaurus, then applies interpretable priors
    and PageRank centrality. Weights were tuned on a tuning split only. For a described change it
-   also reads what the commits that changed each function said (one walk of the git history).
+   also reads what the commits that changed each function said (one walk of the git history, on the first index; `GI_HISTORY=0` turns it off).
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes each part in detail.
 
@@ -411,7 +358,7 @@ differs, and is stated rather than implied:
 
 | Level | Languages | What it means |
 |---|---|---|
-| **Verified** | TypeScript/TSX, Go, Java, Python, Rust | references measured against the language's own compiler or type checker on three or more real repositories ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)): TypeScript 0.997 precision / 0.962 recall (nestjs), Go 0.992–1.000 / 0.978–0.983 (gin, caddy, nats-server), Java 0.991–1.000 / 0.904–0.995 (spring-petclinic, jsoup, Commons Collections), Python 0.954–0.999 / 0.970–0.998 against pyright (fastapi, flask, requests, httpx, rich, click), Rust 0.990–0.993 / 0.906–0.948 against rust-analyzer (serde_json, ripgrep, tokio) |
+| **Verified** | TypeScript/TSX, Go, Java, Python, Rust | references measured against the language's own compiler or type checker, constants and fields included. Precision / recall on the two repositories of each language in [the arena](#where-is-this-used-seven-tools-ten-repositories-five-languages): TypeScript 1.000 / 0.908 and 0.999 / 0.882, Python 0.996 / 0.963 and 0.963 / 0.958, Go 0.931 / 0.995 and 0.895 / 0.948, Java 0.998 / 0.985 and 0.986 / 0.965, Rust 0.999 / 0.949 and 0.991 / 0.935 |
 | **Resolved** | JavaScript, C#, Vue and Svelte components (`<script>` as TypeScript; template tags as uses of the components imported) | scopes, imports and receiver types inferred from declarations, annotations and constructors; no compiler oracle yet |
 | **Scoped** | Kotlin, Scala, C, C++, Ruby, PHP | scopes, imports/includes and packages; less type inference, so more calls stay unbound or by name |
 | **Symbols** | Bash, CSS/SCSS/Less | definitions, outlines and search; references by name |
@@ -460,7 +407,16 @@ treat it like the repository itself.
 
 `graph-indexer viz` opens a local page (127.0.0.1, a random token, nothing leaves the machine) with
 the map of the repository and, for a symbol, how grep and the index read it and what a change to it
-reaches; `--out file.html` writes the same page as one file. In MCP clients that show apps (Claude,
+reaches; `--out file.html` writes the same page as one file, with nothing to load from outside.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/viz-atlas.jpg" alt="The Atlas view of nestjs: each file is a point, directories are clusters, and the references that cross files are drawn as bundled filaments" width="100%" />
+</p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/MaquinaTech/graph-indexer/main/assets/viz-ripple.jpg" alt="The Ripple view of Injector.loadProvider in nestjs: its direct callers, those two and three calls away, a subclass, the test files that cover it and the places where the name appears only in strings" width="100%" />
+</p>
+
+In MCP clients that show apps (Claude,
 VS Code, ChatGPT, Goose), the reference, call-graph, impact and check tools show the same views next
 to their answer, at no extra token cost. `--format mermaid` prints any of them as a Mermaid chart.
 
@@ -498,9 +454,9 @@ called. See [SECURITY.md](SECURITY.md).
 
 Version 3 is a rewrite; see the [changelog](CHANGELOG.md). In short: the tools changed
 (`read_code`, `search_text`, `search_code`, `find_references`, `call_graph`, `change_impact`,
-`check_changes`, `outline`), the
+`check_changes`, `outline`, `explore`, `rename_symbol`), the
 embedding, Ollama, reranker and daemon options are gone (search is lexical plus graph and needs
-no model), grammars are bundled instead of installed on first use, and Node.js 22.5+ is required.
+no model), grammars are bundled instead of installed on first use, and Node.js 22.23.5+, 24.22.3+ or 26.13.1+ is required.
 Re-run `npx -y --prefix / graph-indexer@3 init` to update agent configuration; old `.graph-indexer/` contents are
 replaced automatically.
 

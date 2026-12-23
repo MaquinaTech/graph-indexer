@@ -19,7 +19,7 @@ for (const [group, { kinds, n }] of Object.entries(DRAWN)) {
     // the judge may have no answer for one: the next drawn takes its place
     for (let i = 0; i < pool.length && mine.length < n; i += 25) {
         const some = pool.slice(i, i + 25), answers = await judge.answers(some);
-        some.forEach((d, k) => { if (answers[k] && mine.length < n) mine.push({ path: d.path, line: d.line, col: d.col, name: d.name, qname: d.qname, kind: d.kind, group, uses: [...answers[k].uses].sort(), impls: [...answers[k].impls ?? []] }); });
+        some.forEach((d, k) => { if (answers[k] && mine.length < n) mine.push({ path: d.path, line: d.line, col: d.col, name: d.name, qname: d.qname, kind: d.kind, group, uses: [...answers[k].uses].sort(), aside: [...answers[k].aside ?? []] }); });
     }
     questions.push(...mine);
 }
@@ -34,9 +34,10 @@ for (const f of judge.files) {
 for (const d of declared) if (KINDS.function.includes(d.kind)) (functions[d.path] ??= []).push([d.start, d.end]);
 const namesakes = Map.groupBy(declared, d => d.name);
 for (const q of questions) {
-    // (the line that declares a member it overrides or implements, or a type that implements it, is no use of it, and a tool that lists it has not said that it is one)
-    const word = wordOf(q.name), silent = [...q.impls, ...namesakes.get(q.name).map(d => `${d.path}:${d.line}`)].concat([...judge.files].flatMap(f => linesOf(f).flatMap((l, i) => word.test(l) && judge.silent(q.name, f, i + 1) ? [`${f}:${i + 1}`] : [])));
-    q.silent = [...new Set(silent)]; delete q.impls;
+    // (the line that declares a member it overrides or implements, or a type that implements it, is no use of it, and a tool that lists it has not said that it is one;
+    // a call through a type of a library that the method implements may run it, and nobody can say that it does)
+    const word = wordOf(q.name), silent = [...q.aside, ...namesakes.get(q.name).map(d => `${d.path}:${d.line}`)].concat([...judge.files].flatMap(f => linesOf(f).flatMap((l, i) => word.test(l) && judge.silent(q.name, f, i + 1) ? [`${f}:${i + 1}`] : [])));
+    q.silent = [...new Set(silent)]; delete q.aside;
 }
 // (a judge that says nothing of a line without the name says so of any such line)
 const byName = judge.silent('no such name', [...judge.files][0], 1);

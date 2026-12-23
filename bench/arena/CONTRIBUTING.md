@@ -1,37 +1,48 @@
 # Adding or correcting a tool in the arena
 
-The arena scores a code-intelligence tool that has an MCP server on the same samples and against
-the same compiler/type-checker oracles as graph-indexer. Results are listed in
-[docs/LEADERBOARD.md](../../docs/LEADERBOARD.md). You do not need to touch graph-indexer's code:
-a tool is one entry in `bench/arena/systems.json`.
+The arena asks code-intelligence tools for agents one question, **"where is this used?"**, each through its own MCP server, and
+the compiler or type checker of the language says what is right. The results are in [docs/LEADERBOARD.md](../../docs/LEADERBOARD.md).
+A tool is one entry in [`systems.json`](systems.json); nothing else needs to change.
 
-Requirements: Node.js 22.23.5+ (graph-indexer's own requirement), git, and for each axis what is
-listed below. Run from the repository root.
+## What is asked, and how it is judged
 
-## 1. Get the samples and the oracles
+- **Repositories**: the ten of [`repos.json`](repos.json), two for each of TypeScript, Python, Go, Java and Rust, chosen by a rule
+  that is written there and was fixed before any tool ran. None was used to develop graph-indexer.
+- **Questions**: 150 functions, methods and types and 75 constants, variables and fields of each repository, drawn with a seed from
+  what its judge says is declared there. No tool's index takes part in the draw.
+- **Right answers**: the TypeScript compiler, pyright, the Go type checker, javac and rust-analyzer ([`bench/judges`](../judges)).
+  A use is a line. Declarations, imports and exports are not uses, nor counted against a tool that lists them. A line where the
+  judge itself cannot say what a name is (a value of type `any`, code that does not compile there), that names it only in a comment,
+  or that in Java may reach it through a base type of a library, is left out for everyone.
+- **Figures**: precision and recall over the lines, and the share of questions answered *exactly right*, every use and nothing
+  else. Each repository counts the same. The intervals redraw the questions of each repository.
+- **Read in the tool's favour**: a row that names a function, and not the lines, is credited with every use in that function.
+- The npm and PyPI dependencies of the repositories are not installed, for the judges or for any tool. Go modules and Rust crates are.
+- A tool that asks the language servers themselves is asking the judge's own engine or a close relative of it: its figure is a ceiling
+  as much as a result.
+
+## Run it
+
+Needs macOS (the sandbox is `sandbox-exec`; everything third-party runs in it, with no network), Node.js 22.23.5+, git, and for the
+languages you run: `typescript` and `pyright` (npm), Go with `gopls`, a JDK 17+, `rust-analyzer`.
 
 ```bash
-node bench/fixtures.mjs --only nestjs,fastapi        # public repositories pinned to exact commits -> test/fixtures/
-npm i -g typescript pyright                          # TypeScript oracle; pyright-langserver is the Python oracle
+node bench/arena/arena.mjs fetch                       # the repositories at their commits (network)
+node bench/arena/arena.mjs truth                       # draws the questions and has the judges answer them
+node bench/arena/arena.mjs ask --only "MyTool"         # indexes a copy of each repository and asks every question
+node bench/arena/arena.mjs score --kinds function,type # and --kinds value
+node bench/arena/arena.mjs speed --only "MyTool"       # cold index time and size, with nothing else running
+node bench/arena/arena.mjs fresh --only "MyTool"       # whether answers follow an edit, and how soon
 ```
 
-- TypeScript: the TypeScript LanguageService's `findReferences` on nestjs, 150 symbols drawn with
-  seed 7. The fixture has no `node_modules`; values typed by third-party libraries are `any` to the
-  compiler (precision is a lower bound, see docs/BENCHMARKS.md).
-- Python: pyright's Find All References on fastapi, 150 symbols, seed 7.
-- `arena.mjs exactness` runs only these two (`bench/eval-graph.mjs`, `bench/eval-graph-python.mjs`).
-  `bench/eval-graph-rust.mjs` (rust-analyzer) also accepts `--systems` but `arena.mjs` does not
-  call it; run it directly. The Go and Java oracles (`bench/eval-graph-go.mjs`, `-java`) do not take
-  `--systems`, so other tools cannot be scored on them without extending those scripts.
+`--repos NAMES` keeps some repositories and `--work DIR` says where everything is kept (default `~/.gi-agentic/arena`). `ask` keeps
+every answer as it came, so `score` can be run again and a wrong reading corrected without asking again.
 
-## 2. Write your entry
+## Write your entry
 
 ```bash
-# add your entry to bench/arena/systems.json, which holds the published entries;
-# bench/arena/systems.example.json shows the shape of one
+node bench/arena/arena.mjs tools --system "MyTool 1.2.3" --repo DIR   # what your server offers
 ```
-
-An entry says how to start your server and index, and which tool answers "where is X used":
 
 ```json
 {
@@ -39,73 +50,27 @@ An entry says how to start your server and index, and which tool answers "where 
   "command": "{gi}/bench/arena/.tools/mytool/bin/mytool",
   "args": ["serve", "--mcp", "--path", "{repo}"],
   "env": { "MYTOOL_TELEMETRY": "0" },
-  "index": { "command": "...", "args": ["index", "{repo}"] },
+  "index": { "command": "{gi}/bench/arena/.tools/mytool/bin/mytool", "args": ["index", "{repo}"] },
   "indexDir": "{repo}/.mytool",
   "references": { "tool": "mytool_callers", "arguments": { "symbol": "{name}", "file": "{path}", "limit": 500 } }
 }
 ```
 
-- Placeholders: `{name}` `{qname}` `{owner}` `{path}` `{abspath}` `{line}` `{repo}` `{repoName}` `{gi}`.
-- Optional: `stopAt` (regex of the line where your answer's own list ends and notes begin),
-  `ignoreLines` (single lines that are not uses), `"enclosing": true` (your answer names the first
-  line of each referencing declaration, not the line of the use). Read the header of
-  [`mcp-system.mjs`](mcp-system.mjs) for the exact semantics; what is scored is the `path:line`
-  locations in your answer (inline `file:line`, JSON rows, or a file heading with indented lines).
-  Import lines are left out for every system.
-- List what your server offers, and write the entry from that:
+With nothing more, every `path:line` your answer names is taken as a use. If the answer holds other things too, `rows` says which rows
+are the uses; the header of [`mcp-system.mjs`](mcp-system.mjs) lists all the options (several calls, pages, identifiers of the tool's
+own, answers that name functions). The entries of the tools already there are the best examples.
 
-```bash
-node bench/arena/arena.mjs tools --system "MyTool 1.2.3" --repo test/fixtures/nestjs
-```
+Install the tool as its README recommends, at a pinned version, in `bench/arena/.tools/` (ignored by git), with telemetry off.
 
-Use the installation your README recommends, pinned to a version, into `bench/arena/.tools/`
-(git-ignored) so nothing is installed globally. Do not run an agent installer that rewrites user
-configuration for the exactness and speed axes. Set telemetry and background daemons off if your
-tool documents it, so one run's daemon does not index during the next measurement.
+## Submit
 
-## 3. Run
+Open a pull request with the entry and the output of `score`, or fill in the
+[issue form](https://github.com/MaquinaTech/graph-indexer/issues/new?template=arena-entry.yml) and we run it. If you maintain a tool
+that is listed, correct its entry the same way: we run it again as you say, and publish both figures if we still disagree.
 
-```bash
-node bench/arena/arena.mjs exactness -- --n 150      # precision, recall, exact set, median answer size, per system
-node bench/arena/arena.mjs speed --repos test/fixtures/nestjs,test/fixtures/fastapi   # cold index time and size
-```
+- One entry answers every question: nothing adapted to a symbol, a repository or a language.
+- Say whether any of the ten repositories was used to develop or tune your tool.
+- Losses are published, ours included.
 
-`speed` deletes your `indexDir` before each run (so declare it) and prints a table. Run it three
-times with nothing else running, as the published numbers do. `exactness` prints one table per
-oracle script; graph-indexer's MCP entry is in `systems.json` as the control: its scores should come within
-about 0.007 of graph-indexer's native harness on the same draw (in the published run, MCP 0.993 /
-0.889 against native 1.000 / 0.889 precision / recall on nestjs). If an oracle is missing (no
-`pyright-langserver`, no TypeScript), the command names the failing script and exits with status 1.
-
-## 4. Submit
-
-Open a pull request with your `systems.json` entry and the raw output, or fill the issue form
-("Add or correct a tool in the arena") and we run it. Maintainers of an already listed tool can
-correct its entry the same way; we re-run with your recommended installation, and a disagreement we
-cannot resolve is published next to the numbers.
-
-Rules: pinned version and recommended installation; no tuning to the samples (they are drawn by seed, and
-every tool in a run gets the same draw; since 3.2.0 the nestjs draw differs from the published run's,
-so compare tools within one run); say which samples you developed
-against; the answer's median size in tokens is reported with accuracy; losses are published.
-
-## Other axes
-
-- **Symbol search and localization** (`bench/eval-search.mjs`, `bench/eval-localize.mjs`) score
-  graph-indexer plus clients written for specific tools (`bench/zvec-client.mjs`, `bench/v2-client.mjs`);
-  there is no `--systems` interface yet. A new tool needs a client like `zvec-client.mjs` that maps
-  its answer to symbols. Localization also needs `node bench/fixtures.mjs --history 400`.
-- **Agent sessions** use `bench/agentic` (tasks in `bench/agentic/tasks`, one arm per tool in
-  `bench/agentic/competitors.mjs`); see
-  [AGENTIC-BENCHMARK.md](../../docs/AGENTIC-BENCHMARK.md#against-other-tools-in-real-sessions-arena1-34-tasks-170-runs).
-  They need the `claude` CLI logged in to an account, a dollar budget per round, and the work area
-  `GI_AGENTIC_WORK` (default `~/.gi-agentic`) with extra repositories cloned into it. Adding an arm
-  is a change to `competitors.mjs`; open an issue first and we will do it with you.
-
-## Known gaps for an outside contributor
-
-- TypeScript is found in the global npm root; set `TYPESCRIPT_PATH` (or pass `--typescript PATH`) to use another copy.
-- The raw output of the published runs (`bench/results/arena-exactness.txt` after a run) is not in the
-  repository (no `bench/results/`), so the published tables cannot be diffed against raw logs.
-- Go and Java oracles, symbol search and localization cannot score a third-party tool without
-  new code (see above).
+The other measurements (sessions of real agents, symbol search, localization) are made with `bench/agentic`, `bench/eval-search.mjs` and
+`bench/eval-localize.mjs`, and each needs code of its own for a new tool: open an issue first.

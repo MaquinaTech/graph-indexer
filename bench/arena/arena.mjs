@@ -11,6 +11,7 @@
  * and apart from them
  *   speed   cold index time and index size
  *   fresh   whether a tool's answers follow an edit, and how soon
+ *   questions  code questions for sessions of real agents (bench/agentic), answered by the judges, into bench/agentic/tasks
  *   tools   the MCP tools a server exposes, to write its entry
  *
  *   node bench/arena/arena.mjs STEP [--repos NAMES] [--only NAMES] [--repositories FILE] [--systems FILE] [--work DIR] [--again]
@@ -26,7 +27,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxed, WORK, slug } from '../agentic/lib.mjs';
 import { KINDS, reader, wordOf } from '../judges/common.mjs';
-import { loadSystems, startSystem, indexWith, ask, readAnswer, fill, homeOf, CHARS_PER_TOKEN } from './mcp-system.mjs';
+import { loadSystems, startSystem, indexWith, ask, readAnswer, onlyInComment, fill, homeOf, CHARS_PER_TOKEN } from './mcp-system.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), step = args.shift();
@@ -76,6 +77,16 @@ if (step === 'fetch') {
         const t = JSON.parse(run.stdout), used = t.questions.filter(q => q.uses.length);
         console.log(`${r.name}: ${t.judge}, ${t.files.length} files, ${t.declared} declarations; ${t.questions.length} questions, ${used.length} of them about something used, ${used.reduce((n, q) => n + q.uses.length, 0)} uses`);
     }
+} else if (step === 'questions') {
+    const all = [];
+    for (const r of repositories) {
+        const root = copyOf(r, 'judge'), quote = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`;
+        const run = spawnSync('/bin/bash', ['-c', sandboxed([process.execPath, path.join(HERE, '../agentic/gen-qa-judge.mjs'), root, JSON.stringify(r)].map(quote).join(' '), { checkout: root })], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] });
+        if (run.status !== 0) throw new Error(`${r.name}: the judge failed (${run.status ?? run.signal})`);
+        all.push(...JSON.parse(run.stdout));
+        console.log(`${r.name}: ${JSON.parse(run.stdout).map(t => `${t.kind} ${t.meta.target} (${t.gold.items.filter(g => !g.optional).length})`).join(' · ')}`);
+    }
+    fs.writeFileSync(path.resolve(opt('--out', path.join(HERE, '../agentic/tasks/qa-arena.json'))), JSON.stringify(all, null, 1) + '\n');
 } else if (step === 'ask') {
     for (const r of repositories) {
         const truth = readTruth(r);
@@ -108,7 +119,7 @@ if (step === 'fetch') {
         for (const q of t.questions) {
             if (kinds && !kinds.includes(q.kind)) continue;
             const gold = new Set(q.uses), silent = new Set(q.silent), word = wordOf(q.name);
-            const scored = (x) => { const i = x.lastIndexOf(':'), f = x.slice(0, i), l = Number(x.slice(i + 1)); return gold.has(x) || (!(f === q.path && l === q.line) && !skipped(f, l) && !silent.has(x) && !(t.byName && !word.test(linesOf(f)[l - 1] ?? ''))); };
+            const scored = (x) => { const i = x.lastIndexOf(':'), f = x.slice(0, i), l = Number(x.slice(i + 1)); return gold.has(x) || (!(f === q.path && l === q.line) && !skipped(f, l) && !silent.has(x) && !(t.byName && !word.test(linesOf(f)[l - 1] ?? '')) && !onlyInComment(linesOf(f)[l - 1] ?? '', word, r.language)); };
             systems.forEach((s, k) => {
                 const a = answers[k];
                 if (a === undefined) return;
@@ -141,6 +152,7 @@ if (step === 'fetch') {
         out.push({ system: sys.name, repo: r.name, run: n, ms, bytes, error });
         fs.writeFileSync(file('speed.json'), JSON.stringify(out, null, 1) + '\n');
         console.log(`${n} ${r.name} · ${sys.name}: ${ms == null ? error : `${(ms / 1000).toFixed(1)} s, ${(bytes / 1e6).toFixed(1)} MB`}`);
+        for (const made of [where.repo, sys.keepHome ? null : where.home]) if (made) fs.rmSync(made, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }); // (its own copy and home: the indexes of all the runs do not fit)
     }
 } else if (step === 'fresh') {
     const waits = [0, 2, 10, 30, 60], added = 50, mark = { python: '#' }; // (fifty lines: a row that names a function by its old lines names another)
@@ -184,6 +196,6 @@ if (step === 'fetch') {
     const srv = await startSystem(sys, { repo: fs.realpathSync(opt('--repo')) });
     try { for (const t of await srv.listTools()) console.log(`${t.name}\n  ${(t.description ?? '').replace(/\s+/g, ' ').slice(0, 700)}\n  input: ${JSON.stringify(t.inputSchema?.properties ?? {})}\n`); } finally { srv.stop(); }
 } else {
-    console.error('Usage: arena.mjs fetch|truth|ask|score|speed|fresh|tools (see the header of bench/arena/arena.mjs)');
+    console.error('Usage: arena.mjs fetch|truth|ask|score|speed|fresh|questions|tools (see the header of bench/arena/arena.mjs)');
     process.exit(2);
 }

@@ -25,8 +25,8 @@ export async function openJudge(root, { oracle = path.join(os.homedir(), '.gi-ag
     return {
         name: `go/types (${version})`, follows: 'dispatch', files: new Set(files),
         declared: () => JSON.parse(listed.stdout),
-        // `impls`: for an interface, the lines of the types that implement it
-        answers: async (list) => answer(list).answers.map(a => a && { uses: new Set(a.dispatch), exact: new Set(a.exact), impls: new Set(a.impls) }),
+        // `aside`: for an interface, the lines of the types that implement it
+        answers: async (list) => answer(list).answers.map(a => a && { uses: new Set(a.dispatch), exact: new Set(a.exact), impls: new Set(a.impls), aside: new Set(a.impls) }),
         skips: () => false,
         silent: () => false,
         close() {},

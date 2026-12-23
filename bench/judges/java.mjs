@@ -25,7 +25,7 @@ export async function openJudge(root, { src = ['src/main/java'], java = 'java' }
     return {
         name: `javac ${version}`, follows: 'dispatch', files: new Set(files),
         declared: () => declared,
-        answers: async (list) => queried(list).map(a => a && { uses: new Set(a.dispatch), exact: new Set(a.exact) }),
+        answers: async (list) => queried(list).map(a => a && { uses: new Set(a.dispatch), exact: new Set(a.exact), aside: new Set(a.library) }),
         skips: (f, line) => /^\s*import\b/.test(linesOf(f)[line - 1] ?? ''),
         silent: (name, f, line) => unknown.has(`${name}:${f}:${line}`),
         close() {},

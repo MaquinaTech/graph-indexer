@@ -8,7 +8,7 @@ Two tests so far, each with its protocol fixed before the first session and what
 
 | test | question | protocol | rows |
 |---|---|---|---|
-| Haiku 5.5, 82 tasks | does the review at the end help, against Claude Code alone and against 3.3.0? | [PREREG.md](PREREG.md) | [results/2026-12-22](results/2026-12-22) |
+| Haiku 5.5, 82 tasks | does the review at the end help, against Claude Code alone and against an internal build of 3.3 (`8fddc62`, never published)? | [PREREG.md](PREREG.md) | [results/2026-12-22](results/2026-12-22) |
 | Sonnet 5.6, 102 tasks | does it help a larger model, and does the index add anything to a fixed reminder? | [PREREG-sonnet.md](PREREG-sonnet.md) | [results/2026-12-22-sonnet](results/2026-12-22-sonnet) |
 
 The rows are the tasks (repository, commit, request), one line per session, the blind readings with their reasons, and the report they give. The

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The arena scores tools against compiler and type-checker oracles (see docs/LEADERBOARD.md). We run your tool with **your recommended installation** and publish the result, including any disagreement. You can also open a pull request with the entry in `bench/arena/systems.json` (see bench/arena/CONTRIBUTING.md).
+        The arena asks each tool "where is this used?" through its MCP server and has compilers and type checkers say what is right (see docs/LEADERBOARD.md). We run your tool with **your recommended installation** and publish the result, including any disagreement. You can also open a pull request with the entry in `bench/arena/systems.json` (see bench/arena/CONTRIBUTING.md).
   - type: input
     id: tool
     attributes:
@@ -59,7 +59,7 @@ body:
       label: Is this a new tool or a correction to an existing entry?
       options:
         - New tool
-        - Correction to an existing entry (CodeGraph, codebase-memory-mcp, ...)
+        - Correction to an existing entry (CodeGraph, Serena, ...)
     validations:
       required: true
   - type: textarea

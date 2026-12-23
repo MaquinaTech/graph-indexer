@@ -4,6 +4,8 @@ Second version, 2026-12-22 05:40, before any session on these repositories and b
 (`PREREG-v1-unused.md`, not published, 02:14 the same night) was never run; what changed and why is at the end. Whatever changes after the first session is
 listed there too, with its reason, and may not depend on a result.
 
+("3.3.0" here is the internal build `8fddc62`. It was never published: the 3.3.0 on npm has none of its hooks. Note added on 2026-12-23.)
+
 ## Question
 
 When Claude Code (Haiku 5.5) makes a change in a repository the model has never seen, is the change more complete with graph-indexer,
