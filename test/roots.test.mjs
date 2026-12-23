@@ -249,7 +249,7 @@ test('after the client changes its folders no call is answered from the previous
     } finally { srv.close(); }
 });
 
-test('a folder that cannot be opened says why, and is tried again by the next call', { skip: process.getuid?.() === 0 }, async () => {
+test('a folder that cannot be opened says why, and is tried again by the next call', { skip: process.platform === 'win32' ? 'a folder is not closed with chmod there' : process.getuid?.() === 0 }, async () => {
     const closed = fs.realpathSync(makeRepo({ 'c.py': 'def gamma():\n    return 3\n' }));
     fs.chmodSync(closed, 0o555);
     const srv = startServer({ cwd: closed, home });
@@ -268,9 +268,9 @@ test('hooks and the daemon never serve the home directory: the folder of the ses
     const { hookRoot } = await import('../src/cli/hook.mjs');
     const plugin = await import('../integrations/claude-code-local/hooks/gi-hook.mjs');
     const h = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'gi-home-')));
-    const was = process.env.HOME;
+    const HOME = process.platform === 'win32' ? 'USERPROFILE' : 'HOME', was = process.env[HOME];
     try {
-        process.env.HOME = h;
+        process.env[HOME] = h;
         const proj = path.join(h, 'proj');
         fs.mkdirSync(proj);
         // a session in the home directory, which is no repository: nothing to serve
@@ -295,5 +295,5 @@ test('hooks and the daemon never serve the home directory: the folder of the ses
         const daemon = spawnSync(process.execPath, [BIN, 'daemon', '--repo', h], { env, encoding: 'utf8', timeout: 20_000 });
         assert.equal(daemon.status, 0);
         assert.ok(!fs.existsSync(path.join(h, '.graph-indexer')), 'nothing is written in the home directory');
-    } finally { process.env.HOME = was; rmrf(h); }
+    } finally { process.env[HOME] = was; rmrf(h); }
 });

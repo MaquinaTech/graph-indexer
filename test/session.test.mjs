@@ -87,6 +87,7 @@ test('a session that changed nothing is not given the work of others', async () 
         'a pull': (s) => { s.git('checkout', '-q', '-b', 'behind', 'main'); mainMoves(s); s.git('checkout', '-q', 'behind'); s.git('pull', '-q', '.', 'main'); },
         'a stash of what the user had edited, and back': (s) => { s.git('stash', '-q'); s.git('stash', 'pop', '-q'); },
         "a user's commit taken apart": (s) => { s.git('stash', '-q'); s.git('reset', '-q', 'HEAD~1'); },
+        'a stash and back where git writes the ends of the lines its own way': (s) => { s.git('config', 'core.autocrlf', 'true'); s.git('stash', '-q'); s.git('stash', 'pop', '-q'); },
         'a detached commit': (s) => { s.git('checkout', '-q', '--detach', 'main'); },
         'a worktree inside this one': (s) => { s.git('worktree', 'add', '-q', path.join(s.root, 'inside'), 'main'); },
     };

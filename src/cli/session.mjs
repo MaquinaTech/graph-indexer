@@ -24,14 +24,14 @@ const names = (text) => (text ?? '').split('\0').filter(p => p && !p.endsWith('/
 const headOf = async (root, until) => (await git(root, until, 'rev-parse', '--verify', '-q', 'HEAD'))?.trim() || null;
 const realPath = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
-/** What a file holds, as something to compare: '' when there is none. */
+/** What a file holds, as something to compare: '' when there is none. Not how its lines end: git writes that its own way on Windows (core.autocrlf) when it puts a file back. */
 function contentOf(root, rel) {
     const file = path.join(root, rel);
     try {
         const st = fs.lstatSync(file);
         if (st.isSymbolicLink()) return `link ${fs.readlinkSync(file)}`;
         if (!st.isFile() || st.size > MAX_READ) return `${st.size} ${st.mtimeMs}`;
-        return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+        return crypto.createHash('sha1').update(fs.readFileSync(file, 'latin1').replaceAll('\r\n', '\n'), 'latin1').digest('hex');
     } catch { return ''; }
 }
 

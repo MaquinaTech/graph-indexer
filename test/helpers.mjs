@@ -36,7 +36,8 @@ export function writeFile(root, rel, content) {
     fs.utimesSync(abs, t, t);
 }
 
-export function rmrf(p) { fs.rmSync(p, { recursive: true, force: true }); }
+/** (Windows does not remove a file another process has open: one that is ending is given a moment) */
+export function rmrf(p) { fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 
 /** Commit everything in a repository made by makeRepo. */
 export function commitAll(root, message) {

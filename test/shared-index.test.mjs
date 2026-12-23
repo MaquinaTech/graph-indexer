@@ -89,9 +89,8 @@ await new Indexer({ root: ${JSON.stringify(root)}, store, history: false }).sync
 
 test('updates take turns, and one whose process died does not hold up the next', async (t) => {
     const root = makeRepo({ 'src/a.ts': 'export const a = 1;\n' });
-    t.after(() => rmrf(root));
     const [one, two] = [new Store(dbOf(root)), new Store(dbOf(root))];
-    t.after(() => { one.close(); two.close(); });
+    t.after(() => { one.close(); two.close(); rmrf(root); }); // (closed first: Windows does not remove an open file)
     const free = await one.lockUpdate();
     let got = false;
     const waiting = two.lockUpdate().then((f) => { got = true; return f; });
@@ -150,9 +149,8 @@ test('a history that could not be read is read later, and again when a shallow c
     for (const n of [2, 3]) { writeFile(from, 'src/a.ts', `export function one() { return ${n}; }\n`); commitAll(from, `make one return ${n}`); }
     const root = path.join(from, '..', path.basename(from) + '-clone');
     execFileSync('git', ['clone', '-q', '--depth', '1', pathToFileURL(from).href, root]);
-    t.after(() => { rmrf(from); rmrf(root); });
     const store = new Store(dbOf(root));
-    t.after(() => store.close());
+    t.after(() => { store.close(); rmrf(from); rmrf(root); });
     const ix = new Indexer({ root, store, history: false });
     await ix.sync();
     const commits = () => Number(store.getMeta('hist_commits') ?? 0);
@@ -206,7 +204,6 @@ const users = (n) => Object.fromEntries([...Array(n)].map((_, i) => [`u${i}.ts`,
 
 test('an update another process commits while the index is read into memory is not half seen', async (t) => {
     const root = makeRepo({ 'a.ts': 'export function first() { return 1; }\n', 'b.ts': "import { first } from './a';\nexport function user() { return first(); }\n" });
-    t.after(() => rmrf(root));
     spawnSync(process.execPath, [BIN, 'index', '--repo', root], { env: noDaemon });
     const all = Store.prototype.all;
     t.after(() => { Store.prototype.all = all; });
@@ -221,7 +218,7 @@ test('an update another process commits while the index is read into memory is n
         return r;
     };
     const intel = new CodeIntel({ root });
-    t.after(() => intel.close());
+    t.after(() => { intel.close(); rmrf(root); });
     await intel.open();
     assert.equal(armed, false);
     writeFile(root, 'b.ts', "import { added } from './a';\nexport function user() { return added(); }\n");
