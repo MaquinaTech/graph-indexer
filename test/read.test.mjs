@@ -156,6 +156,28 @@ test('a map hands its values to forEach callbacks, values() loops and copies, al
     } finally { i.close(); rmrf(dir); }
 });
 
+test('call_graph does not call itself complete past the first level when a caller of a caller may be missing', async () => {
+    const dir = makeRepo({
+        'src/tools.js': `export function leaf() {}\nexport class Tool { refresh() { leaf(); } }\n`,
+        'src/other.js': `export class Page { refresh() {} }\n`,
+        'src/use.js': `import { Tool } from './tools.js';\nexport function known() { new Tool().refresh(); }\nexport function unknown(box) { box.tool.refresh(); }\n`,
+        'src/plain.js': `export function base() {}\nexport function mid() { base(); }\nexport function top() { mid(); }\n`,
+    });
+    const i = new CodeIntel({ root: dir });
+    await i.open();
+    try {
+        const t = await callTool(i, 'call_graph', { symbol: 'leaf', direction: 'callers', depth: 2 });
+        assert.match(t, /← Tool\.refresh/);
+        assert.doesNotMatch(t, /Complete:/);
+        assert.match(t, /Complete at the first level: every call to leaf the index binds is listed/);
+        assert.match(t, /Possibly missed further up: 1 call with a receiver of unknown type/);
+        assert.match(t, /src\/use\.js:3 {2}\(box\.tool\.refresh\) → Tool\.refresh/);
+        // one level asked: the callers of the callers are not part of the answer
+        assert.match(await callTool(i, 'call_graph', { symbol: 'leaf', direction: 'callers', depth: 1 }), /Complete: every call the index binds is listed, and/);
+        assert.match(await callTool(i, 'call_graph', { symbol: 'base', direction: 'callers', depth: 2 }), /Complete: every call the index binds is listed at each level, .* could reach base or a caller expanded above\./);
+    } finally { i.close(); rmrf(dir); }
+});
+
 test('call_graph lists every caller of every node, expanding each at its shallowest level', async () => {
     const dir = makeRepo({
         'src/chain.js': `function target() {}\nfunction x() { target(); y(); }\nfunction y() { target(); }\nfunction z() { x(); }\nmodule.exports = { x, y, z };\n`,

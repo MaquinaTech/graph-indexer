@@ -14,12 +14,18 @@
  *                   while the agent is crawling (three or more searches and reads since its last
  *                   edit): after a read, where the names used in the lines it read are defined, and
  *                   after a grep for a name several definitions share, which definition is which
- *   session-start   one line saying the index exists (builds it in the background if missing), plus
- *                   the lookup rules when the repository's instruction files do not carry them
- *   subagent-start  the line and the lookup rules, for subagents that do not read CLAUDE.md/AGENTS.md
+ *   session-start   says nothing: notes where the session starts from, and builds a missing index in the background
+ *   subagent-start  says nothing (earlier versions wrote this hook)
+ *   acted           says nothing: marks that the session called a tool that can change files (see `runHook`)
+ *   stop            when the agent is about to finish a session that changed code: a fixed reminder to go over the change,
+ *                   once a session
  *   prompt          (UserPromptSubmit, opt-in) find_references on the code a request names, and
  *                   call_graph's callers when it asks about paths or impact, as the tools answer
  *                   (src/cli/prompt.mjs); nothing while the index is being built
+ *
+ * `init` writes `session-start` and `stop`; the Claude Code plugin, those and `acted`. What `post-tool` adds is for hosts without a hook at the
+ * end (the OpenCode plugin) and for installations of earlier versions: told where to look while they work, agents read
+ * less of the code around what they change, and change it less correctly (docs/AGENTIC-BENCHMARK.md).
  *
  * Staying quiet until the agent is crawling matters: context added to every search made "where is
  * X" questions dearer in other projects' measurements. Fail-open by design: any error, timeout or
@@ -35,8 +41,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findRepoRoot, dataDir, DATA_DIR_NAME, readRepoFile } from '../util/paths.mjs';
-import { gitSync } from '../util/git.mjs';
+import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
+import { indexFile } from '../index/fingerprint.mjs';
+import { gitUntil } from '../util/git.mjs';
+import { gitRootOf, tooBroad } from '../mcp/roots.mjs';
+import { GIT_BUDGET_MS } from './session.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
@@ -45,6 +54,9 @@ const MAX_CONTEXT = 1500;
 // 3,000 characters, and agents still searched for the same names after one in six of them. A
 // longer answer lists fewer lines, as the tool does with a smaller `limit`
 const MAX_PROMPT_CONTEXT = 3000;
+// a list item, and the end of a question (with what may close a sentence after it: a quote, a bracket, an emphasis mark, an emoji)
+const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/;
+const ASKS = /[?？؟][\s*_)\]"'”’»`~\p{Extended_Pictographic}\uFE0F\u200D]*$/u;
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write', 'apply_patch', 'replace', 'write_file']);
 const GREP_TOOLS = new Set(['Grep', 'grep', 'search_file_content', 'grep_search']);
 const READ_TOOLS = new Set(['Read', 'read_file', 'read', 'view']);
@@ -111,6 +123,16 @@ function sessionState(input) {
                 fs.renameSync(tmp, file);
             } catch { /* optional */ }
         },
+        /** A mark of the session, a file of its own: false when it was there already, so one caller only makes it, however many hooks run at once (`init`'s and the plugin's do). */
+        mark(what) {
+            try {
+                fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+                if (privateDir()) fs.writeFileSync(`${file}.${what}`, '', { flag: 'wx', mode: 0o600 });
+            } catch (e) { return e.code !== 'EEXIST'; }
+            return true;
+        },
+        marked(what) { try { return privateDir() && fs.lstatSync(`${file}.${what}`).isFile(); } catch { return false; } },
+        unmark(what) { try { if (privateDir()) fs.rmSync(`${file}.${what}`, { force: true }); } catch { /* optional */ } },
     };
 }
 
@@ -205,17 +227,40 @@ export function grepPattern(command) {
     return null;
 }
 
-const hasIndex = (root) => fs.existsSync(path.join(root, DATA_DIR_NAME, 'index.db'));
+const hasIndex = (root) => { try { return fs.existsSync(indexFile(root)); } catch { return false; } };
 
 /** The index for one hook call when no resident process answers: opened, synced, closed after. */
 export function localIndex(root) {
     return async () => {
         if (!hasIndex(root)) return null; // never build a whole index inside a tool hook
         const { CodeIntel } = await import('../query/intel.mjs');
-        const intel = new CodeIntel({ root });
+        // (the history is left to a process that stays: after a commit its walk can take longer than a hook has)
+        const intel = new CodeIntel({ root, history: false });
         await intel.open();
         return { intel, release: () => intel.close() };
     };
+}
+
+/** What the edit checker found broken, a line each. */
+function problemLines(r) {
+    if (r.error) return [];
+    const lines = [];
+    for (const e of r.syntax.slice(0, 3)) lines.push(`${e.path}:${e.line} has a new syntax error (${e.missing ? `missing ${e.missing}` : 'unexpected code'}): ${e.text.slice(0, 100)}`);
+    for (const a of r.arity.slice(0, 4)) {
+        const sites = a.sites.slice(0, 4).map(x => `${x.path}:${x.line} (passes ${x.keyword ? `${x.keyword}=` : x.argc.n})`).join(', ');
+        lines.push(a.newCall ? `The call at ${sites} does not fit ${a.target}, which takes ${a.is} argument(s).`
+            : a.keyword ? `${a.target} no longer takes a keyword that ${a.sites.length} of its ${a.total} call sites pass: ${sites}${a.sites.length > 4 ? ', …' : ''}.`
+            : `${a.target} now takes ${a.is} argument(s) (was ${a.was}); ${a.sites.length} of its ${a.total} call sites no longer fit: ${sites}${a.sites.length > 4 ? ', …' : ''}.`);
+    }
+    for (const m of (r.imports ?? []).slice(0, 3)) {
+        lines.push(`${m.path} was ${m.movedTo ? `moved to ${m.movedTo}` : 'deleted'} but ${m.total} import(s) still use its old path: ${m.sites.slice(0, 4).map(x => `${x.path}:${x.line}`).join(', ')}${m.total > 4 ? ', …' : ''}.`);
+    }
+    for (const m of r.removed.slice(0, 3)) {
+        const at = [...m.uses, ...m.imports];
+        const uses = at.slice(0, 4).map(u => `${u.path}:${u.line}`).join(', ');
+        lines.push(`${m.qname} no longer exists in ${m.path} but is still used ${m.total + m.imports.length} time(s): ${uses}${m.total + m.imports.length > 4 ? ', …' : ''}.`);
+    }
+    return lines;
 }
 
 async function afterEdit(root, input, acquire, files = null) {
@@ -233,22 +278,7 @@ async function afterEdit(root, input, acquire, files = null) {
         const { checkChanges } = await import('../query/check.mjs');
         const r = await checkChanges(intel, { files, tests: false });
         if (r.error) return null;
-        const lines = [];
-        for (const e of r.syntax.slice(0, 3)) lines.push(`${e.path}:${e.line} has a syntax error introduced since the last commit (${e.missing ? `missing ${e.missing}` : 'unexpected code'}): ${e.text.slice(0, 100)}`);
-        for (const a of r.arity.slice(0, 4)) {
-            const sites = a.sites.slice(0, 4).map(x => `${x.path}:${x.line} (passes ${x.keyword ? `${x.keyword}=` : x.argc.n})`).join(', ');
-            lines.push(a.newCall ? `The call at ${sites} does not fit ${a.target}, which takes ${a.is} argument(s).`
-                : a.keyword ? `${a.target} no longer takes a keyword that ${a.sites.length} of its ${a.total} call sites pass: ${sites}${a.sites.length > 4 ? ', …' : ''}.`
-                : `${a.target} now takes ${a.is} argument(s) (was ${a.was}); ${a.sites.length} of its ${a.total} call sites no longer fit: ${sites}${a.sites.length > 4 ? ', …' : ''}.`);
-        }
-        for (const m of (r.imports ?? []).slice(0, 3)) {
-            lines.push(`${m.path} was ${m.movedTo ? `moved to ${m.movedTo}` : 'deleted'} but ${m.total} import(s) still use its old path: ${m.sites.slice(0, 4).map(x => `${x.path}:${x.line}`).join(', ')}${m.total > 4 ? ', …' : ''}.`);
-        }
-        for (const m of r.removed.slice(0, 3)) {
-            const at = [...m.uses, ...m.imports];
-            const uses = at.slice(0, 4).map(u => `${u.path}:${u.line}`).join(', ');
-            lines.push(`${m.qname} no longer exists in ${m.path} but is still used ${m.total + m.imports.length} time(s): ${uses}${m.total + m.imports.length > 4 ? ', …' : ''}.`);
-        }
+        const lines = problemLines(r);
         if (!lines.length) return null;
         return `graph-indexer check after this edit:\n- ${lines.join('\n- ')}\n(check_changes lists everything, including the tests to run.)`;
     } finally { ix.release(); }
@@ -348,17 +378,15 @@ async function afterRead(root, input, state, crawling, acquire) {
  * the working tree's modified and new files whose modification time moved since the hook last
  * looked, so the edit checker also follows edits made without the edit tool.
  */
-function shellEdits(root, state) {
-    let r;
-    // hardened (gitSync): a repository's core.fsmonitor or filters would otherwise run
-    try { r = gitSync(root, ['status', '--porcelain', '--untracked-files=all', '-z'], { timeout: 1500 }); } catch { return []; }
-    if (r.status !== 0 || typeof r.stdout !== 'string') return [];
+async function shellEdits(root, state, until) {
+    // hardened (gitUntil): a repository's core.fsmonitor or filters would otherwise run
+    const status = await gitUntil(root, until, 'status', '--porcelain', '--untracked-files=all', '-z');
+    if (status == null) return [];
     // status names paths from the top of the work tree: the index's root can be a directory inside it
-    let prefix = '';
-    try { const p = gitSync(root, ['rev-parse', '--show-prefix'], { timeout: 1500 }); if (p.status === 0) prefix = String(p.stdout).trim(); } catch { /* top level */ }
+    const prefix = ((await gitUntil(root, until, 'rev-parse', '--show-prefix')) ?? '').trim();
     const seen = state.st.mtimes ??= {};
     const changed = [];
-    for (const e of r.stdout.split('\0')) {
+    for (const e of status.split('\0')) {
         if (e.length < 4 || e.startsWith('D') || e[1] === 'D') continue;
         if (prefix && !e.slice(3).startsWith(prefix)) continue;
         const rel = e.slice(3 + prefix.length);
@@ -415,7 +443,9 @@ async function promptEntry(root, input) {
     if (!file || !path.isAbsolute(file) || programDriven()) return null;
     const { userText, promptNames, loneWords, definedWords } = await import('./prompt.mjs');
     const text = userText(input.prompt ?? input.user_prompt);
-    const lone = await definedWords(path.join(root, DATA_DIR_NAME, 'index.db'), loneWords(text));
+    let db = null;
+    try { db = indexFile(root); } catch { /* counted as unknown: definedWords gives null */ }
+    const lone = await definedWords(db, loneWords(text));
     return { file, rec: { at: new Date().toISOString(), root, session: input.session_id ?? null, names: promptNames(text).length, lone } };
 }
 
@@ -426,31 +456,41 @@ function logPrompt(entry, out, via) {
     try { fs.appendFileSync(entry.file, JSON.stringify({ ...entry.rec, chars, via, ms: Math.round(performance.now()) }) + '\n', { mode: 0o600 }); } catch { /* optional */ }
 }
 
-// the lookup rules, for sessions and subagents whose instruction files do not carry them
-const RULES = `How to look code up in this repository (graph-indexer):
-- Several things at once: several tool calls in one message, or one search with alternatives — not one search per turn.
-- The function or the 50–100 lines you need, not whole files; to find a definition, search for its definition line (\`def name\`, \`class Name\`) across the package in one search.
-- Exact uses of a function or class, even when other code shares its name: find_references (\`npx -y --prefix / graph-indexer@3 refs NAME\` in a shell). Before changing what other code relies on: change_impact; when you are done: check_changes, then run the tests it names, once.`;
+// The words are the ones that were measured. With Sonnet 5.6, naming what the history and the index of the repository point to, in
+// place of the general list or after it, settled no more of what a maintainer would still ask for (docs/AGENTIC-BENCHMARK.md)
+const REMINDER = `Before you finish. Go over the change as a maintainer of this repository would:
+1. The request, sentence by sentence, against what you changed: is anything missing, or done otherwise than asked?
+2. What goes with the change: tests for the new behaviour; the documents, translations, changelogs and configuration that speak of what changed.
+Do what belongs to this change, and leave alone what does not. Say in a document only what the code now does. Open together the files you need.
+Your edits are above: print the diff only if you no longer have them. Then end with the summary of the whole change.`;
 
-async function sessionLine(root, { rules = false, acquire }) {
-    if (!hasIndex(root)) return null; // being built in the background (spawnResident); say nothing yet
-    const ix = await acquire();
-    if (!ix) return null;
-    const { intel } = ix;
-    try {
-        const st = intel.stats();
-        const line = `graph-indexer has a live index of this repository (${st.files} files, ${st.symbols} symbols). Its MCP tools answer with exact locations: explore (the code relevant to a task, its callers, the definitions it uses and its tests, in one call), find_references (exact uses, even when other code shares the name), change_impact (what a change affects and which tests to run), check_changes (what an edit broke, and the closest tests), call_graph, read_code (symbols or ranges by name, with where each name they use is defined), search_text, search_code and outline.`;
-        // the managed block of `init` already carries the rules; otherwise add them
-        const carried = ['CLAUDE.md', 'AGENTS.md'].some(f => (readRepoFile(root, f) ?? '').includes('<!-- graph-indexer:start -->'));
-        return rules || !carried ? `${line}\n${RULES}` : line;
-    } finally { ix.release(); }
+/** Whether a message ends asking the user something: its last line does, or the list of options that follows it. */
+function endsAsking(message) {
+    const lines = String(message ?? '').trimEnd().split('\n');
+    while (lines.length > 1 && (LIST_ITEM.test(lines.at(-1)) || !lines.at(-1).trim())) lines.pop();
+    return ASKS.test(lines.at(-1).trimEnd());
+}
+
+/**
+ * The reminder, when the agent is about to stop: once a session, and only if the session itself changed code (session.mjs).
+ * An agent that is already going on because of a hook, or that ends by asking something, is let go.
+ */
+async function beforeStop(root, input, until) {
+    if (input.stop_hook_active || endsAsking(input.last_assistant_message)) return null;
+    const state = sessionState(input);
+    if (state.st.reminded) return null;
+    const { changedInSession, isCode, onlyLooked } = await import('./session.mjs');
+    if (!(await changedInSession(root, state.st.start, until)).some(isCode) || (input.acted === undefined ? onlyLooked(input.transcript_path) : !input.acted)) return null;
+    state.st.reminded = true;
+    state.save();
+    return state.mark('said') ? REMINDER : null;
 }
 
 /**
  * One hook call: what the hook prints (in the calling host's format), or null. `acquire()` gives
  * the index: opened for this call, or the resident process's own.
  */
-export async function handleHook(event, input, { root, acquire }) {
+export async function handleHook(event, input, { root, acquire, until = Date.now() + GIT_BUDGET_MS }) {
     let text = null, name = input.hook_event_name ?? null;
     if (event === 'post-tool') {
         name ??= 'PostToolUse';
@@ -459,7 +499,7 @@ export async function handleHook(event, input, { root, acquire }) {
         const state = sessionState(input);
         if (EDIT_TOOLS.has(tool)) {
             state.st.nav = 0;
-            shellEdits(root, state); // so a later shell command does not report this edit again
+            await shellEdits(root, state, until); // so a later shell command does not report this edit again
             state.save();
             text = await afterEdit(root, input, acquire);
         } else if (GREP_TOOLS.has(tool) || (SHELL_TOOLS.has(tool) && grepPattern(command))) {
@@ -472,19 +512,30 @@ export async function handleHook(event, input, { root, acquire }) {
             state.save();
         } else if (SHELL_TOOLS.has(tool)) {
             // any other command may have edited files (`sed -i`, a script): check what it changed
-            const changed = shellEdits(root, state);
+            const changed = await shellEdits(root, state, until);
             if (changed.length) state.st.nav = 0;
             state.save();
             if (changed.length) text = await afterEdit(root, input, acquire, changed);
         }
-    } else if (event === 'session-start' || event === 'subagent-start') {
-        name ??= event === 'session-start' ? 'SessionStart' : 'SubagentStart';
-        text = await sessionLine(root, { rules: event === 'subagent-start', acquire });
     } else if (event === 'prompt') {
         name ??= 'UserPromptSubmit';
         text = await beforePrompt(input, acquire);
+    } else if (event === 'stop') {
+        name ??= 'Stop';
+        text = await beforeStop(root, input, until);
+    } else if (event === 'session-start') {
+        // nothing is said: where the session starts from is noted, what `stop` tells its change from. One that is compacted
+        // goes on from where it was; one that is resumed starts again, others may have worked in between
+        const state = sessionState(input);
+        if (input.source === 'compact' && state.st.start) return null;
+        const { noteStart } = await import('./session.mjs');
+        state.st.start = await noteStart(root, until);
+        if (input.source !== 'resume') { delete state.st.reminded; state.unmark('said'); }
+        state.unmark('acted');
+        state.save();
+        return null;
     }
-    return format(name, text, input, event === 'post-tool' ? MAX_CONTEXT : event === 'prompt' ? MAX_PROMPT_CONTEXT : 2500);
+    return format(name, text, input, event === 'prompt' ? MAX_PROMPT_CONTEXT : MAX_CONTEXT);
 }
 
 /**
@@ -566,7 +617,7 @@ async function childExit(root, pid) {
  * is detached, so it outlives the hook (finishing: see runHook). Resolves to what the hook prints,
  * or null; `started(child)` gets the process.
  */
-function handleInChild(event, input, root, started) {
+function handleInChild(event, input, root, until, started) {
     return new Promise((resolve) => {
         const child = spawn(process.execPath, [fileURLToPath(new URL('./hook-local.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'], detached: true, windowsHide: true });
         started(child);
@@ -576,9 +627,14 @@ function handleInChild(event, input, root, started) {
         child.on('error', () => resolve(null));
         child.on('close', (code) => resolve(code === 0 && out ? out : null));
         child.stdin.on('error', () => { /* it went away; 'close' resolves */ });
-        child.stdin.end(JSON.stringify({ event, input, root }));
+        child.stdin.end(JSON.stringify({ event, input, root, until }));
     });
 }
+
+// the hooks whose answer opens the index, in a child (handleInChild); the others only ask git, which
+// does not hold the process, and answer in it: a `stop` whose reminder a child noted as said after
+// the deadline would never say it
+const IN_CHILD = new Set(['post-tool', 'prompt']);
 
 /**
  * How long a hook may take: 3 s, 4 s after a tool, or GRAPH_INDEXER_HOOK_DEADLINE_MS for every hook
@@ -589,44 +645,79 @@ export function hookDeadline(event, env = process.env) {
     return Number.isInteger(ms) && ms > 0 ? ms : event === 'post-tool' ? 4000 : 3000;
 }
 
-export async function runHook(event, { repo = null, version = null } = {}) {
+/**
+ * The folder a hook serves, or null for none: the explicit `--repo`, else the git repository around the session's directory.
+ * Never the home directory or the filesystem root (indexing those reads the whole disk): a session in a folder of its own
+ * inside a home directory that is a repository (dotfiles) is served as that folder, as the MCP server does.
+ */
+export function hookRoot(repo, cwd, { gitOnly = false } = {}) {
+    if (repo) return tooBroad(repo) ? null : path.resolve(repo);
+    const top = findRepoRoot(cwd);
+    if (!tooBroad(top)) return gitOnly && !gitRootOf(top) ? null : top;
+    const here = path.resolve(cwd);
+    return gitOnly || tooBroad(here) ? null : here;
+}
+
+/**
+ * `acted`: whether the session did more than look is told by the marks `hook acted` leaves after its tools, and not by its
+ * transcript. The Claude Code plugin runs both: what is in the plugin directory may not read the conversation.
+ * `gitOnly`: nothing is done in a folder that is in no git repository (the plugin again: it runs wherever Claude Code is opened).
+ */
+export async function runHook(event, { repo = null, version = null, acted = false, gitOnly = false } = {}) {
+    const until = Date.now() + GIT_BUDGET_MS; // one clock for all the git work of this hook
     const deadlineMs = hookDeadline(event);
-    let root = null, local = null, entry = null, waiting = false;
+    let served = null, local = null, entry = null, waiting = false;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on
     // time. The child is left to finish: stopped half way, its update would leave the whole
     // repository to resolve again at the next open (resolve_pending), a pass that on a large one
     // would be stopped too, and the index would never catch up. Its answer comes too late and is
-    // dropped. Without a child, a resident is started for the calls that follow, unless an earlier
-    // one is still finishing: the resident would do its update again
+    // dropped. Without a child, what this hook had no time for, a resident started now has done by
+    // the next one, unless an earlier child is still finishing: the resident would do its update again
     const timer = setTimeout(() => {
         if (local && local.exitCode === null && local.signalCode === null) {
-            try { fs.writeFileSync(finishingMark(root), String(local.pid)); } catch { /* best effort */ }
-        } else if (root && !waiting) spawnResident(root, event);
+            try { fs.writeFileSync(finishingMark(served), String(local.pid)); } catch { /* best effort */ }
+        } else if (served && !waiting && !finishingChild(served)) spawnResident(served, event);
         logPrompt(entry, null, waiting ? 'busy' : 'deadline');
         process.exit(0);
     }, deadlineMs);
     try {
         const input = await readStdin();
+        if (event === 'acted') {
+            const { looks } = await import('./session.mjs');
+            if (!looks(input.tool_name ?? '')) sessionState(input).mark('acted');
+            clearTimeout(timer);
+            return;
+        }
+        if (acted) { delete input.transcript_path; input.acted = sessionState(input).marked('acted'); }
         // an explicit --repo wins over the session's directory (a session started elsewhere, with
         // the repository added to it)
-        root = findRepoRoot(repo || input.cwd || process.cwd());
+        const root = hookRoot(repo, input.cwd || process.cwd(), { gitOnly });
+        if (!root) { clearTimeout(timer); return; }
         if (event === 'prompt') entry = await promptEntry(root, input);
         const { askResident, residentRequired } = await import('./resident.mjs');
         // a prompt in a session a program drives is a brief it wrote, and one that names no code
         // has nothing to look up: nothing to add, and no resident or index to ask
         const skip = event === 'prompt' && (programDriven() || !(await namesCode(input)));
-        const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: 2000 });
+        const outcome = {};
+        const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 2800 : 2000, outcome });
         let out = null, via = 'none';
         if (reply) { out = reply.out; via = 'resident'; }
-        else if (!skip && !residentRequired()) {
-            // a child an earlier hook left at its deadline: this call waits for it (the deadline
-            // ends the wait), then answers from the index it brought up to date, instead of saying
-            // nothing until it is done
-            const pid = finishingChild(root);
-            if (pid) { waiting = true; await childExit(root, pid); waiting = false; }
-            via = 'child';
-            out = await handleInChild(event, input, root, (c) => { local = c; });
-            spawnResident(root, event);
+        // a resident that took too long with `stop` may have said it by now: the work is not done again here
+        else if (!skip && !residentRequired() && !(event === 'stop' && outcome.timedOut)) {
+            served = root;
+            if (IN_CHILD.has(event)) {
+                // a child an earlier hook left at its deadline: this call waits for it (the deadline
+                // ends the wait), then answers from the index it brought up to date, instead of saying
+                // nothing until it is done
+                const pid = finishingChild(root);
+                if (pid) { waiting = true; await childExit(root, pid); waiting = false; }
+                via = 'child';
+                out = await handleInChild(event, input, root, until, (c) => { local = c; });
+            } else {
+                via = 'local';
+                out = await handleHook(event, input, { root, acquire: localIndex(root), until });
+            }
+            if (!finishingChild(root)) spawnResident(root, event);
         }
         if (out) process.stdout.write(out + '\n');
         logPrompt(entry, out, via);

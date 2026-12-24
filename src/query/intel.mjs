@@ -7,12 +7,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { Store } from '../store/db.mjs';
+import { Store, damaged } from '../store/db.mjs';
 import { Indexer } from '../index/indexer.mjs';
+import { indexFile, dropUnusedIndexes } from '../index/fingerprint.mjs';
 import { SearchEngine } from '../search/search.mjs';
 import { computeCentrality, loadGraph } from '../index/graph.mjs';
-import { confidenceLabel } from '../index/resolver.mjs';
-import { dataDir, withinRoot, isRevision, DATA_DIR_NAME } from '../util/paths.mjs';
+import { confidenceLabel, familyOf } from '../index/resolver.mjs';
+import { withinRoot, isRevision, DATA_DIR_NAME } from '../util/paths.mjs';
 import { isConstructor } from '../parse/languages.mjs';
 import { sigArity, sigParamTypes, simpleParamType } from '../parse/arity.mjs';
 import { escapeRegExp } from '../util/regex.mjs';
@@ -21,16 +22,21 @@ import { gitSync, diffHeaderPath } from '../util/git.mjs';
 const MAX_READ_BYTES = 16_000_000;
 
 const TYPE_KINDS = new Set(['class', 'interface', 'struct', 'enum', 'trait', 'type', 'object', 'module', 'impl']);
+const LOOKED_AT = 10_000;
+const MEMBER = new Set(['method', 'property', 'field']);
+const ECMA = new Set(['javascript', 'typescript', 'tsx', 'vue', 'svelte']);
 const CALLABLE = new Set(['function', 'method', 'constructor', 'macro']);
 const DEP_KINDS = ['call', 'new', 'inherit', 'type', 'decorator', 'value', 'read'];
 // examples, docs snippets and sample apps are visited after library code and tests
 const EXAMPLE_PATH = /(^|\/)(docs?_src|docs?|examples?|samples?|demos?|tutorials?|benchmarks?|playground)\//i;
 
 export class CodeIntel {
-    constructor({ root, dbPath = null, log = () => {}, watch = false }) {
+    /** `history`: when what the repository's history says is read again (see Indexer): by default, after answering in a process that stays (`watch`). */
+    constructor({ root, dbPath = null, log = () => {}, watch = false, history = watch ? 'after' : true }) {
+        this.history = history;
         this.root = path.resolve(root);
         this.ownDb = dbPath == null;
-        this.dbPath = dbPath ?? path.join(dataDir(this.root), 'index.db');
+        this.dbPath = dbPath ?? indexFile(this.root);
         this.log = log;
         this.watchEnabled = watch;
         this.dirty = new Set();
@@ -61,14 +67,15 @@ export class CodeIntel {
             if (tracked.length) throw new Error(`${DATA_DIR_NAME}/ is committed to this repository (${tracked.length} file${tracked.length === 1 ? '' : 's'}); graph-indexer does not use an index it did not build. Remove it from the repository (git rm -r --cached ${DATA_DIR_NAME}) and run again.`);
         }
         this.store = new Store(this.dbPath);
-        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log });
-        this.ix.load();
-        this.search = new SearchEngine(this.ix, { centrality: () => this.centrality() });
+        this.#attach();
+        try { this.ix.load(); } catch (e) { this.#replace(e); }
+        if (this.ownDb) dropUnusedIndexes(this.root);
         if (this.watchEnabled) this.#startWatcher();
         this.initialDone = false;
         this.progress = null;
-        const p = this.ix.sync({ onProgress: (done, total) => { this.progress = { done, total }; onProgress?.(done, total); } })
-            .then((res) => { this.lastSyncStats = res; this.lastSweep = Date.now(); this.initialDone = true; this.progress = null; return res; },
+        const told = { onProgress: (done, total) => { this.progress = { done, total }; onProgress?.(done, total); } };
+        const p = this.#sync(told)
+            .then((res) => { this.lastSyncStats = res; this.lastSweep = Date.now(); this.initialDone = true; this.progress = null; this.#readHistory(); return res; },
                 // a failed first build (the store busy, the disk full) is not the end: the next answer sweeps again
                 (e) => { this.initialDone = true; this.lastSweep = 0; this.progress = null; throw e; })
             .finally(() => { if (this.indexing === p) this.indexing = null; });
@@ -80,10 +87,40 @@ export class CodeIntel {
         return background ? null : p;
     }
 
+    #attach() {
+        this.ix = new Indexer({ root: this.root, store: this.store, log: this.log, history: this.history });
+        this.search = new SearchEngine(this.ix, { centrality: () => this.centrality() });
+        this._centrality = null; this.known = null;
+    }
+    /** A damaged index is written again, like one of another version: it is a cache of the files. Any other error is thrown on. */
+    #replace(e) {
+        if (!damaged(e)) throw e;
+        this.log('the index is damaged: rebuilding');
+        this.ix.stop();
+        this.store.replace();
+        this.#attach();
+        this.ix.load();
+    }
+    /** An update of the whole index; where it runs into damage, a new index. */
+    async #sync(opts) { try { return await this.ix.sync(opts); } catch (e) { this.#replace(e); return this.ix.sync(opts); } }
+    /** An answer ran into damage no update had read: a new index, and whether there is one. */
+    async mend(e) {
+        if (!damaged(e)) return false;
+        while (this.indexing) { try { await this.indexing; } catch { /* reported to the call that started it */ } }
+        this.#replace(e);
+        const p = this.indexing = this.ix.sync();
+        try { await p; } finally { if (this.indexing === p) this.indexing = null; }
+        return true;
+    }
+
     close() {
         try { this.watcher?.close(); } catch { /* closed */ }
+        this.ix?.stop();
         this.store?.close();
     }
+
+    /** Once whoever waits for this update has its answer. */
+    #readHistory() { setTimeout(() => this.ix.readHistory(), 50).unref(); }
 
     #startWatcher() {
         try {
@@ -112,29 +149,52 @@ export class CodeIntel {
         // meanwhile: an answer is never given from under an update in flight
         while (this.indexing) { try { await this.indexing; } catch { /* reported to the call that started it */ } }
         const now = Date.now();
-        const sweepDue = now - this.lastSweep > (this.watcherHealthy ? 30_000 : this.sweepIntervalMs);
+        // another process wrote the store: what is held in memory is read again; what it left half made (it was stopped, or it is of another version) is finished before anything is answered from it
+        if (this.ix.reloadIfForeign()) this._centrality = null;
+        // the system announces an edit up to a few tenths of a second late: a question asked right after one is answered from the files, not from the announcement
+        const seen = this.watcherHealthy ? this.#lookedAt() : null;
+        for (const p of seen?.edited ?? []) this.dirty.add(p);
+        const sweepDue = this.ix.unfinished || !!seen?.moved || now - this.lastSweep > (this.watcherHealthy ? 30_000 : this.sweepIntervalMs);
         let res = null;
         if (sweepDue) {
             const kept = [...this.dirty];
             this.dirty.clear();
-            const p = this.indexing = this.ix.sync();
-            try { res = await p; this.lastSweep = Date.now(); }
+            const p = this.indexing = this.#sync();
+            try { res = await p; this.lastSweep = Date.now(); this.#readHistory(); }
             catch (e) { for (const d of kept) this.dirty.add(d); throw e; } // the sweep is due again at the next call
             finally { if (this.indexing === p) this.indexing = null; }
         } else if (this.dirty.size) {
             const paths = [...this.dirty];
             this.dirty.clear();
-            const p = this.indexing = this.ix.syncPaths(paths);
+            const p = this.indexing = this.ix.syncPaths(paths).catch((e) => { this.#replace(e); return this.ix.sync(); });
             try { res = await p; }
             catch (e) { for (const d of paths) this.dirty.add(d); throw e; } // an update that failed has not looked at them
             finally { if (this.indexing === p) this.indexing = null; }
-        } else if (this.ix.reloadIfForeign()) {
-            // another process (the edit hook's own index) wrote the store: nothing to parse here,
-            // but what is held in memory was read again
-            this._centrality = null;
         }
+        if (res && this.known) this.known.version = null;
         if (res && (res.changed || res.added || res.removed)) this.lastSyncStats = { ...res, at: Date.now() };
         return res;
+    }
+
+    /**
+     * Which indexed files are not as the index read them, and whether a folder that holds some gained or lost an entry: a stat of
+     * each (some 2 µs), so not in a repository of more than LOOKED_AT files, where the watcher is all there is between sweeps.
+     */
+    #lookedAt() {
+        if (this.known?.version !== this.ix.version) {
+            const files = this.store.get('SELECT COUNT(*) AS n FROM files').n <= LOOKED_AT ? this.store.all('SELECT path, size, mtime_ms FROM files') : [];
+            // (the manifests imports are resolved with are no rows of the index: looked at from here on)
+            const reads = files.length ? [...new Set([...this.ix.modules?.manifestReads ?? [], ...this.ix.modules?.manifests ?? []])].map(p => [p, this.known?.reads?.get(p) ?? null]) : [];
+            const dirs = new Map([...new Set(files.flatMap(f => { const up = []; for (let d = path.posix.dirname(f.path); ; d = path.posix.dirname(d)) { up.push(d); if (d === '.') return up; } }))].map(d => [d, this.known?.dirs.get(d) ?? null]));
+            this.known = { version: this.ix.version, files, dirs, reads: new Map(reads) };
+        }
+        const stat = (rel) => { try { return fs.statSync(path.join(this.root, rel), { throwIfNoEntry: false }) ?? null; } catch { return null; } };
+        const edited = [];
+        for (const f of this.known.files) { const st = stat(f.path); if (!st || st.size !== f.size || Math.floor(st.mtimeMs) !== f.mtime_ms) edited.push(f.path); }
+        let moved = false;
+        for (const [p, was] of this.known.reads) { const st = stat(p), at = st ? `${st.size} ${st.mtimeMs}` : ''; if (was !== null && at !== was) edited.push(p); this.known.reads.set(p, at); }
+        for (const [d, was] of this.known.dirs) { const at = stat(d)?.mtimeMs ?? 0; if (was !== null && at !== was) moved = true; this.known.dirs.set(d, at); }
+        return { edited, moved };
     }
 
     async revalidate(paths) {
@@ -175,19 +235,26 @@ export class CodeIntel {
         return this.store.get(`SELECT s.*, f.path, f.lang, f.is_test FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.id = ?`, id) ?? null;
     }
 
+    /** The types written to extend or implement a type, as rows with `src_id`: those with a clause for it, and the constants of a Java enum that have a body. */
+    subtypes(id) {
+        const rows = this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", id);
+        return this.ix.table.sym(id)?.kind !== 'enum' ? rows : [...rows, ...this.store.all("SELECT id AS src_id FROM symbols WHERE parent_id = ? AND kind = 'class' AND instr(bases, ?)", id, JSON.stringify(this.ix.table.sym(id).name))];
+    }
+
     /**
      * Resolve a user-supplied target to symbols. Accepts:
-     *   `name` · `Class.method` · `path/file.ts:Class.method` · `path/file.ts#qname` · `path/file.ts:42`
+     *   `name` · `Class.method` · `path/file.ts:Class.method` · `path/file.ts#qname` · `path/file.ts:42` ·
+     * `path/file.ts:42:name` (of several declared on one line, that one)
      * @returns {{ matches: object[], how: string }}
      */
     findSymbols(target, { limit = 20 } = {}) {
         let t = String(target).trim().replace(/\(\)$/, '');
         if (t.startsWith(this.root + '/')) t = t.slice(this.root.length + 1); // absolute path inside the repository
-        let m = /^(.+?\.[A-Za-z0-9]+):(\d+)$/.exec(t);
+        let m = /^(.+?\.[A-Za-z0-9]+):(\d+)(?::([^\d:].*))?$/.exec(t);
         if (m) {
-            const [, file, line] = m;
+            const [, file, line, named = ''] = m, name = named.replace(/::|->/g, '.');
             const rows = this.store.all(`SELECT s.id FROM symbols s JOIN files f ON f.id = s.file_id WHERE f.path = ? AND s.start_line <= ? AND s.end_line >= ?
-                ORDER BY (s.end_line - s.start_line) ASC LIMIT 1`, file.replace(/^\.\//, ''), Number(line), Number(line));
+                AND (? IN ('', s.name, s.qname)) ORDER BY (s.end_line - s.start_line) ASC LIMIT 1`, file.replace(/^\.\//, ''), Number(line), Number(line), name);
             return { matches: rows.map(r => this.sym(r.id)), how: 'location' };
         }
         m = /^([^:#]+?\.[A-Za-z0-9]+)[:#](.+)$/.exec(t);
@@ -197,7 +264,7 @@ export class CodeIntel {
                 file.replace(/^\.\//, ''), q, q, '%.' + q, q, limit);
             return { matches: rows.map(r => this.sym(r.id)), how: 'file+name' };
         }
-        const norm = t.replace(/::|#|->/g, '.');
+        const norm = t.replace(/::|->|(?<=[\w$])#/g, '.'); // (`P.#n` is the private member `#n`)
         if (norm.includes('.')) {
             const qual = norm.split('.'), name = qual.pop();
             const rows = this.store.all(`SELECT s.id, s.qname, f.path FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ?`, name);
@@ -212,8 +279,15 @@ export class CodeIntel {
             // `name` would present the wrong definition's uses as the asked one's
             if (rows.length) return { matches: [], how: 'qualifier-unknown', sameName: this.#rank(rows.map(r => r.id)).slice(0, limit).map(id => this.sym(id)) };
         }
-        let rows = this.store.all('SELECT id FROM symbols WHERE name = ?', norm.split('.').pop());
-        if (!rows.length) rows = this.store.all('SELECT id FROM symbols WHERE name_lc = ?', norm.split('.').pop().toLowerCase());
+        const last = norm.split('.').pop();
+        let rows = this.store.all('SELECT id FROM symbols WHERE name = ?', last);
+        // (`Sq.side` where Sq declares no `side`: another class's `SIDE` is not what was asked for)
+        if (!rows.length && norm.includes('.')) {
+            const near = this.store.all('SELECT id, qname FROM symbols WHERE name_lc = ?', last.toLowerCase()), lc = norm.toLowerCase();
+            const same = near.filter(r => r.qname.toLowerCase() === lc || r.qname.toLowerCase().endsWith('.' + lc));
+            if (near.length && !same.length && this.store.get('SELECT 1 FROM symbols WHERE name = ?', norm.split('.').at(-2))) return { matches: [], how: 'qualifier-unknown', sameName: this.#rank(near.map(r => r.id)).slice(0, limit).map(id => this.sym(id)) };
+        }
+        if (!rows.length) rows = this.store.all('SELECT id FROM symbols WHERE name_lc = ?', last.toLowerCase());
         return { matches: this.#rank(rows.map(r => r.id)).slice(0, limit).map(id => this.sym(id)), how: 'name' };
     }
 
@@ -273,11 +347,9 @@ export class CodeIntel {
     }
 
     // ── references ───────────────────────────────────────────────────────────────
-    /** Supertypes (resolved) of the type that declares a member, for dispatch-aware references. */
-    #supertypeMembers(sym) {
+    /** The supertypes (resolved) of a type, nearest first, that a call can go through to one of its members. */
+    #supertypes(typeId) {
         const t = this.ix.table, r = this.ix.resolver;
-        const type = r.enclosingType(sym.id);
-        if (!type) return [];
         const out = [];
         const seen = new Set();
         const visit = (typeSym, depth) => {
@@ -285,13 +357,38 @@ export class CodeIntel {
             seen.add(typeSym.id);
             for (const b of typeSym.bases ?? []) {
                 const bt = r.resolveTypeName(b, typeSym.fileId);
-                if (!bt) continue;
-                for (const mid of this.#membersNamed(bt.id, sym.name)) if (!t.sym(mid)?.isStatic && this.#sameArity(sym, mid)) out.push({ id: mid, via: bt.name });
+                if (!bt || !this.#dispatches(bt)) continue;
+                out.push(bt);
                 visit(bt, depth + 1);
             }
         };
-        if (type.id != null) visit(t.sym(type.id), 0);
+        if (typeId != null) visit(t.sym(typeId), 0);
         return out;
+    }
+
+    /** The members a member overrides or implements, for dispatch-aware references. */
+    #supertypeMembers(sym) {
+        const t = this.ix.table;
+        return this.#supertypes(this.ix.resolver.enclosingType(sym.id)?.id).flatMap(bt =>
+            this.#membersNamed(bt.id, sym.name).filter(mid => !t.sym(mid)?.isStatic && this.#sameArity(sym, mid)).map(mid => ({ id: mid, via: bt.name })));
+    }
+
+    /**
+     * Go: the calls of a method through an interface from outside the repository that its type satisfies
+     * (`w.Write(b)` on an `io.Writer`), or through one of the repository that has the method from such
+     * a one (`interface { http.Flusher }`): no definition here is the one they name, and they may run this method.
+     */
+    #outsideCalls(sym) {
+        const spec = this.ix.resolver.specs[sym.lang];
+        const typeId = spec?.stdInterface ? this.ix.resolver.enclosingType(sym.id)?.id : null;
+        if (typeId == null) return [];
+        const via = new Map(this.store.all("SELECT via FROM refs_unbound WHERE src_id = ? AND file_id = ? AND kind = 'inherit' AND recv_type = '~structural'", typeId, this.sym(typeId).file_id)
+            .filter(r => spec.stdInterface(r.via)?.has(sym.name)).map(r => [r.via, r.via.split('/').pop()]));
+        for (const bt of this.#supertypes(typeId)) via.set('#' + bt.id, bt.name);
+        if (!via.size) return [];
+        return this.store.all(`SELECT r.id, r.kind, r.line, r.col, 0.8 AS conf, 0 AS ncand, r.recv, NULL AS dst_id, r.via, f.path, f.is_test, src.qname AS src_qname, src.kind AS src_kind, src.start_line AS src_line
+            FROM refs_unbound r JOIN files f ON f.id = r.file_id LEFT JOIN symbols src ON src.id = r.src_id
+            WHERE r.name = ? AND r.kind = 'call' AND r.via IN (${[...via].map(() => '?').join(',')})`, sym.name, ...via.keys()).map(r => ({ ...r, via: via.get(r.via), outside: r.via }));
     }
 
     /**
@@ -316,7 +413,7 @@ export class CodeIntel {
         for (let depth = 0; depth < 8 && frontier.length && subs.length < 3000; depth++) {
             const next = [];
             for (const tid of frontier) {
-                for (const { src_id } of this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", tid)) {
+                for (const { src_id } of this.subtypes(tid)) {
                     if (seen.has(src_id)) continue;
                     seen.add(src_id);
                     subs.push(src_id);
@@ -408,8 +505,8 @@ export class CodeIntel {
         const trait = this.sym(sym.parent_id);
         if (trait?.kind !== 'trait') return [];
         const r = this.ix.resolver;
-        return this.store.all("SELECT s.id, s.file_id FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ? AND s.kind = 'method' AND f.lang = 'rust' AND s.bases LIKE ?", sym.name, `%"${trait.name}"%`)
-            .filter(m => m.id !== sym.id && r.resolveTypeName(trait.name, m.file_id)?.id === trait.id).map(m => m.id);
+        return this.store.all("SELECT s.id, s.file_id, s.bases FROM symbols s JOIN files f ON f.id = s.file_id WHERE s.name = ? AND s.kind = 'method' AND f.lang = 'rust' AND s.bases LIKE ?", sym.name, `%${trait.name}"%`)
+            .filter(m => m.id !== sym.id && JSON.parse(m.bases).some(b => (b === trait.name || b.endsWith('.' + trait.name)) && r.resolveTypeName(b, m.file_id)?.id === trait.id)).map(m => m.id);
     }
 
     /**
@@ -422,8 +519,7 @@ export class CodeIntel {
         let bases = [];
         try { bases = JSON.parse(sym.bases ?? '[]'); } catch { /* no trait */ }
         for (const b of Array.isArray(bases) ? bases : []) {
-            const name = String(b), lt = name.indexOf('<');
-            const trait = this.ix.resolver.resolveTypeName((lt < 0 ? name : name.slice(0, lt)).split('::').pop(), sym.file_id);
+            const trait = this.ix.resolver.resolveTypeName(b, sym.file_id);
             if (trait?.id == null || this.sym(trait.id)?.kind !== 'trait') continue;
             for (const m of this.store.all("SELECT id FROM symbols WHERE parent_id = ? AND name = ? AND kind = 'method'", trait.id, sym.name)) {
                 ids.add(m.id);
@@ -440,6 +536,17 @@ export class CodeIntel {
         return this.#supertypeMembers(sym).some(s => s.id === memberId);
     }
 
+    /**
+     * Can a call through this type run another type's method of the same name? Not through a struct
+     * another struct embeds (Go): the outer type's method shadows the embedded one, each call names
+     * one of the two. Through an interface, and through any supertype elsewhere, it can.
+     */
+    #dispatches(superSym) {
+        if (!superSym) return false;
+        const spec = this.ix.resolver.specs[this.ix.table.file(superSym.fileId)?.lang];
+        return !spec?.staticEmbedding || superSym.kind === 'interface';
+    }
+
     /** Members with the same name in subtypes (overrides/implementations), transitively. */
     #subtypeMembers(sym) {
         const t = this.ix.table, r = this.ix.resolver;
@@ -451,7 +558,8 @@ export class CodeIntel {
         for (let depth = 0; depth < 4 && frontier.length; depth++) {
             const next = [];
             for (const tid of frontier) {
-                const subs = this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", tid);
+                if (!this.#dispatches(t.sym(tid))) continue;
+                const subs = this.subtypes(tid);
                 for (const { src_id } of subs) {
                     if (seen.has(src_id)) continue;
                     seen.add(src_id);
@@ -483,7 +591,7 @@ export class CodeIntel {
             for (let depth = 0; depth < 4 && frontier.length; depth++) {
                 const next = [];
                 for (const tid of frontier) {
-                    for (const { src_id } of this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", tid)) {
+                    for (const { src_id } of this.subtypes(tid)) {
                         if (!family.has(src_id)) { family.add(src_id); next.push(src_id); }
                     }
                 }
@@ -532,15 +640,56 @@ export class CodeIntel {
             if (r.recv === 'super' && via.has(r.dst_id) && this.#isSupertypeMemberOf(r.dst_id, sym)) continue;
             out.push({ ...r, via: via.get(r.dst_id) ?? null, confidence: confidenceLabel(via.has(r.dst_id) ? r.conf * 0.8 : r.conf) });
         }
+        const through = family && sym.kind === 'method' ? this.#outsideCalls(sym).filter(r => (!kinds || kinds.includes(r.kind)) && (includeTests || !r.is_test) && r.conf >= minConf) : [];
+        if (through.length) {
+            for (const r of through) out.push({ ...r, confidence: confidenceLabel(r.conf * 0.8) });
+            out.sort((a, b) => a.is_test - b.is_test || (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
+        }
         const unbound = this.#unboundSameName(sym, ids, { includeTests });
         const unresolved = unbound.total;
         // where the other references with this name went (lets an agent rule them out without grepping)
-        const elsewhere = this.store.all(`SELECT d.qname, df.path, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
+        const elsewhere = this.store.all(`SELECT d.id, d.qname, d.kind, df.lang, df.path, d.start_line AS line, COUNT(*) AS n FROM refs r JOIN symbols d ON d.id = r.dst_id JOIN files df ON df.id = d.file_id
             JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id NOT IN (${ids.map(() => '?').join(',')})${includeTests ? '' : ' AND f.is_test = 0'}
             GROUP BY r.dst_id ORDER BY n DESC LIMIT 4`, sym.name, ...ids);
+        // …with where they are, so that a same-name use is told apart by its line, not searched for again
+        for (const e of elsewhere) {
+            e.sites = this.store.all(`SELECT DISTINCT f.path, r.line, f.is_test FROM refs r JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id = ?${includeTests ? '' : ' AND f.is_test = 0'}
+                ORDER BY f.is_test, f.path, r.line LIMIT 6`, sym.name, e.id);
+        }
+        const elsewhereTotal = this.store.get(`SELECT COUNT(*) AS n, COUNT(DISTINCT r.dst_id) AS d FROM refs r JOIN files f ON f.id = r.file_id
+            WHERE r.name = ? AND r.dst_id IS NOT NULL AND r.dst_id NOT IN (${ids.map(() => '?').join(',')})${includeTests ? '' : ' AND f.is_test = 0'}`, sym.name, ...ids);
         const groups = new Map();
         for (const r of out) (groups.get(r.path) ?? groups.set(r.path, []).get(r.path)).push(r);
-        return { sym, groups, total: out.length, unresolvedSameName: unresolved, unbound, elsewhere };
+        return { sym, groups, total: out.length, unresolvedSameName: unresolved, unbound, elsewhere, elsewhereTotal };
+    }
+
+    /**
+     * The calls of a symbol's name taken for calls of something outside the repository, those `res` lists apart: how many, and
+     * the ones a mistake is likeliest in, in files that use what declares the symbol.
+     */
+    outsideNamed(sym, res, { includeTests = true, max = 6 } = {}) {
+        const listed = new Set();
+        for (const [p, rows] of res?.groups ?? []) for (const r of rows) if (r.outside) listed.add(`${p}:${r.line}:${r.col}`);
+        const rows = this.store.all(`SELECT r.line, r.col, r.recv, f.path FROM refs_unbound r JOIN files f ON f.id = r.file_id
+            WHERE r.name = ? AND r.kind = 'call'${includeTests ? '' : ' AND f.is_test = 0'} ORDER BY f.is_test, f.path, r.line`, sym.name).filter(r => !listed.has(`${r.path}:${r.line}:${r.col}`));
+        return { n: rows.length, near: rows.length ? this.#likely(sym, [sym.id], rows).plausible.slice(0, max) : [] };
+    }
+
+    /** Where the name of a field, a constant or a type is written and the index binds nothing, in files that use what declares it. */
+    unreadNamed(sym, { includeTests = true } = {}) {
+        const marks = "('read','value','type','new','inherit','call')", tests = includeTests ? '' : ' AND f.is_test = 0';
+        const rows = this.store.all(`SELECT * FROM (SELECT r.line, r.recv, f.path, f.is_test FROM refs r JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.dst_id IS NULL AND r.kind IN ${marks}${tests}
+            UNION SELECT r.line, r.recv, f.path, f.is_test FROM refs_unbound r JOIN files f ON f.id = r.file_id WHERE r.name = ? AND r.kind IN ${marks}${tests}) ORDER BY is_test, path, line`, sym.name, sym.name)
+            .filter(r => !MEMBER.has(sym.kind) || r.recv != null);
+        return rows.length ? this.#likely(sym, [sym.id], rows).plausible : [];
+    }
+
+    /** Python's Protocol classes and TypeScript's interfaces: may a value of the type that declares `sym` be passed as the one that declares `other`, whose members it all has, without saying so? */
+    fitsShape(sym, other) {
+        const a = sym?.parent_id != null ? this.sym(sym.parent_id) : null, b = other?.parent_id != null ? this.sym(other.parent_id) : null;
+        if (!a || !b || a.id === b.id || !(a.lang === 'python' ? /(^|[".])Protocol\b/.test(b.bases ?? '') : ECMA.has(a.lang) && b.kind === 'interface')) return false;
+        const names = this.store.all('SELECT DISTINCT name FROM symbols WHERE parent_id = ?', b.id).map(r => r.name);
+        return names.length > 0 && names.every(n => this.store.get('SELECT 1 FROM symbols WHERE parent_id = ? AND name = ?', a.id, n) || (TYPE_KINDS.has(a.kind) && this.ix.resolver.membersOf({ id: a.id, name: a.name, fileId: a.file_id }, n).length));
     }
 
     /**
@@ -552,9 +701,17 @@ export class CodeIntel {
     #unboundSameName(sym, ids, { includeTests = true } = {}) {
         const rows = this.store.all(`SELECT r.line, r.recv, f.path FROM refs r JOIN files f ON f.id = r.file_id
             WHERE r.name = ? AND r.dst_id IS NULL AND r.kind IN ('call','new','decorator')${includeTests ? '' : ' AND f.is_test = 0'} ORDER BY f.is_test, f.path, r.line`, sym.name);
-        if (!rows.length) return { total: 0, plausible: [], typeNames: [] };
+        return rows.length ? this.#likely(sym, ids, rows) : { total: 0, plausible: [], typeNames: [] };
+    }
+
+    /** Which of these same-name uses may be uses of `sym`, by where they are (see #unboundSameName). */
+    #likely(sym, ids, rows) {
         const typeNames = new Set();
         const owner = sym.parent_id != null ? this.sym(sym.parent_id) : null;
+        // (a method declared outside its type: Go, Rust, C++)
+        if (!owner && sym.owner) typeNames.add(sym.owner.split('.').pop());
+        // the files that import the one it is in (in Go, its package): they can get a value of the type without naming it
+        const importers = new Set(this.store.all('SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ? OR (? = \'go\' AND i.target_dir = ?)', sym.file_id, sym.lang, path.posix.dirname(sym.path)).map(r => r.path));
         // a type is mentioned by its name; an anonymous class (`<anonymous>`) never is
         const named = (n) => n && !n.startsWith('<anonymous');
         if (owner && TYPE_KINDS.has(owner.kind)) {
@@ -571,9 +728,8 @@ export class CodeIntel {
         if (!typeNames.size) {
             // a free function: plausible where its file is imported, or next to it
             const dir = path.posix.dirname(sym.path);
-            const importers = new Set(this.store.all('SELECT DISTINCT f.path FROM imports i JOIN files f ON f.id = i.file_id WHERE i.target_file_id = ?', sym.file_id).map(r => r.path));
             const plausible = rows.filter(r => importers.has(r.path) || path.posix.dirname(r.path) === dir);
-            return { total: rows.length, plausible, typeNames: [] };
+            return { total: rows.length, plausible, rest: rows.filter(r => !plausible.includes(r)), typeNames: [] };
         }
         const names = [...typeNames];
         const wordRe = new RegExp(`\\b(${names.map(n => escapeRegExp(n)).join('|')})\\b`);
@@ -586,9 +742,10 @@ export class CodeIntel {
                 const lines = this.fileLines(r.path);
                 mentions.set(r.path, !!lines && lines.some(l => wordRe.test(l)));
             }
-            return mentions.get(r.path);
+            // (Go: a value of the package's type is had by importing the package, and seldom named)
+            return mentions.get(r.path) || (sym.lang === 'go' && importers.has(r.path));
         });
-        return { total: rows.length, plausible, typeNames: names };
+        return { total: rows.length, plausible, rest: rows.filter(r => !plausible.includes(r)), typeNames: names, byImport: plausible.some(r => mentions.get(r.path) === false) };
     }
 
     /** Names of the subtypes of a type (transitively) that inherit its member `name` without redeclaring it. */
@@ -599,7 +756,7 @@ export class CodeIntel {
         for (let depth = 0; depth < 4 && frontier.length && out.length < max; depth++) {
             const next = [];
             for (const tid of frontier) {
-                for (const { src_id } of this.store.all("SELECT DISTINCT src_id FROM refs WHERE dst_id = ? AND kind = 'inherit' AND src_id IS NOT NULL", tid)) {
+                for (const { src_id } of this.subtypes(tid)) {
                     if (seen.has(src_id)) continue;
                     seen.add(src_id);
                     if (this.#membersNamed(src_id, name).length) continue; // overrides it: its calls bind to its own member
@@ -686,7 +843,8 @@ export class CodeIntel {
 
     /** Members this method overrides/implements (up) and members overriding it (down). */
     methodFamily(sym) {
-        const load = (list) => list.map(x => this.sym(x.id)).filter(Boolean);
+        // one of each: a type can reach the same interface twice (embedded by name, and satisfied by its methods)
+        const load = (list) => [...new Set(list.map(x => x.id))].map(id => this.sym(id)).filter(Boolean);
         return { up: load(this.#supertypeMembers(sym)), down: load(this.#subtypeMembers(sym)) };
     }
 
@@ -760,15 +918,57 @@ export class CodeIntel {
         return [...agg.values()].sort((a, b) => b.score - a.score || b.together - a.together).slice(0, limit);
     }
 
-    /** Tests related to files by naming convention (foo.ts ↔ foo.test.ts / test_foo.py / foo_test.go). */
+    /**
+     * Callables that past commits changed together with the given ones (the history walk, src/index/history.mjs), the
+     * likeliest first: each commit they share counts, and counts less the more callables it changed. A ranking of
+     * where to look, not a rule: most of what it names was not part of any given change (asking for two shared
+     * commits halves what the first five find and makes them no likelier to be right).
+     */
+    coChangedSymbols(ids, { limit = 5 } = {}) {
+        const seeds = new Set(), asked = [];
+        for (const id of ids) {
+            const d = this.store.get(`SELECT d.id, d.path, d.qname FROM symbols s JOIN files f ON f.id = s.file_id JOIN hist_docs d ON d.path = f.path AND d.qname = s.qname WHERE s.id = ?`, id);
+            if (d) { seeds.add(d.id); asked.push(d); }
+        }
+        // a commit inside a function is also a commit of the function around it (the walk counts it for both): one that
+        // holds, or is held by, the one asked about did not change "with" it
+        const nested = (s) => asked.some(a => a.path === s.path && (s.qname.startsWith(`${a.qname}.`) || a.qname.startsWith(`${s.qname}.`)));
+        if (!seeds.size) return [];
+        const score = new Map();
+        const mine = new Set();
+        for (const doc of seeds) for (const r of this.store.all('SELECT c FROM hist_touch WHERE doc = ?', doc)) mine.add(r.c);
+        for (const c of mine) {
+            const docs = this.store.all('SELECT doc FROM hist_touch WHERE c = ?', c);
+            const w = 1 / Math.log2(1 + docs.length);
+            for (const { doc } of docs) {
+                if (seeds.has(doc)) continue;
+                const e = score.get(doc) ?? { doc, score: 0, together: 0 };
+                e.score += w; e.together++;
+                score.set(doc, e);
+            }
+        }
+        const out = [];
+        for (const e of [...score.values()].sort((a, b) => b.score - a.score || a.doc - b.doc)) {
+            const s = this.store.get(`SELECT s.id, s.qname, s.start_line, f.path, d.commits FROM hist_docs d JOIN files f ON f.path = d.path JOIN symbols s ON s.file_id = f.id AND s.qname = d.qname
+                WHERE d.id = ? ORDER BY s.start_line LIMIT 1`, e.doc);
+            if (!s || ids.includes(s.id) || nested(s)) continue;
+            out.push({ ...s, together: e.together });
+            if (out.length >= limit) break;
+        }
+        return out;
+    }
+
+    /** Tests related to files by naming convention (foo.ts ↔ foo.test.ts / test_foo.py / foo_test.go), in a language that can test them. */
     conventionTests(files) {
         const out = new Set();
         for (const f of files) {
             const base = path.posix.basename(f).replace(/\.[^.]+$/, '');
             const stem = base.replace(/\.(test|spec)$/, '');
-            const rows = this.store.all(`SELECT path FROM files WHERE is_test = 1 AND (path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ?)`,
+            const lang = this.store.get('SELECT lang FROM files WHERE path = ?', f)?.lang;
+            const rows = this.store.all(`SELECT path, lang FROM files WHERE is_test = 1 AND (path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ? OR path LIKE ?)`,
                 `%/${stem}.test.%`, `%/${stem}.spec.%`, `%test_${stem}.%`, `%/${stem}_test.%`, `%/${stem}Test.%`);
-            for (const r of rows) out.add(r.path);
+            // the same component ported to another language has a test of the same name
+            for (const r of rows) if (!lang || r.lang === lang || (familyOf(lang) && familyOf(r.lang) === familyOf(lang))) out.add(r.path);
         }
         return [...out];
     }

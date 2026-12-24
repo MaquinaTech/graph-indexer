@@ -5,7 +5,7 @@
  * Python repositories without third-party dependencies run their tests offline.
  */
 import path from 'node:path';
-import { WORK } from './lib.mjs';
+import { WORK, GI_ROOT, readJson } from './lib.mjs';
 
 // the virtualenv of the B5 repositories that need packages the main grading one does not have
 // (dask, mypy's and pylint's test requirements): wheels only, installed offline in the sandbox
@@ -37,6 +37,26 @@ export const REPOS = {
         fetch: `git clone --depth 1 --branch v2.8.4 https://github.com/caddyserver/caddy.git ${path.join(WORK, 'go', 'caddy')} && (cd ${path.join(WORK, 'go', 'caddy')} && go mod download) && (cd bench/oracle-go && go build -o ${path.join(WORK, 'oracle-go')} .)`,
         language: 'go',
         testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module, `go vet ./...` also compiles the tests, and `go test ./modules/caddyhttp/...` runs the tests of one directory tree.',
+    },
+    // Go repositories no resolution rule was written against (the held-out half of the Go work):
+    // generated questions and refactors, graded by the Go type checker like caddy's
+    fzf: {
+        source: path.join(WORK, 'repos-held-go', 'fzf'),
+        fetch: `git clone https://github.com/junegunn/fzf.git ${path.join(WORK, 'repos-held-go', 'fzf')} && (cd ${path.join(WORK, 'repos-held-go', 'fzf')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
+    },
+    cobra: {
+        source: path.join(WORK, 'repos-held-go', 'cobra'),
+        fetch: `git clone https://github.com/spf13/cobra.git ${path.join(WORK, 'repos-held-go', 'cobra')} && (cd ${path.join(WORK, 'repos-held-go', 'cobra')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
+    },
+    raft: {
+        source: path.join(WORK, 'repos-held-go', 'raft'),
+        fetch: `git clone https://github.com/hashicorp/raft.git ${path.join(WORK, 'repos-held-go', 'raft')} && (cd ${path.join(WORK, 'repos-held-go', 'raft')} && go mod download)`,
+        language: 'go',
+        testHint: 'Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.',
     },
     // a product monorepo (NestJS server, React front, shared package), not a library; graded with
     // its own TypeScript program: GI_TSCONFIG=bench/agentic/tsconfig/twenty.json
@@ -151,7 +171,12 @@ export const REPOS = {
         srcPrefix: 'haystack/',
         testRe: '^test/',
         testHint: 'from the repository root, `pytest test/core/pipeline/test_pipeline.py` runs one test file (pytest, pytest-asyncio and the core dependencies are installed; torch, transformers and the converters\' libraries are not).',
-    },    // zvec-grep's SWE-QA questions (tasks/swe-qa-zvec.json, mine-swe-qa.mjs): questions only, no tests run
+    },
+    // the arena's (bench/arena/repos.json): questions only (tasks/qa-arena.json, gen-qa-judge.mjs)
+    ...Object.fromEntries(readJson(path.join(GI_ROOT, 'bench', 'arena', 'repos.json')).repositories.map(r => [r.name, {
+        source: path.join(WORK, 'arena', 'repos', r.name), fetch: 'node bench/arena/arena.mjs fetch', language: r.language,
+    }])),
+    // zvec-grep's SWE-QA questions (tasks/swe-qa-zvec.json, mine-swe-qa.mjs): questions only, no tests run
     ...Object.fromEntries([
         ['reflex', 'reflex-dev/reflex'], ['sqlfluff', 'sqlfluff/sqlfluff'], ['conan', 'conan-io/conan'], ['pylint', 'pylint-dev/pylint'],
         ['sympy', 'sympy/sympy'], ['xarray', 'pydata/xarray'], ['astropy', 'astropy/astropy'], ['matplotlib', 'matplotlib/matplotlib'],

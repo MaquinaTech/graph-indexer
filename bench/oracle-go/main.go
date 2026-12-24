@@ -18,6 +18,15 @@
 //	impls     for an interface, the module's named types that implement it, directly or through a
 //	          pointer ("rel:line" of the name, and their declarations as spans).
 //
+//	oracle-go -dir <module> -mode calls
+//
+// Prints every call written `x.name(…)` in the files the default build type-checked, with what the
+// checker binds `name` to (bench/eval-calls-go.mjs): JSON {"files":[…],"calls":[…]}, each call with
+// its position (the selected name, 1-based column), kind ("method", "field" for a function-typed
+// field, "func" for a package-qualified function, "type" for a conversion), "target" ("rel:line" of
+// the declaration when it is in the module, empty when it is not), "pkg" (the package that declares
+// it) and "iface" (the method belongs to an interface).
+//
 //	oracle-go -dir <module> -mode typecheck
 //
 // Prints every type error of the module's packages, tests included, as "rel:line: message" and
@@ -104,6 +113,8 @@ func main() {
 		os.Exit(apply(root, *specFile))
 	case "refs":
 		refs(root)
+	case "calls":
+		calls(root)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown mode", *mode)
 		os.Exit(2)
@@ -379,6 +390,126 @@ func refs(root string) {
 		out[i] = a
 	}
 	json.NewEncoder(os.Stdout).Encode(map[string]any{"files": sorted(files), "answers": out})
+}
+
+type callSite struct {
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	Col    int    `json:"col"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+	Pkg    string `json:"pkg"`
+	Iface  bool   `json:"iface"`
+	Recv   string `json:"recv,omitempty"`
+}
+
+// calls lists every selector call of the module with the declaration the checker binds it to.
+func calls(root string) {
+	pkgs := load(root)
+	files := map[string]bool{}
+	seen := map[string]bool{}
+	out := []callSite{}
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		if p.TypesInfo == nil || len(p.GoFiles) == 0 || !inside(root, p.GoFiles[0]) {
+			return
+		}
+		fset := p.Fset
+		rel := func(pos token.Pos) (string, int, int) {
+			ps := fset.Position(pos)
+			r, err := filepath.Rel(root, ps.Filename)
+			if err != nil || strings.HasPrefix(r, "../") {
+				return "", 0, 0
+			}
+			return filepath.ToSlash(r), ps.Line, ps.Column
+		}
+		for _, f := range p.CompiledGoFiles {
+			if r, err := filepath.Rel(root, f); err == nil {
+				files[filepath.ToSlash(r)] = true
+			}
+		}
+		for _, file := range p.Syntax {
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				fun := ast.Unparen(call.Fun)
+				// an explicit instantiation: x.name[T](…)
+				switch ix := fun.(type) {
+				case *ast.IndexExpr:
+					fun = ast.Unparen(ix.X)
+				case *ast.IndexListExpr:
+					fun = ast.Unparen(ix.X)
+				}
+				sel, ok := fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				path, line, col := rel(sel.Sel.Pos())
+				if path == "" {
+					return true
+				}
+				k := fmt.Sprintf("%s:%d:%d", path, line, col)
+				if seen[k] {
+					return true
+				}
+				seen[k] = true
+				obj := p.TypesInfo.Uses[sel.Sel]
+				c := callSite{Path: path, Line: line, Col: col, Name: sel.Sel.Name}
+				if obj == nil {
+					c.Kind = "unknown"
+					out = append(out, c)
+					return true
+				}
+				if s := p.TypesInfo.Selections[sel]; s != nil {
+					c.Recv = types.TypeString(s.Recv(), func(q *types.Package) string { return q.Name() })
+					if s.Kind() == types.FieldVal {
+						c.Kind = "field"
+					} else {
+						c.Kind = "method"
+						if fn, ok := obj.(*types.Func); ok {
+							obj = fn.Origin()
+							if sig, ok := fn.Type().(*types.Signature); ok && sig.Recv() != nil {
+								c.Iface = types.IsInterface(sig.Recv().Type())
+							}
+						}
+					}
+				} else if _, ok := obj.(*types.TypeName); ok {
+					c.Kind = "type"
+				} else {
+					c.Kind = "func"
+					if fn, ok := obj.(*types.Func); ok {
+						obj = fn.Origin()
+					}
+				}
+				if v, ok := obj.(*types.Var); ok {
+					obj = v.Origin()
+				}
+				if obj.Pkg() != nil {
+					c.Pkg = obj.Pkg().Path()
+				}
+				if obj.Pos().IsValid() {
+					if tp, tl, _ := rel(obj.Pos()); tp != "" {
+						c.Target = fmt.Sprintf("%s:%d", tp, tl)
+					}
+				}
+				out = append(out, c)
+				return true
+			})
+		}
+	})
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Col < b.Col
+	})
+	json.NewEncoder(os.Stdout).Encode(map[string]any{"files": sorted(files), "calls": out})
 }
 
 func sorted(set map[string]bool) []string {

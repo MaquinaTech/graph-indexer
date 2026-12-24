@@ -1,0 +1,616 @@
+[
+  {
+    "id": "qa-raft-h1-calls-01",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "Find every place in the repository where the method `Raft.Shutdown` (declared in `api.go`, line 1060) is called — including calls in _test.go files. Methods of other types in the codebase share the name `Shutdown`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "integ_test.go",
+          "line": 52
+        },
+        {
+          "path": "raft.go",
+          "line": 842
+        },
+        {
+          "path": "raft_test.go",
+          "line": 60
+        },
+        {
+          "path": "raft_test.go",
+          "line": 180
+        },
+        {
+          "path": "raft_test.go",
+          "line": 997
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1073
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1155
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1244
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1335
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1441
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1487
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1499
+        },
+        {
+          "path": "raft_test.go",
+          "line": 2979
+        },
+        {
+          "path": "raft_test.go",
+          "line": 2991
+        },
+        {
+          "path": "raft_test.go",
+          "line": 3298
+        },
+        {
+          "path": "raft_test.go",
+          "line": 3319
+        },
+        {
+          "path": "testing.go",
+          "line": 300
+        },
+        {
+          "path": "fuzzy/cluster.go",
+          "line": 182,
+          "optional": true
+        },
+        {
+          "path": "fuzzy/membership_test.go",
+          "line": 96,
+          "optional": true
+        },
+        {
+          "path": "fuzzy/membership_test.go",
+          "line": 122,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 22,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 28,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 162,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 168,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 30,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 46,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 51,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 174,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 181,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 192,
+          "optional": true
+        }
+      ]
+    },
+    "meta": {
+      "target": "Raft.Shutdown",
+      "path": "api.go",
+      "line": 1060,
+      "grepCallLines": 34,
+      "sameNameNoise": 17,
+      "testCalls": 15
+    }
+  },
+  {
+    "id": "qa-raft-h1-calls-02",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "Find every place in the repository where the method `Raft.State` (declared in `api.go`, line 1150) is called — including calls in _test.go files. Methods of other types in the codebase share the name `State`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "integ_test.go",
+          "line": 133
+        },
+        {
+          "path": "integ_test.go",
+          "line": 147
+        },
+        {
+          "path": "raft_test.go",
+          "line": 314
+        },
+        {
+          "path": "raft_test.go",
+          "line": 776
+        },
+        {
+          "path": "raft_test.go",
+          "line": 827
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1965
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1966
+        },
+        {
+          "path": "testing.go",
+          "line": 398
+        },
+        {
+          "path": "fuzzy/cluster.go",
+          "line": 135,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/utils/test_utils.go",
+          "line": 22,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/utils/test_utils.go",
+          "line": 26,
+          "optional": true
+        }
+      ]
+    },
+    "meta": {
+      "target": "Raft.State",
+      "path": "api.go",
+      "line": 1150,
+      "grepCallLines": 11,
+      "sameNameNoise": 3,
+      "testCalls": 7
+    }
+  },
+  {
+    "id": "qa-raft-h1-calls-03",
+    "family": "qa",
+    "kind": "call-sites",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "Find every place in the repository where the method `Raft.AddVoter` (declared in `api.go`, line 994) is called — including calls in _test.go files. Methods of other types in the codebase share the name `AddVoter`; calls to those must not be listed.",
+    "answerFormat": "One call site per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the method name of the call. Nothing else.",
+    "gold": {
+      "type": "lines",
+      "tolerance": 1,
+      "items": [
+        {
+          "path": "integ_test.go",
+          "line": 265
+        },
+        {
+          "path": "integ_test.go",
+          "line": 329
+        },
+        {
+          "path": "integ_test.go",
+          "line": 395
+        },
+        {
+          "path": "integ_test.go",
+          "line": 521
+        },
+        {
+          "path": "raft_test.go",
+          "line": 43
+        },
+        {
+          "path": "raft_test.go",
+          "line": 276
+        },
+        {
+          "path": "raft_test.go",
+          "line": 606
+        },
+        {
+          "path": "raft_test.go",
+          "line": 655
+        },
+        {
+          "path": "raft_test.go",
+          "line": 660
+        },
+        {
+          "path": "raft_test.go",
+          "line": 900
+        },
+        {
+          "path": "raft_test.go",
+          "line": 1948
+        },
+        {
+          "path": "raft_test.go",
+          "line": 2307
+        },
+        {
+          "path": "raft_test.go",
+          "line": 2496
+        },
+        {
+          "path": "raft_test.go",
+          "line": 2782
+        },
+        {
+          "path": "raft_test.go",
+          "line": 3242
+        },
+        {
+          "path": "fuzzy/cluster.go",
+          "line": 101,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 97,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 131,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 236,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/prevote_test.go",
+          "line": 270,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 108,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 145,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 249,
+          "optional": true
+        },
+        {
+          "path": "raft-compat/rolling_upgrade_test.go",
+          "line": 284,
+          "optional": true
+        }
+      ]
+    },
+    "meta": {
+      "target": "Raft.AddVoter",
+      "path": "api.go",
+      "line": 994,
+      "grepCallLines": 24,
+      "sameNameNoise": 9,
+      "testCalls": 15
+    }
+  },
+  {
+    "id": "qa-raft-h1-callers-01",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "I plan to change the behaviour of the method `raftState.getLastLog` (declared in `state.go`, line 97). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "api.go",
+          "start": 1208,
+          "end": 1266,
+          "name": "Raft.Stats",
+          "level": 1
+        },
+        {
+          "path": "raft.go",
+          "start": 1458,
+          "end": 1603,
+          "name": "Raft.appendEntries",
+          "level": 1
+        },
+        {
+          "path": "replication.go",
+          "start": 137,
+          "end": 197,
+          "name": "Raft.replicate",
+          "level": 1
+        },
+        {
+          "path": "replication.go",
+          "start": 446,
+          "end": 508,
+          "name": "Raft.pipelineReplicate",
+          "level": 1
+        },
+        {
+          "path": "snapshot.go",
+          "start": 253,
+          "end": 260,
+          "name": "Raft.compactLogs",
+          "level": 1
+        },
+        {
+          "path": "raft.go",
+          "start": 1408,
+          "end": 1431,
+          "name": "Raft.processRPC",
+          "level": 2
+        },
+        {
+          "path": "raft.go",
+          "start": 1436,
+          "end": 1454,
+          "name": "Raft.processHeartbeat",
+          "level": 2
+        },
+        {
+          "path": "raft.go",
+          "start": 583,
+          "end": 646,
+          "name": "Raft.startStopReplication",
+          "level": 2
+        },
+        {
+          "path": "raft.go",
+          "start": 1837,
+          "end": 1976,
+          "name": "Raft.installSnapshot",
+          "level": 2
+        },
+        {
+          "path": "snapshot.go",
+          "start": 126,
+          "end": 212,
+          "name": "Raft.takeSnapshot",
+          "level": 2
+        }
+      ]
+    },
+    "meta": {
+      "target": "raftState.getLastLog",
+      "path": "state.go",
+      "line": 97,
+      "level1": 5,
+      "total": 10
+    }
+  },
+  {
+    "id": "qa-raft-h1-callers-02",
+    "family": "qa",
+    "kind": "callers-2",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "I plan to change the behaviour of the method `commitment.match` (declared in `commitment.go`, line 77). List every function or method in the repository that calls it directly, plus every function or method that calls one of those direct callers (two levels up the call chain). Exclude _test.go files.",
+    "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "raft.go",
+          "start": 1245,
+          "end": 1287,
+          "name": "Raft.dispatchLogs",
+          "level": 1
+        },
+        {
+          "path": "replication.go",
+          "start": 299,
+          "end": 383,
+          "name": "Raft.sendLatestSnapshot",
+          "level": 1
+        },
+        {
+          "path": "replication.go",
+          "start": 655,
+          "end": 665,
+          "name": "updateLastAppended",
+          "level": 1
+        },
+        {
+          "path": "raft.go",
+          "start": 469,
+          "end": 577,
+          "name": "Raft.runLeader",
+          "level": 2
+        },
+        {
+          "path": "raft.go",
+          "start": 668,
+          "end": 962,
+          "name": "Raft.leaderLoop",
+          "level": 2
+        },
+        {
+          "path": "raft.go",
+          "start": 1204,
+          "end": 1241,
+          "name": "Raft.appendConfigurationEntry",
+          "level": 2
+        },
+        {
+          "path": "replication.go",
+          "start": 202,
+          "end": 295,
+          "name": "Raft.replicateTo",
+          "level": 2
+        },
+        {
+          "path": "replication.go",
+          "start": 534,
+          "end": 567,
+          "name": "Raft.pipelineDecode",
+          "level": 2
+        }
+      ]
+    },
+    "meta": {
+      "target": "commitment.match",
+      "path": "commitment.go",
+      "line": 77,
+      "level1": 3,
+      "total": 8
+    }
+  },
+  {
+    "id": "qa-raft-h1-impls-01",
+    "family": "qa",
+    "kind": "implementations",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "List every named type in the repository (excluding _test.go files) that implements the interface `WithRPCHeader` declared in `commands.go`, line 21 — with value or pointer receivers, including methods promoted from embedded types.",
+    "answerFormat": "One type per line as `path:LINE`, where LINE is the line of the type declaration. Nothing else.",
+    "gold": {
+      "type": "spans",
+      "items": [
+        {
+          "path": "commands.go",
+          "start": 103,
+          "end": 116,
+          "name": "RequestVoteResponse"
+        },
+        {
+          "path": "commands.go",
+          "start": 125,
+          "end": 134,
+          "name": "RequestPreVoteRequest"
+        },
+        {
+          "path": "commands.go",
+          "start": 142,
+          "end": 150,
+          "name": "RequestPreVoteResponse"
+        },
+        {
+          "path": "commands.go",
+          "start": 159,
+          "end": 183,
+          "name": "InstallSnapshotRequest"
+        },
+        {
+          "path": "commands.go",
+          "start": 192,
+          "end": 197,
+          "name": "InstallSnapshotResponse"
+        },
+        {
+          "path": "commands.go",
+          "start": 206,
+          "end": 208,
+          "name": "TimeoutNowRequest"
+        },
+        {
+          "path": "commands.go",
+          "start": 216,
+          "end": 218,
+          "name": "TimeoutNowResponse"
+        },
+        {
+          "path": "commands.go",
+          "start": 27,
+          "end": 45,
+          "name": "AppendEntriesRequest"
+        },
+        {
+          "path": "commands.go",
+          "start": 54,
+          "end": 69,
+          "name": "AppendEntriesResponse"
+        },
+        {
+          "path": "commands.go",
+          "start": 78,
+          "end": 95,
+          "name": "RequestVoteRequest"
+        },
+        {
+          "path": "raft.go",
+          "start": 1985,
+          "end": 1988,
+          "name": "voteResult"
+        },
+        {
+          "path": "raft.go",
+          "start": 1990,
+          "end": 1993,
+          "name": "preVoteResult"
+        }
+      ]
+    },
+    "meta": {
+      "target": "WithRPCHeader",
+      "path": "commands.go",
+      "line": 21,
+      "total": 12
+    }
+  }
+]

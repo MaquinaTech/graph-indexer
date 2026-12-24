@@ -117,7 +117,7 @@ function classModels(intel) {
         if (seen.has(c.id)) return false;
         seen.add(c.id);
         // a base from django or a library of models (auth's users, treebeard, mptt, polymorphic …)
-        let v = c.lang === 'python' && bases(c).some(b => (/^(models\.)?Model$/.test(String(b).trim()) || EXTERNAL_MODEL_BASES.test(String(b).trim())) && /\bmodels\b|django|treebeard|mptt|polymorphic/.test(bodyOrHead(c)));
+        let v = c.lang === 'python' && bases(c).some(b => (/(?:^|\.)Model$/.test(String(b).trim()) || EXTERNAL_MODEL_BASES.test(String(b).trim())) && /\bmodels\b|django|treebeard|mptt|polymorphic/.test(bodyOrHead(c)));
         if (!v) for (const b of basesOf.get(c.id) ?? []) { const bc = byId.get(b); if (bc && isDjango(bc, seen)) { v = true; break; } }
         djangoMemo.set(c.id, v);
         return v;
@@ -154,7 +154,7 @@ function classModels(intel) {
             const lines = intel.fileLines(c.path) ?? [];
             let top = c.start_line - 1; // the decorators: the lines above the class up to the previous statement
             while (top > 0 && top > c.start_line - 150) {
-                const l = lines[top - 1].trim();
+                const l = (lines[top - 1] ?? '').trim();
                 if (/;$/.test(l) || /^(import|export|class|const|let|var|function|interface|type)\b/.test(l) || l === '}') break;
                 top--;
             }

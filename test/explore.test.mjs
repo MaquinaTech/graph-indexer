@@ -57,7 +57,7 @@ test('a task in words: the relevant code, its callers, what it uses and the test
     assert.match(text, /^Exploring "where are expired tokens rejected": \d+ definitions? shown/);
     assert.match(text, /## 1\. validateExpiry — function, exported · src\/token\.ts:9-11/);
     assert.match(text, /10\s+return claims\.exp > now\(\);/, 'its code, with line numbers');
-    assert.match(text, /called by \(1\): Session\.open src\/session\.ts:5/);
+    assert.match(text, /called by \(1 caller; 1 more in tests, below\): Session\.open src\/session\.ts:5/);
     assert.match(text, /Defined elsewhere \(used by the code above\):\n(?: {2}.*\n)* {2}now {2}src\/clock\.ts:1/);
     assert.match(text, /Tests \(1 file\): .*src\/token\.test\.ts/);
     assert.match(text, /run: npx vitest run src\/token\.test\.ts/);

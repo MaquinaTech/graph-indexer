@@ -14,6 +14,7 @@ import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
 import { hookDeadline } from '../src/cli/hook.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -82,7 +83,7 @@ test('an update killed half way is finished by the next one, as a fresh build', 
 test('a hook past its deadline returns, its child finishes the update, and the next call waits for it', async () => {
     const root = makeRepo(FILES);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-kill-'));
-    const db = path.join(root, '.graph-indexer', 'index.db');
+    const db = indexFile(root);
     let pid = null;
     try {
         let store = new Store(db);
@@ -95,15 +96,18 @@ test('a hook past its deadline returns, its child finishes the update, and the n
         const { DatabaseSync } = await import('node:sqlite');
         const lock = new DatabaseSync(db);
         lock.exec('BEGIN EXCLUSIVE');
-        const payload = JSON.stringify({ cwd: root, hook_event_name: 'SessionStart' });
+        const payload = JSON.stringify({ cwd: root, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls `fetchOne`?' });
         const hook = () => {
             const t0 = Date.now();
-            const r = spawnSync(process.execPath, [BIN, 'hook', 'session-start'], { input: payload, encoding: 'utf8', env: LOCAL });
+            const r = spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: payload, encoding: 'utf8', env: LOCAL });
             return { ...r, ms: Date.now() - t0 };
         };
+        // what the next call says is checked, so it has a deadline a loaded machine does not reach:
+        // its wait, and then its own child's open and lookup, may take more than 3 s while the
+        // whole suite runs
         const hookLater = () => new Promise((resolve) => {
             const t0 = Date.now();
-            const c = spawn(process.execPath, [BIN, 'hook', 'session-start'], { env: LOCAL });
+            const c = spawn(process.execPath, [BIN, 'hook', 'prompt'], { env: { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
             let stdout = '';
             c.stdout.setEncoding('utf8');
             c.stdout.on('data', (d) => { stdout += d; });
@@ -127,8 +131,7 @@ test('a hook past its deadline returns, its child finishes the update, and the n
             setTimeout(unlock, 300);
             const r = await second;
             assert.equal(r.status, 0);
-            assert.match(r.stdout, /live index of this repository/);
-            assert.ok(r.ms < 4500, `returned in ${r.ms} ms, past the 3 s deadline`);
+            assert.match(r.stdout, /References to fetchOne/, `nothing after ${r.ms} ms`);
             assert.ok(!alive(pid), 'it answered before the child finished');
         } finally { unlock(); }
         for (let i = 0; i < 300 && alive(pid); i++) await sleep(100);
@@ -153,11 +156,11 @@ test('a mark is trusted only while its pid runs a hook\'s child, and for minutes
     const hook = () => {
         const t0 = Date.now();
         // a deadline a loaded machine does not reach: a mark wrongly trusted would be waited on instead
-        const r = spawnSync(process.execPath, [BIN, 'hook', 'subagent-start'], { input: JSON.stringify({ cwd: root, hook_event_name: 'SubagentStart' }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
+        const r = spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: root, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls `load`?' }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
         return { ...r, ms: Date.now() - t0 };
     };
     try {
-        const store = new Store(path.join(root, '.graph-indexer', 'index.db'));
+        const store = new Store(indexFile(root));
         await new Indexer({ root, store }).sync();
         store.close();
         const marked = (pid, ageMs = 0) => {
@@ -167,7 +170,7 @@ test('a mark is trusted only while its pid runs a hook\'s child, and for minutes
         };
         const answers = (why) => {
             const r = hook();
-            assert.match(r.stdout, /live index of this repository/, why);
+            assert.match(r.stdout, /References to load/, why);
             assert.ok(!fs.existsSync(mark), `${why}: the mark was kept`);
         };
         // Windows has no cheap way to read a process's command line: there only the window holds

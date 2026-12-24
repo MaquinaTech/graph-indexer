@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { dataDir } from '../util/paths.mjs';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const INPUTS = ['parse', 'index', 'search/tokenize.mjs', 'store/db.mjs', '../vendor/grammars/manifest.json'];
@@ -27,4 +28,23 @@ export function indexFingerprint() {
     };
     for (const i of INPUTS) add(path.join(SRC, i));
     return (cached = h.digest('hex').slice(0, 16));
+}
+
+/**
+ * The index of a repository, a file for each fingerprint: two versions in use on one repository (an editor left open over an
+ * update, a hook that runs another version) each keep their own instead of emptying the other's in turn.
+ */
+export const indexFile = (root) => path.join(dataDir(root), `index-${indexFingerprint().slice(0, 8)}.db`);
+
+const UNUSED_MS = 7 * 86_400_000;
+/** Remove the indexes of other versions that nothing has written for a week. */
+export function dropUnusedIndexes(root) {
+    const dir = dataDir(root), mine = path.basename(indexFile(root));
+    let names; try { names = fs.readdirSync(dir); } catch { return; }
+    for (const name of names) {
+        if (!/^index(-[0-9a-f]{8})?\.db$/.test(name) || name === mine) continue;
+        const parts = ['', '-wal', '-shm', '-lock'].map(s => path.join(dir, name + s));
+        const last = Math.max(...parts.map(p => fs.lstatSync(p, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+        if (Date.now() - last > UNUSED_MS) for (const p of parts) { try { fs.unlinkSync(p); } catch { /* none, or still open */ } }
+    }
 }

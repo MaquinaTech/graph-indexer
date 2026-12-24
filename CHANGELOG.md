@@ -7,7 +7,6 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 ## [Unreleased]
 
 ### Added
-
 - **`hook prompt`, for Claude Code's `UserPromptSubmit` (opt-in).** Before the agent's first turn,
   it adds the answers graph-indexer's own tools give for the code a request names, so a "who calls
   X" question starts from them instead of a search (#7).
@@ -38,36 +37,150 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
     the names looked up, the lone capitalized words or acronyms it left out that a definition
     carries (`Router`, `TIMEOUT`), the length of the context, who answered and its own time; never
     the prompt. It counts what leaving such words out costs.
-  - `init --hooks` does not add it; the README shows the entry for `.claude/settings.json`.
+  - `init` does not add it; the README shows the entry for `.claude/settings.json`.
 - **`GRAPH_INDEXER_HOOK_DEADLINE_MS`** sets every hook's deadline, in milliseconds, for a machine
   too slow for the default (3 s, 4 s after a tool); keep it under the hook's `timeout` in the host's
   settings. A call past its deadline says nothing, so the tests that check what a hook says set a
   long one, and only the deadline's own tests keep the default.
 
 ### Fixed
-
 - **A hook could run past its deadline.** Without a resident, it opened and synced the index on its
   own thread, synchronous work that also waits on SQLite's lock while another process writes, so
   the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
-  hook at 10 s. The index is now opened by a child process, and the hook returns at its deadline
-  while the child goes on: detached, it finishes its update in the background and its late answer
-  is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
+  hook at 10 s. The hooks that open the index (`post-tool`, `prompt`) now do it in a child process,
+  and return at their deadline while the child goes on: detached, it finishes its update in the
+  background and its late answer is dropped. Stopping it would leave the whole repository to resolve again at the next open, a
   pass that on a large repository the next deadline would stop too, so without a resident the
-  index would never catch up. Until it is done, other hooks start no second update: they wait for
-  it, within their own deadline, and answer from the index it brought up to date. The child takes
+  index would never catch up. Until it is done, no other hook starts a second update: those that
+  open the index wait for it, within their own deadline, and answer from the index it brought up
+  to date. The child takes
   its mark (`.graph-indexer/hook-child.pid`) down when it exits, and a mark is trusted only while
   its pid still runs the hook's child (checked on Linux and macOS) and for 2 minutes at most, so a
   pid the system reused does not keep the hooks quiet.
-- **On Windows, a hook without a resident answered nothing.** Its detached child has no console,
-  and Windows made one for each git call it ran: on windows-latest, 8 calls took 2 s instead of
-  0.4 s, the first hook met its deadline, and the hooks after it found that child still finishing.
-  git is now always run with `windowsHide`, which also keeps a console window from flashing up.
-- **An update stopped half way had the whole repository resolved again at every open.** The run
-  that resolved what the stopped one left did not take down its mark (`resolve_pending`) when no
-  file had changed since, so each new process (a hook, the CLI) resolved everything once more.
-- **A query naming a function as a call (`render()`) did not take it as an identifier.** The
-  closing parenthesis was stripped before the shape `foo()` was tested, so `explore` did not centre
-  on the function. No query of the search benchmark is written that way.
+
+---
+
+## [3.3.1] — Unreleased
+
+### Changed
+- **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
+  MCP server, the hooks and the sub-agent, with graph-indexer itself inside: nothing is downloaded when it starts. Until now it
+  installed the sub-agent and a `setup` skill that asked to connect the server. It is built by
+  `integrations/claude-code/build.mjs` and published in the same folder of the branch `claude-plugin`; `integrations/claude-code-local` is gone.
+- The plugin does not read the session's transcript to know whether Claude did more than look: a hook in the background
+  (`hook acted`) notes it. It works in git repositories only, and does nothing in the other folders Claude Code is opened in. What `init` installs is as it was.
+
+### Fixed
+- The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
+
+---
+
+## [3.3.0] — 2026-12-23
+
+The largest release since 3.0: answers checked against the compilers of five languages, a way to look at what the index knows, a check of
+each pull request, and one index file per version. Upgrading needs nothing: the index is built again by itself, once.
+
+Asked where 2,250 random symbols are used, in ten repositories never used to build it, its list is exactly right 92.8 % of the times, with the compiler as judge; that of the best of the other five
+code indexes measured, 67.1 %. Serena, which asks the language servers for each answer, gets 94.6 %, and the same as graph-indexer on functions, methods and types
+([the arena](docs/BENCHMARKS.md#the-arena-of-2026-12-23-seven-tools-ten-repositories)). On fifteen repositories that were used to build it, 3.2.1 was exactly right for 88.2 % of functions,
+methods and types and 52.7 % of constants and fields; 3.3.0, for 94.3 % and 90.3 %.
+
+### Added
+- **See what the index knows.** `graph-indexer viz [symbol]` opens a local page (127.0.0.1 only, a random token in the URL, GET only,
+  closes after 30 idle minutes; nothing leaves the machine) with four views: *Atlas*, the repository as a map of files and the
+  references that cross them; *Reveal*, what grep returns for a name next to what the index binds to that one definition, with
+  the uses it cannot be sure of apart; *Ripple*, what a change to a symbol reaches (callers by distance, overrides, subclasses,
+  tests); *Check*, what uncommitted edits left behind. They are drawn on the GPU (WebGL2), at 60 frames a second with 20,000 files
+  on an Apple M2, and in plain 2D where there is no WebGL2. `--out file.html` writes the page as one self-contained file. No
+  new dependency.
+- **MCP Apps.** In clients that show apps (the `io.modelcontextprotocol/ui` extension: Claude, VS Code, ChatGPT, Goose),
+  `find_references`, `call_graph`, `change_impact` and `check_changes` show the same views next to their answer. The text the model
+  reads does not change, so it costs no tokens.
+- **Mermaid and JSON.** `--format mermaid|json` on `refs`, `callgraph`, `impact` and `check`: a chart to paste into an issue or a pull
+  request, or the view's data. `impact` also takes symbols as plain arguments.
+- **A GitHub Action** (`uses: MaquinaTech/graph-indexer@v3`): on each pull request, one comment, kept up to date, with what the change
+  breaks or should be reviewed, who depends on the changed files and which tests cover them. It reports only the pull request's own
+  change, needs no secret, writes the job summary where it cannot comment (forks), says what it left out of a very large one, and
+  `fail-on: breaks` can fail the job. Names from the repository are quoted inert.
+- **A reminder at the end of each change.** When Claude Code is about to finish a session that changed code, a hook asks it, once, to
+  go over the change as a maintainer would: the request, sentence by sentence, and the tests, documents, translations, changelogs
+  and configuration that go with it. `init` installs it (`--no-hooks` leaves it out). Its words are fixed, and nothing of the index
+  is in them. With Sonnet 5.6, on 102 real commits of 17 unseen repositories, they settled 54 % of what a maintainer would still ask
+  for, at 1.17 times the cost; followed by what the history and the index point to, 47 %
+  ([the whole result](docs/AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)).
+- **Uses that were not followed before.** In TypeScript and JavaScript, Python, Go, Java and Rust: constants, variables and fields; functions
+  handed over as values; every name of a declaration (`const A = 1, B = 2`, patterns, `X, Y int`); members reached through casts, closures,
+  tuples, slices, maps, comprehensions, lambdas, in-place structs, enum patterns, type arguments and aliases. The keys of a TypeScript object literal are
+  uses of the members of the type it is written against, and so is what a destructuring reads. Doc comments (`{@link X#m}`,
+  `@param`, `@see`) count where the compiler binds them. The other languages do not follow plain constants and properties yet,
+  and their answers say where the name is written instead.
+- **What the commits said.** The history of the repository is read once, on the machine, and each function keeps what the commits that wrote its lines
+  said: search uses it to find code from the description of a change, and `change_impact` names the functions that past commits changed
+  together with the ones asked about. `GI_HISTORY=0` turns it off.
+- **A map that leaves nothing out.** `outline` of a repository or a directory lists every indexed file that holds code when their
+  paths fit, and otherwise every directory with what it holds, instead of the most central symbols of a dozen files. Given only the map and
+  the request of a past commit, Haiku 5.5 had the right file among its first five in 0.32 of the cases where it had it in 0.07 (60 commits
+  of two repositories not used to design it).
+- `path:line:Name` picks one of several symbols declared on one line, wherever a symbol is asked for.
+- **An open benchmark in five languages.** [`bench/arena`](bench/arena) asks each tool "where is this used?" through its own MCP server, on repositories
+  chosen by a written rule, and compilers and type checkers say what is right. [docs/LEADERBOARD.md](docs/LEADERBOARD.md) has every
+  result, losses included, and [`bench/arena/CONTRIBUTING.md`](bench/arena/CONTRIBUTING.md) how to add a tool or correct its entry.
+- A Gemini CLI extension (`gemini-extension.json`), and one-click install buttons for VS Code, VS Code Insiders and Cursor.
+
+### Changed
+- **Each version of the index format keeps a file of its own** (`.graph-indexer/index-<id>.db`; schema 15). Two versions in use on one
+  repository no longer empty each other's index in turn. Files that no version has written for a week are removed.
+- **The server indexes the folder the client has open.** Started without `--repo`, it asks the client for its roots (MCP roots), follows
+  them when they change, and only without them falls back to the repository around its working directory. It never indexes the home
+  directory or the filesystem root: it says how to point it at a project. One installation serves every project.
+- **Nothing is said while the agent works.** `init` no longer writes the hooks that spoke after each search, read and edit, and takes them
+  out of `.claude/settings.json` when it runs again. The instructions send questions about structure to the index
+  and leave the writing of a change to the agent's own reading: with more than that, an internal build of 3.3 (never published)
+  made changes that covered every file of the real commit in 57 % of the tasks, against 66 % with no tool. `explore` is no longer always loaded.
+- **`find_references` cuts a long list in detail, never in extent.** Past `limit`, the rest is listed too, as much as fits in about 2,000
+  tokens: each file with its lines, or how many each file or directory holds. The project's own code comes first, then tests, then examples.
+- **`rename_symbol` edits what it used to leave** (shorthand properties, re-exports, default imports, constructors, static imports, per-platform twins, methods an
+  inherited class ties together), refuses or lists what it cannot be sure of, and says so.
+- **`check_changes`** also reports what an index file, a package or a module stops handing on, a definition whose file was moved, names taken
+  out of an exported object and a class's first constructor. It no longer calls a syntax error the TypeScript that only the
+  grammar cannot read.
+- **Answers say what they do not know**: calls held to be a library's, reads that were not bound, files that were not looked at, other
+  definitions of the name, lists that were cut.
+- **The first index of a small repository takes longer**: nestjs 2.0 → 3.7 s, fastapi 1.7 → 2.3 s. Most of it is the git history, read once (without it,
+  `GI_HISTORY=0`, 2.4 s and 1.8 s); the rest, what was not followed before. Twenty (31,634 files) stays at 44 s, and a new, deleted or changed file has fewer
+  others resolved again.
+- `init` writes the Claude Code hooks without being asked; `--hooks` still adds the OpenCode / Kilo Code plugin. Run again, it keeps what
+  you added to its entries (`--read-only`, `env`, a disabled server), leaves files that are not plain JSON or UTF-8 alone, says "NOT DONE" and exits
+  with 1 where it could not do something, and refuses the home directory. The block it writes into `CLAUDE.md` / `AGENTS.md` links to the project.
+- **Symbol search by name lost a little**: rank-1 0.700 → 0.687 and MRR 0.760 → 0.750 on 377 queries. Finding the code of a past commit from its subject gained more: a function that the commit changed
+  is among the first five in 0.634 of the 142 commits that changed one, and was in 0.514.
+
+### Fixed
+
+Two rounds of independent reviews of this release found most of these, and most were in 3.2.1 as well. Each was reproduced before it was fixed
+and is kept as a test. The ones that mattered most:
+
+- **"0 references" for something in use**: imports through `@/…` in a Next.js project (the paths of its `tsconfig.json` were lost) and through
+  `jsconfig.json`, `package.json` `exports` and workspace packages; Python packages without `__init__.py`; Go methods called through an
+  interface of a library; classes held in a variable; default exports imported under another name.
+- **A use given to the wrong definition with certainty**: types of one name in different modules or packages, nested types, a method named like a field,
+  a variable that changes type, overloads, unions of many types.
+- **`rename_symbol` said every use was edited when it was not**, or wrote half of a shorthand property.
+- **`check_changes` said "No problems found"** when the only method of a class changed its parameters, and looked at the first 30 removed definitions only.
+- **Two processes on one repository** could leave references bound to deleted symbols with the index marked as finished. The index is read in one snapshot,
+  updates take turns, and an index left half made, damaged or of another version is mended before anything is answered from it.
+- **"database is locked"** when several processes created the same index at once, or replaced one of another version (two editors opened after an
+  upgrade): SQLite refuses the change of journal mode to all but one without waiting. It is now asked again.
+- **An answer given right after an edit** could come from the index before it, for about a tenth of a second.
+- **`call_graph` said "Complete"** at depth 2 or more after checking only the first level. It now lists the calls that may reach one of the callers it shows.
+- `init` hid a project's `AGENTS.md` from Claude Code by creating a `CLAUDE.md`; the file it creates now imports `AGENTS.md`, and running `init`
+  again mends the ones made before. It also stopped half way where one of the two is a link to the other.
+- The hook of a session started in the home directory indexed all of it.
+- An update stopped half way had the whole repository resolved again at every open; a query naming a function as a call (`render()`) was not taken for an
+  identifier; on Windows, git is always run with `windowsHide`. Thanks to @jhernandez-movicoders (#13).
+
+Known limits are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): dynamic dispatch and reflection, bodies of `macro_rules!`, discriminated unions, and plain constants and
+properties outside the five languages above.
 
 ---
 

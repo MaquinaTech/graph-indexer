@@ -7,7 +7,7 @@ tool reply.
 
 ```
  working tree ──▶ discover ─▶ extract ─▶ store ─▶ resolve ──▶ SQLite index
-   (git / fs)       (src/index, src/parse)                    (.graph-indexer/index.db)
+   (git / fs)       (src/index, src/parse)                    (.graph-indexer/index-*.db)
         ▲                                                             │
         │  watcher + stat sweeps: ensureFresh() before every answer   ▼
         └──────────────────────────────────────────────  query layer (src/query/intel.mjs)
@@ -31,6 +31,7 @@ tool reply.
 | `src/index/indexer.mjs` | incremental sync: change detection, per-file writes, targeted re-resolution |
 | `src/index/fingerprint.mjs` | extractor fingerprint; a change rebuilds the index |
 | `src/index/graph.mjs` | PageRank centrality (global and personalized) |
+| `src/index/history.mjs` | what the commits that changed each function said: one walk of the first-parent history, read by search |
 | `src/store/db.mjs` | SQLite schema (`node:sqlite`, WAL) and helpers |
 | `src/search/*.mjs` | tokenizer, query analysis, hybrid ranking |
 | `src/query/intel.mjs` | the query facade: freshness, symbol lookup, references, dependents, impact, maps |
@@ -38,7 +39,9 @@ tool reply.
 | `src/query/rename.mjs` | rename on bound references: the definition, its method family, its uses and imports |
 | `src/mcp/*.mjs` | MCP server, tool definitions and text rendering |
 | `src/cli/init.mjs` | agent configuration writer |
-| `src/cli/hook.mjs`, `src/cli/hook-local.mjs`, `src/cli/prompt.mjs` | agent hooks: the edit checker, lookups while the agent crawls, the session line and, opt-in, the tools' answers for the code a request names; without a resident, a detached child process opens the index, so the hook returns at its deadline while the child finishes its update |
+| `src/cli/hook.mjs`, `src/cli/hook-local.mjs`, `src/cli/prompt.mjs` | agent hooks: the edit checker, lookups while the agent crawls, the reminder at the end of a change and, opt-in, the tools' answers for the code a request names; without a resident, a detached child process opens the index, so the hook returns at its deadline while the child finishes its update |
+| `src/viz/*.mjs` | the drawings: what each view shows, as one page with no network, served or written to a file, or as Mermaid |
+| `src/viz/client/*` | that page's script: `gfx.js` draws every view on the GPU (WebGL2, no library; Canvas 2D, at rest, without it) and works out all movement there, so that a frame costs the same few calls whatever the size of the graph, and an idle page draws none |
 
 ## 1. Parsing and extraction
 
@@ -128,9 +131,11 @@ of one name in one scope are a conflict and yield no type (precision over recall
 Every fact is owned by one file (the Glean model): re-indexing a file deletes its rows and inserts
 new ones. Symbol ids are stable across edits — a re-extracted symbol with the same (qualified name,
 kind, ordinal) keeps its id — and ids are never reused (`AUTOINCREMENT`), so references from
-untouched files stay valid. The index stores a fingerprint of the extractor, resolver, tokenizer,
-schema and grammar builds; when it differs (an upgrade), the index is rebuilt instead of mixing
-facts from two extractor versions. A flag records unfinished resolution so an interrupted run is
+untouched files stay valid. The name of the index file carries a fingerprint of the extractor,
+resolver, tokenizer, schema and grammar builds: each version has an index of its own, so an
+upgrade never mixes the facts of two extractors, and two versions used on one repository (a server
+still running, a newer command line) do not rebuild each other's. The files of other versions
+are deleted once nothing has written them for seven days. A flag records unfinished resolution so an interrupted run is
 completed on the next start.
 
 ## 3. Indexing and freshness
@@ -202,9 +207,15 @@ Updates run one after the other (`Indexer.#serial`): tool calls arrive while ano
 syncing, and two updates interleaved at their awaits would write the same file twice. A call
 waits for the update in flight before it answers. From its first write to its last an update
 holds a mark in the store (`resolve_pending`); a run that stops half way is made good by the
-next one, which resolves every reference and every import again. And when another process has
-written the store (the edit hook opens its own index when the resident does not answer in time;
-SQLite's `data_version` tells), the state held in memory is read again before anything else.
+next one, which resolves every reference and every import again.
+
+Several processes share one index: a server, the hooks of a session, a command in a terminal.
+They take turns too: an update holds a lock (a transaction on the `-lock` file beside the index, which the system
+lets go of however the process ends), and so does replacing an index found damaged, by an update
+or by a question, which is then asked again of the new one. When
+another process has written the store, SQLite's `data_version` tells, and the state held in
+memory is read again before anything else; if it wrote during an update all the same (one that
+gave up waiting for the lock), the mark stays and the next update resolves everything.
 
 A path handed over on its own — by the file watcher, by a tool that edited a file — goes through
 what a full discovery would have applied to it: a directory stands for the files the index holds
@@ -273,6 +284,18 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   it was.
   [BENCHMARKS](BENCHMARKS.md#check-on-changes-left-half-done) measures it on real commits applied
   in part.
+- **The reminder at the end of a change** (`graph-indexer hook stop`). An agent finds the code it has to change
+  by itself; what it leaves out is what no reference leads to: the tests of the new behaviour, the
+  document that describes it, the other languages of a catalog, the changelog. So the hook speaks
+  once, when an agent is about to stop, and nothing speaks before: it asks for the request to be read again
+  against what was changed, and for what goes with the change. The text is fixed. A build before this one also named what
+  the repository expects with such a change (files past commits changed along with it, the tests closest to it, the documents that
+  describe it, calls left broken); with Sonnet 5.6 that settled no more than the text alone, so it was taken out
+  ([AGENTIC-BENCHMARK.md](AGENTIC-BENCHMARK.md#the-review-on-a-larger-model-against-a-fixed-reminder-2026-12-22-102-tasks-400-sessions)).
+
+  The change has to be the session's own (`src/cli/session.mjs`): `hook session-start` notes the commit and the files already
+  edited, the log of HEAD tells the commits made in the session from the ones a checkout or a pull brought, and with
+  no note nothing is said. A session that changed only tests, documents, data or pictures is let go, and so is an agent that ends on a question.
 - **Renaming** (`rename_symbol` over MCP, `graph-indexer rename` on the command line) edits what
   an IDE's rename edits: the definition and its overloads, for a member the declarations it overrides and that override it
   through every type in between, the references bound to any of them at `exact` confidence, and
@@ -287,9 +310,24 @@ directories, Rust `crate`/`self`/`super`, C includes, Ruby/Bash/CSS relatives.
   check by hand. The index is reconciled with the working tree
   before anything is read, every edit is checked against the file as it is, and the files are
   written all or none.
-- **Maps** (`outline` of a directory or the repository) rank symbols by PageRank over the
-  reference graph, personalized to a focus query when given (Aider's repo-map idea applied to
-  symbols), within a token budget.
+- **Maps** (`outline` of a directory or the repository), within a token budget. When the paths
+  of every indexed file that holds code fit, the map leaves none out: each file with its main
+  definitions, dealt in rounds (every file has its first name before any has its second), what a
+  file gives to others before what it keeps to itself, each by PageRank over the reference graph;
+  tests and documentation are counted, not listed. When they do not fit, the map is by
+  directory: one line per directory with what it holds, as far as the budget goes, so that no
+  directory is left out and what a line could not name is counted. Directories that only lead to
+  another (`src/main/java/org/…`) are written as one. The budget goes where the work is: a file
+  holds as much of it as commits changed its callables (the history, §6; each callable a commit
+  changed counts) and, for less, as other files use what it defines. When the directories are
+  too many for a line each, the one that holds most is opened first and the rest stay a name
+  with a count on the line above; the names on the lines are given out the same way after a
+  first one for each. In a repository of 7,000 files whose changes land in 400 of them, those
+  are the ones spelled out. Around a focus query (PageRank personalized to it; Aider's repo-map
+  idea applied to symbols) the map is the most central symbols with their signatures. Symbols of
+  the same rank are equally central, whatever order they were indexed in. It is only what
+  `outline` answers: a session is not handed one at its start (an internal build of 3.3 did; it saved
+  turns, and what the agents then wrote was no better).
 
 ## 6. Search
 
@@ -309,6 +347,44 @@ symbol's name, kind prior, test/example/declaration/nested penalties, export and
 PageRank centrality and file relevance. Weights were selected by coordinate ascent on the tuning
 split of the query suites only (`bench/tune-weights.mjs`). Results are diversified to at most
 three per file before the rest, and replies show the matching lines of the top results.
+
+**History.** One more source of evidence is not in the code: what the commits that changed a
+function said (`src/index/history.mjs`). A task is described in the words of changes, and the
+repository holds the description of every change made to it. One walk of the first-parent history,
+newest to oldest (`git log -p -U0`, read as it is produced: about a second for 5,000 commits),
+keeps for every file a map from the lines of each older version to the lines of the working tree,
+so each commit is credited with the functions whose lines it wrote or rewrote. For the lines still
+standing it names the commit `git blame --first-parent` names (the cases where it does not are in
+the module's header), and it also keeps the commits whose lines were rewritten since. The subject
+of each commit (of a merge: the pull request's title, and its own subject without the words that
+only name branches) is indexed per function, weighted by how focused the commit was: one or two
+indexed files, a few, up to thirty; a commit over more files, or the first one, describes no
+function. Search reads these words for natural-language queries as one more feature, and in full
+when the query describes a change to make (`explore` asks that way; how often a function changed
+then counts too). A repository with fewer than 100 walked commits is not read that way.
+
+What the walk reads does not depend on who runs it: the commit it starts from is read once and
+every pass uses it, the patches are asked for with git's own way of comparing whatever the
+configuration says, and git is told of no repository but the one at the root (inside a hook it
+would otherwise read the hook's). The walk ends at fixed amounts of what it reads, records and
+re-maps, and what it holds in memory is bounded by what the index holds. The clock is a last
+resort: a walk it stops holds the newest commits and is stored as it is. A file that changed while
+the history was read (an editor, a checkout under way) gets no words from that walk, and the
+history is read once more at the next sync. A history that could not be read is tried again ten
+minutes later. `GI_HISTORY=0` turns it off.
+
+It is read again once HEAD has moved, by whoever has the time: `index` and `init` before they
+end, a command that answers from it (search, impact) before it answers, and a process that stays
+(the server, the resident) after it has answered, while updates go on. A hook, which has a few
+seconds, leaves it to the others. So this is the one kind of evidence an updated index may hold
+differently from a fresh one: it follows HEAD and not the working tree, and a function or a file
+renamed and not yet committed has no words until the commit.
+
+The walk also records which focused commits changed which callable. `change_impact` reads it for
+the functions past commits changed together with the ones asked about, wherever they are: each
+commit two functions share counts, and counts less the more functions it changed; the first
+five. It is a ranking of where else to look and is worded as one: most of what it
+names is not part of any given change, so `check_changes` never reports it.
 
 ## 7. MCP server
 
@@ -336,8 +412,16 @@ confidence tag on anything inferred, and a closing hint for the natural next cal
 
 ## Known limits
 
-- Type inference is intra-file plus declared types across files; it is not a type checker.
-  Contextually typed object literals, generic instantiation and dynamic features (`getattr`,
-  reflection, `any`) are not followed.
-- Dependency-injection frameworks that wire by string tokens are only partially visible.
-- Only the working tree is indexed; other branches and history are used just for co-change hints.
+It is a resolver, not a type checker, and where it stops an answer says so instead of claiming none.
+
+- **Dynamic features** are not followed in any language: `getattr`, reflection, values of type `any`, names built at run time,
+  dependency injection by string tokens.
+- **Plain constants, variables and properties** are bound in TypeScript, JavaScript, Python, Go, Java and Rust. In C#, Kotlin, Scala,
+  PHP, Ruby, C and C++ an answer about one lists the lines that name it, unbound.
+- **TypeScript**: narrowing of discriminated unions, mapped types, types inferred through long chains of generic calls.
+- **Python**: attributes added to an instance from outside, `TypedDict` passed as `**kwargs`, `.pyi` next to its module.
+- **Go**: structs written in place inside others, values that come out of channels and `sync.Pool`.
+- **Rust**: the bodies of `macro_rules!`, modules moved with `#[path]`, dependencies renamed in `Cargo.toml`.
+- **C#**: the parts of a partial class are separate symbols. **C and C++**: a header's prototype is a definition of its own, and `.h` files are
+  read as C.
+- Only the working tree is indexed. Of the history, only what its commits said and changed together is kept.

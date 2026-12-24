@@ -8,6 +8,9 @@
 (allow network-outbound (remote unix-socket))
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
+;; a process may serve another on this machine through a socket file, where it can write files anyway
+(allow network-bind (local unix-socket (subpath "/private/tmp")) (local unix-socket (subpath (param "CACHE"))))
+(allow network-inbound (local unix-socket (subpath "/private/tmp")) (local unix-socket (subpath (param "CACHE"))))
 (deny file-write*)
 (allow file-write*
     (subpath (param "CHECKOUT"))

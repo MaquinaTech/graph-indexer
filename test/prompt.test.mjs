@@ -12,6 +12,7 @@ import { CodeIntel } from '../src/query/intel.mjs';
 import { callTool } from '../src/mcp/tools.mjs';
 import { handleHook, programDriven } from '../src/cli/hook.mjs';
 import { loneWords, promptContext, promptNames, userText } from '../src/cli/prompt.mjs';
+import { indexFile } from '../src/index/fingerprint.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
@@ -173,7 +174,7 @@ test('a long answer is listed shorter by the tool itself, which says how many it
     const [[label, body]] = answers(text).blocks;
     const [, at12, at4] = await toolAnswers(label);
     assert.ok(body === at12 || body === at4);
-    assert.match(body, /^… \d+ more \(raise limit/m);
+    assert.match(body, /^… \d+ more\b.*\braise limit\b/m);
 });
 
 test('text the user did not write is not read', async () => {
@@ -217,7 +218,7 @@ test('no waiting: nothing at once while the index is missing or its first build 
         const r = spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls getUserById?' }), encoding: 'utf8', env: LOCAL });
         assert.equal(r.stdout, '');
         assert.ok(Date.now() - t0 < 2000, `answered in ${Date.now() - t0} ms`);
-        assert.ok(!fs.existsSync(path.join(dir, '.graph-indexer', 'index.db')), 'the hook builds no index');
+        assert.ok(!fs.existsSync(indexFile(dir)), 'the hook builds no index');
     } finally { rmrf(dir); }
     // a resident whose first build is still running: not asked to finish it
     const building = { initialDone: false, ensureFresh() { throw new Error('waited for the build'); } };
@@ -247,7 +248,7 @@ test('it gives up at its deadline, with nothing printed, even while the index is
     // another process holds the index: the hook's update waits on SQLite's busy timeout (5 s), a
     // wait that holds the thread it runs on
     const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(path.join(dir, '.graph-indexer', 'index.db'));
+    const db = new DatabaseSync(indexFile(dir));
     let pid = null;
     try {
         db.exec('BEGIN EXCLUSIVE');

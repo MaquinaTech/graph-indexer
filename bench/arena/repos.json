@@ -1,0 +1,15 @@
+{
+  "_comment": "The repositories of the arena, none of them ever used to develop graph-indexer. Rule, fixed before any tool ran: for each language, in order of GitHub stars on 2026-12-22, the first two that are software written mainly in it (no lists, courses or collections), up to 130 MB, with 100 to 3,000 source files outside tests, examples and vendored code, under an open licence, not one of the tools compared, and that the language's judge can load. `modules`: folders whose dependencies `fetch` downloads. `judge`: options of bench/judges/<language>.mjs.",
+  "repositories": [
+    { "name": "tradingagents", "language": "typescript", "url": "https://github.com/TauricResearch/TradingAgents.git", "commit": "1d94c9c3a81567987d56b14b093f98fa995b71cd" },
+    { "name": "gemini-cli", "language": "typescript", "url": "https://github.com/google-gemini/gemini-cli.git", "commit": "2c4e541ce7e0b0b01800f46a6c64c35a4c316979" },
+    { "name": "yt-dlp", "language": "python", "url": "https://github.com/yt-dlp/yt-dlp.git", "commit": "525b8ebc637f3b8c85172755d6a606bd741b4080" },
+    { "name": "stable-diffusion-webui", "language": "python", "url": "https://github.com/AUTOMATIC1111/stable-diffusion-webui.git", "commit": "82a973c04367123ae98bd9abdf80d9eda9b910e2" },
+    { "name": "ollama", "language": "go", "url": "https://github.com/ollama/ollama.git", "commit": "01e16e34323215cfaa20e58ff1bac4785997b9c7" },
+    { "name": "caveman", "language": "go", "url": "https://github.com/JuliusBrussee/caveman.git", "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97" },
+    { "name": "termux-app", "language": "java", "url": "https://github.com/termux/termux-app.git", "commit": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d", "judge": { "src": ["app/src/main/java", "terminal-emulator/src/main/java", "terminal-view/src/main/java", "termux-shared/src/main/java"] } },
+    { "name": "jadx", "language": "java", "url": "https://github.com/skylot/jadx.git", "commit": "63356dd4742b4703e991d12e261ce2eb35bd5a77", "judge": { "src": ["jadx-cli/src/main/java", "jadx-commons/jadx-analysis/src/main/java", "jadx-commons/jadx-app-commons/src/main/java", "jadx-commons/jadx-zip/src/main/java", "jadx-core/src/main/java", "jadx-gui/src/main/java", "jadx-gui-api/src/main/java", "jadx-plugins-tools/src/main/java", "jadx-plugins/jadx-aab-input/src/main/java", "jadx-plugins/jadx-call-graph/src/main/java", "jadx-plugins/jadx-dex-input/src/main/java", "jadx-plugins/jadx-input-api/src/main/java", "jadx-plugins/jadx-java-convert/src/main/java", "jadx-plugins/jadx-java-input/src/main/java", "jadx-plugins/jadx-raung-input/src/main/java", "jadx-plugins/jadx-rename-mappings/src/main/java", "jadx-plugins/jadx-smali-input/src/main/java", "jadx-plugins/jadx-xapk-input/src/main/java"] } },
+    { "name": "claw-code", "language": "rust", "url": "https://github.com/ultraworkers/claw-code.git", "commit": "6a06b72e51927f88d99bb3f28439f028816d3849", "modules": ["rust"], "judge": { "workspace": "rust" } },
+    { "name": "clash-verge-rev", "language": "rust", "url": "https://github.com/clash-verge-rev/clash-verge-rev.git", "commit": "9ad3c7c8e206ab1203ef507e0ead9f4bbdca8bdd" }
+  ]
+}

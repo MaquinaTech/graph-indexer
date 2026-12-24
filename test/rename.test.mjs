@@ -411,11 +411,12 @@ test('review: a Rust trait method is renamed with its impls, from either side', 
     });
 });
 
-test('review: a use of the name that is not a call (a namespace member as a value) is listed, not claimed bound', () => withRepo({
+test('review: a use of the name that is not a call and is of an unknown object is listed, not claimed bound', () => withRepo({
     'src/i.ts': `export function total(a: number) { return a; }\n`,
-    'src/u.ts': `import * as I from './i';\nexport const f = I.total;\nexport const g = I.total(1);\n`,
+    'src/u.ts': `import * as I from './i';\nexport const f = (I as any).total;\nexport const g = I.total(1);\nexport const h = [I.total];\n`,
 }, async ({ intel }) => {
     const text = await callTool(intel, 'rename_symbol', { symbol: 'total', new_name: 'sum' }, { cli: true });
+    assert.match(text, /^  4  read  │ export const h = \[I\.sum\];$/m, text); // a member of the namespace, as a value
     assert.match(text, /check these by hand:[\s\S]*src\/u\.ts:2\s+the name, where the index binds nothing/, text);
     assert.doesNotMatch(text, /Every use/, text);
 }));

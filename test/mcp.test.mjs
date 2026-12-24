@@ -59,7 +59,7 @@ test('tools/list exposes the read-only tools and the one that edits, with short 
     const names = r.result.tools.map(t => t.name);
     assert.deepEqual(names, ['explore', 'search_code', 'search_text', 'read_code', 'find_references', 'call_graph', 'change_impact', 'check_changes', 'outline', 'rename_symbol']);
     // loaded up front by clients that defer MCP tools: the call that opens a task, and exact uses
-    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['explore', 'find_references']);
+    assert.deepEqual(r.result.tools.filter(t => t._meta?.['anthropic/alwaysLoad']).map(t => t.name), ['find_references']);
     for (const t of r.result.tools) {
         // a client asks before it runs a tool that is not read-only: only the rename is declared so
         assert.equal(t.annotations.readOnlyHint, t.name !== 'rename_symbol', t.name);
@@ -178,4 +178,17 @@ test('a server started read-only lists the edits of a rename and writes none', a
         assert.match(out, /2 edits in 2 files, not written \(this server is read-only, so nothing was written\)/, out);
         for (const [rel, src] of Object.entries(RENAME_REPO)) assert.equal(fs.readFileSync(path.join(dir, rel), 'utf8'), src);
     } finally { await s.close(); rmrf(dir); }
+});
+
+test('a list longer than a call takes is cut, and the answer says so; a call in flight when the client closes is answered', async () => {
+    const root = makeRepo(REPO), s = startServer(root);
+    try {
+        await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        const r = await s.request('tools/call', { name: 'change_impact', arguments: { symbols: [...Array(150)].map((_, i) => (i ? `n${i}` : 'add')) } });
+        assert.match(r.result.content[0].text, /only the first \d+ of the 150 symbols were looked at/);
+        const last = s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        s.child.stdin.end();
+        assert.match((await last).result.content[0].text, /References to add/);
+        await new Promise((resolve) => { if (s.child.exitCode != null) resolve(); else s.child.once('exit', resolve); });
+    } finally { s.child.kill(); rmrf(root); }
 });

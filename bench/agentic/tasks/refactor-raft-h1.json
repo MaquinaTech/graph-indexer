@@ -1,0 +1,103 @@
+[
+  {
+    "id": "refactor-raft-h1-01-add-param",
+    "family": "edit",
+    "kind": "add-param",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "Add a parameter `strict bool` as the last parameter of the method `Raft.setCurrentTerm` (declared in `raft.go`), and update every place in the repository that calls it (including _test.go files) to pass `false` for it. The method's behaviour does not need to change. Methods of other types that happen to be called `setCurrentTerm` must not be modified.",
+    "testHint": "Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.",
+    "grade": {
+      "checks": [
+        {
+          "name": "the module type-checks, tests included",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode typecheck -dir .",
+          "timeoutSec": 600
+        },
+        {
+          "name": "target changed, same-name methods untouched",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode struct -dir . -spec {GI}/bench/agentic/tasks/refactor/refactor-raft-h1-01-add-param.spec.json",
+          "timeoutSec": 120
+        }
+      ]
+    },
+    "gold": {
+      "callSites": [
+        "api.go:598",
+        "raft.go:280",
+        "raft.go:335",
+        "raft.go:370",
+        "raft.go:1483",
+        "raft.go:1691",
+        "raft.go:1869",
+        "raft.go:2006",
+        "raft_test.go:2114",
+        "raft_test.go:3205"
+      ],
+      "files": [
+        "api.go",
+        "raft.go",
+        "raft_test.go",
+        "raft.go"
+      ]
+    },
+    "meta": {
+      "target": "Raft.setCurrentTerm",
+      "path": "raft.go",
+      "line": 2164,
+      "callSites": 10,
+      "files": 3,
+      "decoys": [
+        "raftState.setCurrentTerm (state.go)"
+      ]
+    }
+  },
+  {
+    "id": "refactor-raft-h1-02-rename",
+    "family": "edit",
+    "kind": "rename",
+    "repo": "raft",
+    "base": "dd4346dbb127604c840301273c1441db09728bad",
+    "statement": "Rename the method `Configuration.Clone` (declared in `configuration.go`) to `CloneChecked`, and update every place in the repository that uses it (including _test.go files). Methods of other types that are also called `Clone` must keep their name.",
+    "testHint": "Go is installed and the modules are downloaded: `go build ./...` compiles the module and `go vet ./...` also compiles the tests.",
+    "grade": {
+      "checks": [
+        {
+          "name": "the module type-checks, tests included",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode typecheck -dir .",
+          "timeoutSec": 600
+        },
+        {
+          "name": "target changed, same-name methods untouched",
+          "cmd": "\"$HOME/.gi-agentic/oracle-go\" -mode struct -dir . -spec {GI}/bench/agentic/tasks/refactor/refactor-raft-h1-02-rename.spec.json",
+          "timeoutSec": 120
+        }
+      ]
+    },
+    "gold": {
+      "callSites": [
+        "configuration.go:161",
+        "configuration.go:163",
+        "configuration.go:229",
+        "configuration_test.go:36",
+        "raft.go:2243"
+      ],
+      "files": [
+        "configuration.go",
+        "configuration_test.go",
+        "raft.go",
+        "configuration.go"
+      ]
+    },
+    "meta": {
+      "target": "Configuration.Clone",
+      "path": "configuration.go",
+      "line": 79,
+      "callSites": 5,
+      "files": 3,
+      "decoys": [
+        "configurations.Clone (configuration.go)"
+      ]
+    }
+  }
+]

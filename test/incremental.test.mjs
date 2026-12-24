@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
+import { CodeIntel } from '../src/query/intel.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
@@ -42,7 +43,7 @@ function target(store, file, line, name) {
 
 function describeDiff(d) {
     const out = [];
-    for (const t of ['files', 'symbols', 'imports', 'fields']) for (const x of d[t].slice(0, 4)) out.push(`${t} ${x.key} ${x.how}`);
+    for (const t of ['files', 'symbols', 'imports', 'fields', 'unbound']) for (const x of d[t].slice(0, 4)) out.push(`${t} ${x.key} ${x.how}`);
     for (const [k, l] of Object.entries(d.refs)) for (const x of l.slice(0, 6)) out.push(`ref ${k} ${x.key}: fresh ${x.fresh} / updated ${x.updated}`);
     return out.join('\n');
 }
@@ -102,6 +103,16 @@ both('a changed return type moves the calls made on the result', {
 }, [
     ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(): Bar { return new Bar(); }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'run', 'src/types.ts:Bar.run']] }; },
     ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(): Foo { return new Foo(); }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'run', 'src/types.ts:Foo.run']] }; },
+]);
+
+both('a changed parameter type moves the keys of the object literals passed there', {
+    'src/types.ts': `export interface Foo { size: number }\nexport interface Bar { size: number }\n`,
+    'src/factory.ts': `import { Foo, Bar } from './types';\nexport function make(options: Foo) { return options; }\n`,
+    'src/use.ts': `import { make } from './factory';\nexport function go() {\n  return make({ size: 1 });\n}\n`,
+}, [
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(options: Bar) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', 'src/types.ts:Bar.size']] }; },
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(first: string, options: Bar) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', null]] }; },
+    ({ write }) => { write('src/factory.ts', `import { Foo, Bar } from './types';\nexport function make(options: Foo) { return options; }\n`); return { paths: ['src/factory.ts'], expect: [['src/use.ts', 3, 'size', 'src/types.ts:Foo.size']] }; },
 ]);
 
 both('a changed base class moves inherited calls, and an override added in between takes them', {
@@ -537,6 +548,25 @@ test('Python: `pkg.sub.f()` binds once any module imports `pkg.sub`, and stops w
     }
 });
 
+test('Python: which project of the repository `import app` means changes with the files beside the one that imports it', async () => {
+    const files = {
+        'services/a/app/__init__.py': '', 'services/a/app/models.py': 'class User:\n    pass\n',
+        'services/b/main.py': 'from app.models import User\nfrom app import models\n\nu = User()\nv = models.User()\n',
+        'libs/tool/run.py': 'import profile\nfrom app.models import User\n\nUser()\n',
+    };
+    const on = (path) => ['services/b/main.py', 4, 'User', path && `${path}:User`];
+    const via = (path) => ['services/b/main.py', 5, 'User', path && `${path}:User`];
+    for (const restart of [false, true]) await scenario(files, [
+        // a package of its own, without an __init__.py, then with one, then gone again
+        ({ write }) => { write('services/b/app/models.py', 'class User:\n    pass\n'); return { paths: ['services/b/app/models.py'], expect: [on('services/b/app/models.py'), via('services/b/app/models.py'), ['libs/tool/run.py', 4, 'User', 'services/a/app/models.py:User']] }; },
+        ({ write }) => { write('services/b/app/__init__.py', ''); return { paths: ['services/b/app/__init__.py'], expect: [on('services/b/app/models.py')] }; },
+        ({ remove }) => { remove('services/b/app/models.py'); remove('services/b/app/__init__.py'); return { paths: ['services/b/app/models.py', 'services/b/app/__init__.py'], expect: [on('services/a/app/models.py'), via('services/a/app/models.py')] }; },
+        // a module named like the standard library's, out of reach and then beside the file
+        ({ write }) => { write('services/a/app/profile.py', 'def loads(s):\n    return s\n'); write('libs/tool/run.py', 'import profile\n\nprofile.loads("1")\n'); return { paths: ['services/a/app/profile.py', 'libs/tool/run.py'], expect: [['libs/tool/run.py', 3, 'loads', null]] }; },
+        ({ write }) => { write('libs/tool/profile.py', 'def loads(s):\n    return s\n'); return { paths: ['libs/tool/profile.py'], expect: [['libs/tool/run.py', 3, 'loads', 'libs/tool/profile.py:loads']] }; },
+    ], { restart });
+});
+
 test('a file written while the repository ignored it is indexed once the rule is gone, and the other way round', async () => {
     const root = makeRepo({
         '.gitignore': 'typings/\n',
@@ -690,4 +720,43 @@ test('review 2: an ignored oversize file, or one ignored by a rule in another le
         ['its importer edited', (root) => { writeFile(root, 'src/use.ts', `import { d } from './big';\nexport const x = d + 1;\n`); return ['src/use.ts']; }],
         ['rule in another case', (root) => { writeFile(root, 'src/y.gen.ts', `export const y = 1;\n`); return ['src/y.gen.ts']; }],
     ]);
+});
+
+const importOf = (intel, file) => intel.store.get('SELECT i.target_path, t.path FROM imports i JOIN files f ON f.id = i.file_id LEFT JOIN files t ON t.id = i.target_file_id WHERE f.path = ?', file);
+async function opened(t, files) {
+    const root = makeRepo(files), intel = new CodeIntel({ root });
+    t.after(() => { intel.close(); rmrf(root); });
+    await intel.open();
+    return { root, intel };
+}
+
+test('a new file too big to index is still where an import leads', async (t) => {
+    for (const how of ['sync', 'syncPaths']) {
+        const { root, intel } = await opened(t, { 'use.ts': "import { x } from './a';\nx();\n", 'a/index.ts': 'export function x() {}\n' });
+        assert.equal(importOf(intel, 'use.ts').path, 'a/index.ts');
+        writeFile(root, 'a.ts', 'export function x() {}\n' + '// long\n'.repeat(400_000));
+        await intel.ix[how](['a.ts']);
+        assert.equal(importOf(intel, 'use.ts').path, null, how);
+    }
+});
+
+test('a deleted directory that held only configuration changes where imports lead', async (t) => {
+    const { root, intel } = await opened(t, {
+        'tsconfig.json': '{ "extends": "./config/ts.json" }', 'config/ts.json': '{ "compilerOptions": { "baseUrl": "..", "paths": { "@lib/*": ["lib/*"] } } }',
+        'lib/a.ts': 'export function x() {}\n', 'use.ts': "import { x } from '@lib/a';\nx();\n",
+    });
+    assert.equal(importOf(intel, 'use.ts').path, 'lib/a.ts');
+    fs.unlinkSync(path.join(root, 'config/ts.json')); fs.rmdirSync(path.join(root, 'config'));
+    await intel.ix.syncPaths(['config']);
+    assert.equal(importOf(intel, 'use.ts').path, null);
+});
+
+test('Go without a go.mod: a package that appears makes the calls through its import its own', async (t) => {
+    const files = { 'main.go': 'package main\n\nimport "github.com/me/app/store"\n\nfunc main() { store.Open() }\n' };
+    const { root, intel } = await opened(t, files);
+    writeFile(root, 'store/s.go', 'package store\n\nfunc Open() {}\n');
+    await intel.ix.syncPaths(['store/s.go']);
+    const rows = (i) => i.store.all("SELECT name, line, 1 AS free, via FROM refs_unbound WHERE kind = 'call' UNION ALL SELECT name, line, dst_id IS NULL, NULL FROM refs WHERE kind = 'call'").map(r => ({ ...r }));
+    const fresh = await opened(t, { ...files, 'store/s.go': 'package store\n\nfunc Open() {}\n' });
+    assert.deepEqual(rows(intel), rows(fresh.intel));
 });

@@ -244,8 +244,10 @@ export function insideRoot(root, rel) {
 }
 
 /** Heuristic: minified / generated content that slipped past the name filters. */
-export function looksMinified(source) {
+export function looksMinified(source, whole = true) {
     if (source.length < 2000) return false;
+    // (code with a long literal in it, an image in base64, is not: it is looked at without them)
+    if (whole) return looksMinified(source, false) && looksMinified(source.replace(/(["'`])[^"'`\n]{500,}\1/g, '""'), false);
     const lines = source.split('\n', 50);
     const long = lines.filter(l => l.length > 500).length;
     return long >= 3 || source.length / Math.max(1, source.split('\n').length) > 300;

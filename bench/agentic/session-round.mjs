@@ -10,7 +10,11 @@
  *
  *   node bench/agentic/session-round.mjs [--label rt1] [--model M] [--concurrency 3] [--max-budget 5] [--pilot]
  *        [--arms cc,cc+gi,cc+gi+helper] [--tasks qa-nestjs-r6.json,refactor-nestjs-r5.json,refactor-nestjs-held.json]
- *        [--claude-bin claude] [--reps 1] [--in-repo] [--ids ID,ID]
+ *        [--claude-bin claude] [--reps 1] [--in-repo] [--ids ID,ID] [--preflight-advisory] [--skip-preflight]
+ *
+ * --preflight-advisory prints the per-arm check but runs the round even when an arm fails it: for a
+ * model that does not follow the check's two-part prompt (a local model may answer without running
+ * the shell probe); each arm that fails must then be checked by hand, and the round's write-up says so.
  *
  * Steps: check what it needs (the claude CLI, the nestjs fixture, TypeScript for grading) →
  * freeze this graph-indexer → prepare the runs → one one-turn session per arm to check its setup →
@@ -88,10 +92,16 @@ const runIds = chosen.flatMap(t => arms.flatMap(a => repIds.map(r => `${t.id}__$
 
 // ── check each arm's session, then run ────────────────────────────────────────
 const headless = [path.join(HERE, 'run-headless.mjs'), '--gi', label, '--claude-bin', claude, '--max-budget', maxBudget, ...(model ? ['--model', model] : [])];
-step('one one-turn session per arm, to check its setup');
-const pre = run([...headless, '--runs', runIds.join(','), '--preflight'], { allowFail: true });
-process.stdout.write(pre.stdout);
-if (pre.status !== 0) throw new Error('an arm is not set up as it should be (above): nothing else was run');
+// --skip-preflight: for a round run in batches (one label per task, to bound the disk the checkouts
+// take), whose arms an earlier batch has checked with the same snapshot, model and settings
+if (flag('--skip-preflight')) step('--skip-preflight: the arms were checked by an earlier batch of this round');
+else {
+    step('one one-turn session per arm, to check its setup');
+    const pre = run([...headless, '--runs', runIds.join(','), '--preflight'], { allowFail: true });
+    process.stdout.write(pre.stdout);
+    if (pre.status !== 0 && !flag('--preflight-advisory')) throw new Error('an arm is not set up as it should be (above): nothing else was run');
+    if (pre.status !== 0) step('an arm failed the check (above); --preflight-advisory: running anyway — check that arm by hand');
+}
 step(`running ${runIds.length} session(s), ${concurrency} at a time`);
 const r = run([...headless, '--runs', runIds.join(','), '--concurrency', concurrency], { allowFail: true });
 process.stdout.write(r.stdout);

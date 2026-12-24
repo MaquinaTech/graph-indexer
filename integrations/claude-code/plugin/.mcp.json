@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "graph-indexer": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/app/bin/graph-indexer.mjs", "serve", "--git-only"]
+    }
+  }
+}

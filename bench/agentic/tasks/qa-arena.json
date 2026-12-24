@@ -1,0 +1,4621 @@
+[
+ {
+  "id": "qa-arena-tradingagents-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "tradingagents",
+  "base": "1d94c9c3a81567987d56b14b093f98fa995b71cd",
+  "statement": "Find every place in this repository where the function `oneLine` (declared in `src/cli/rows.ts`, line 191) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `oneLine`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "src/cli/Footer.tsx",
+     "line": 33
+    },
+    {
+     "path": "src/cli/Footer.tsx",
+     "line": 34
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 1004
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 1055
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 167
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 170
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 174
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 241
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 273
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 515
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 723
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 789
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 818
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 820
+    },
+    {
+     "path": "src/cli/Footer.tsx",
+     "line": 12,
+     "optional": true
+    },
+    {
+     "path": "src/cli/Transcript.tsx",
+     "line": 32,
+     "optional": true
+    },
+    {
+     "path": "src/tools/company.ts",
+     "line": 16,
+     "optional": true
+    },
+    {
+     "path": "src/tools/instruments.ts",
+     "line": 10,
+     "optional": true
+    },
+    {
+     "path": "src/tools/macro.ts",
+     "line": 13,
+     "optional": true
+    },
+    {
+     "path": "src/tools/markets.ts",
+     "line": 10,
+     "optional": true
+    },
+    {
+     "path": "src/tools/news.ts",
+     "line": 16,
+     "optional": true
+    },
+    {
+     "path": "src/tools/prediction-markets.ts",
+     "line": 12,
+     "optional": true
+    },
+    {
+     "path": "src/tools/preview.ts",
+     "line": 12,
+     "optional": true
+    },
+    {
+     "path": "src/tools/quote.ts",
+     "line": 10,
+     "optional": true
+    },
+    {
+     "path": "src/tools/screen.ts",
+     "line": 11,
+     "optional": true
+    },
+    {
+     "path": "src/tools/statements.ts",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "src/tools/tauric-view.ts",
+     "line": 13,
+     "optional": true
+    },
+    {
+     "path": "src/cli/rows.ts",
+     "line": 191,
+     "optional": true
+    },
+    {
+     "path": "src/tools/tool-text.ts",
+     "line": 24,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "oneLine",
+   "path": "src/cli/rows.ts",
+   "line": 191,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-tradingagents-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "tradingagents",
+  "base": "1d94c9c3a81567987d56b14b093f98fa995b71cd",
+  "statement": "Find every place in this repository where the function `compact` (declared in `src/data/tauric/compact.ts`, line 60) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `compact`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "src/data/tauric/compact.ts",
+     "line": 62
+    },
+    {
+     "path": "src/data/tauric/compact.ts",
+     "line": 86
+    },
+    {
+     "path": "src/data/tauric/markets.ts",
+     "line": 83
+    },
+    {
+     "path": "src/data/tauric/markets.ts",
+     "line": 84
+    },
+    {
+     "path": "src/data/tauric/provider.ts",
+     "line": 346
+    },
+    {
+     "path": "src/data/tauric/provider.ts",
+     "line": 357
+    },
+    {
+     "path": "src/data/tauric/provider.ts",
+     "line": 367
+    },
+    {
+     "path": "src/data/tauric/provider.ts",
+     "line": 505
+    },
+    {
+     "path": "src/data/tauric/markets.ts",
+     "line": 11,
+     "optional": true
+    },
+    {
+     "path": "src/data/tauric/provider.ts",
+     "line": 30,
+     "optional": true
+    },
+    {
+     "path": "src/engine/engine.ts",
+     "line": 38,
+     "optional": true
+    },
+    {
+     "path": "src/data/tauric/compact.ts",
+     "line": 60,
+     "optional": true
+    },
+    {
+     "path": "src/engine/compaction.ts",
+     "line": 157,
+     "optional": true
+    },
+    {
+     "path": "src/tools/quote.ts",
+     "line": 124,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "compact",
+   "path": "src/data/tauric/compact.ts",
+   "line": 60,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-tradingagents-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "tradingagents",
+  "base": "1d94c9c3a81567987d56b14b093f98fa995b71cd",
+  "statement": "I plan to change the behaviour of the method `TauricTransport.attempt` (declared in `src/data/tauric/transport.ts`, line 187). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "src/data/tauric/transport.ts",
+     "start": 187,
+     "end": 193,
+     "name": "TauricTransport.attempt",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 103,
+     "end": 113,
+     "name": "TauricApplications.deleteSession",
+     "level": 1
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 78,
+     "end": 100,
+     "name": "TauricApplications.readContent",
+     "level": 1
+    },
+    {
+     "path": "src/data/tauric/transport.ts",
+     "start": 147,
+     "end": 168,
+     "name": "TauricTransport.read",
+     "level": 1
+    },
+    {
+     "path": "src/engine/factory.ts",
+     "start": 300,
+     "end": 366,
+     "name": "tauricSessions",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 74,
+     "end": 76,
+     "name": "TauricApplications.readSession",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 116,
+     "end": 130,
+     "name": "TauricApplications.putSession",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 145,
+     "end": 176,
+     "name": "TauricApplications.appendLines",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 38,
+     "end": 44,
+     "name": "TauricApplications.account",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 46,
+     "end": 59,
+     "name": "TauricApplications.listSessions",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/applications.ts",
+     "start": 61,
+     "end": 71,
+     "name": "TauricApplications.session",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/client.ts",
+     "start": 266,
+     "end": 284,
+     "name": "TauricClient.get",
+     "level": 2
+    },
+    {
+     "path": "src/data/tauric/client.ts",
+     "start": 53,
+     "end": 59,
+     "name": "TauricClient.quotes",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "TauricTransport.attempt",
+   "path": "src/data/tauric/transport.ts",
+   "line": 187,
+   "direct": 3,
+   "total": 12
+  }
+ },
+ {
+  "id": "qa-arena-tradingagents-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "tradingagents",
+  "base": "1d94c9c3a81567987d56b14b093f98fa995b71cd",
+  "statement": "I plan to change the behaviour of the function `elideOldest` (declared in `src/agents/budget.ts`, line 76). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "src/agents/budget.ts",
+     "start": 76,
+     "end": 94,
+     "name": "elideOldest",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "src/agents/budget.ts",
+     "start": 100,
+     "end": 115,
+     "name": "fitToWindow",
+     "level": 1
+    },
+    {
+     "path": "src/agents/loop.ts",
+     "start": 127,
+     "end": 358,
+     "name": "runAgent",
+     "level": 1
+    },
+    {
+     "path": "src/engine/compaction.ts",
+     "start": 72,
+     "end": 88,
+     "name": "transcriptFor",
+     "level": 1
+    },
+    {
+     "path": "src/engine/delegation.ts",
+     "start": 148,
+     "end": 254,
+     "name": "TurnRuntime.agentTool",
+     "level": 2
+    },
+    {
+     "path": "src/engine/engine.ts",
+     "start": 190,
+     "end": 530,
+     "name": "Engine.ask",
+     "level": 2
+    },
+    {
+     "path": "src/engine/compaction.ts",
+     "start": 157,
+     "end": 194,
+     "name": "compact",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "elideOldest",
+   "path": "src/agents/budget.ts",
+   "line": 76,
+   "direct": 3,
+   "total": 6
+  }
+ },
+ {
+  "id": "qa-arena-gemini-cli-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "gemini-cli",
+  "base": "2c4e541ce7e0b0b01800f46a6c64c35a4c316979",
+  "statement": "Find every place in this repository where the function `getEnvFilePath` (declared in `packages/cli/src/config/extensions/extensionSettings.ts`, line 48) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `getEnvFilePath`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "packages/cli/src/config/extension-manager.ts",
+     "line": 1114
+    },
+    {
+     "path": "packages/cli/src/config/extension-manager.ts",
+     "line": 1125
+    },
+    {
+     "path": "packages/cli/src/config/extensions/extensionSettings.ts",
+     "line": 183
+    },
+    {
+     "path": "packages/cli/src/config/extensions/extensionSettings.ts",
+     "line": 277
+    },
+    {
+     "path": "packages/cli/src/config/extensions/extensionSettings.ts",
+     "line": 80
+    },
+    {
+     "path": "packages/cli/src/config/extension-manager.ts",
+     "line": 84,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/config/extensions/extensionSettings.ts",
+     "line": 48,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/config/extensions/storage.ts",
+     "line": 34,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "getEnvFilePath",
+   "path": "packages/cli/src/config/extensions/extensionSettings.ts",
+   "line": 48,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-gemini-cli-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "gemini-cli",
+  "base": "2c4e541ce7e0b0b01800f46a6c64c35a4c316979",
+  "statement": "Find every place in this repository where the function `resolveEnvVarsInObject` (declared in `packages/cli/src/utils/envVarResolver.ts`, line 85) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `resolveEnvVarsInObject`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "packages/cli/src/config/extension-manager.ts",
+     "line": 1099
+    },
+    {
+     "path": "packages/cli/src/config/settings.ts",
+     "line": 1043
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 188
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 212
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 231
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 256
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 284
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 294
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 304
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 324
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 343
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 377
+    },
+    {
+     "path": "packages/cli/src/config/extension-manager.ts",
+     "line": 73,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/config/settings.ts",
+     "line": 54,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.test.ts",
+     "line": 10,
+     "optional": true
+    },
+    {
+     "path": "packages/a2a-server/src/config/settings.ts",
+     "line": 955,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/utils/envVarResolver.ts",
+     "line": 85,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "resolveEnvVarsInObject",
+   "path": "packages/cli/src/utils/envVarResolver.ts",
+   "line": 85,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-gemini-cli-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "gemini-cli",
+  "base": "2c4e541ce7e0b0b01800f46a6c64c35a4c316979",
+  "statement": "I plan to change the behaviour of the function `isFatalToolError` (declared in `packages/core/src/tools/tool-error.ts`, line 101). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "packages/core/src/tools/tool-error.ts",
+     "start": 101,
+     "end": 109,
+     "name": "isFatalToolError",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/utils/errors.ts",
+     "start": 122,
+     "end": 165,
+     "name": "handleToolError",
+     "level": 1
+    },
+    {
+     "path": "packages/core/src/agent/legacy-agent-session.ts",
+     "start": 174,
+     "end": 357,
+     "name": "LegacyAgentProtocol._runLoop",
+     "level": 1
+    },
+    {
+     "path": "packages/cli/src/nonInteractiveCli.ts",
+     "start": 77,
+     "end": 739,
+     "name": "runNonInteractive",
+     "level": 2
+    },
+    {
+     "path": "packages/cli/src/nonInteractiveCliAgentSession.ts",
+     "start": 82,
+     "end": 770,
+     "name": "runNonInteractive",
+     "level": 2
+    },
+    {
+     "path": "packages/core/src/agent/legacy-agent-session.ts",
+     "start": 156,
+     "end": 172,
+     "name": "LegacyAgentProtocol._runLoopInBackground",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "isFatalToolError",
+   "path": "packages/core/src/tools/tool-error.ts",
+   "line": 101,
+   "direct": 2,
+   "total": 5
+  }
+ },
+ {
+  "id": "qa-arena-gemini-cli-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "gemini-cli",
+  "base": "2c4e541ce7e0b0b01800f46a6c64c35a4c316979",
+  "statement": "I plan to change the behaviour of the function `isFileDiff` (declared in `packages/core/src/tools/tools.ts`, line 971). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "packages/core/src/tools/tools.ts",
+     "start": 971,
+     "end": 976,
+     "name": "isFileDiff",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "packages/cli/src/ui/hooks/toolMapping.ts",
+     "start": 39,
+     "end": 60,
+     "name": "getToolFileDiff",
+     "level": 1
+    },
+    {
+     "path": "packages/cli/src/ui/hooks/useStaticHistoryStartIndex.ts",
+     "start": 26,
+     "end": 71,
+     "name": "countToolResultChars",
+     "level": 1
+    },
+    {
+     "path": "packages/cli/src/ui/components/messages/DenseToolMessage.tsx",
+     "start": 258,
+     "end": 524,
+     "name": "DenseToolMessage",
+     "level": 2
+    },
+    {
+     "path": "packages/cli/src/ui/hooks/toolMapping.ts",
+     "start": 66,
+     "end": 75,
+     "name": "hasDensePayload",
+     "level": 2
+    },
+    {
+     "path": "packages/cli/src/ui/hooks/useStaticHistoryStartIndex.ts",
+     "start": 79,
+     "end": 101,
+     "name": "countHistoryItemChars",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "isFileDiff",
+   "path": "packages/core/src/tools/tools.ts",
+   "line": 971,
+   "direct": 2,
+   "total": 5
+  }
+ },
+ {
+  "id": "qa-arena-yt-dlp-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "yt-dlp",
+  "base": "525b8ebc637f3b8c85172755d6a606bd741b4080",
+  "statement": "Find every place in this repository where the function `deprecation_warning` (declared in `yt_dlp/utils/_utils.py`, line 1514) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `deprecation_warning`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "yt_dlp/YoutubeDL.py",
+     "line": 1159
+    },
+    {
+     "path": "yt_dlp/downloader/common.py",
+     "line": 197
+    },
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "line": 1944
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 584
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 588
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 592
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 596
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 600
+    },
+    {
+     "path": "yt_dlp/options.py",
+     "line": 2012
+    },
+    {
+     "path": "yt_dlp/postprocessor/__init__.py",
+     "line": 43
+    },
+    {
+     "path": "yt_dlp/postprocessor/common.py",
+     "line": 76
+    },
+    {
+     "path": "yt_dlp/postprocessor/common.py",
+     "line": 82
+    },
+    {
+     "path": "yt_dlp/postprocessor/ffmpeg.py",
+     "line": 1072
+    },
+    {
+     "path": "yt_dlp/update.py",
+     "line": 647
+    },
+    {
+     "path": "yt_dlp/utils/_utils.py",
+     "line": 1516
+    },
+    {
+     "path": "yt_dlp/utils/_utils.py",
+     "line": 1518
+    },
+    {
+     "path": "yt_dlp/utils/_utils.py",
+     "line": 1527
+    },
+    {
+     "path": "yt_dlp/utils/_utils.py",
+     "line": 2693
+    },
+    {
+     "path": "yt_dlp/utils/traversal.py",
+     "line": 106
+    },
+    {
+     "path": "yt_dlp/YoutubeDL.py",
+     "line": 122,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/downloader/common.py",
+     "line": 23,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "line": 54,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/networking/common.py",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/options.py",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/postprocessor/__init__.py",
+     "line": 37,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/postprocessor/common.py",
+     "line": 11,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/postprocessor/ffmpeg.py",
+     "line": 19,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/update.py",
+     "line": 22,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/utils/traversal.py",
+     "line": 19,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/YoutubeDL.py",
+     "line": 1158,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/postprocessor/common.py",
+     "line": 75,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/utils/_utils.py",
+     "line": 1514,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "deprecation_warning",
+   "path": "yt_dlp/utils/_utils.py",
+   "line": 1514,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-yt-dlp-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "yt-dlp",
+  "base": "525b8ebc637f3b8c85172755d6a606bd741b4080",
+  "statement": "Find every place in this repository where the method `YoutubeDLCookieJar.load` (declared in `yt_dlp/cookies.py`, line 1354) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `load`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "test/test_YoutubeDLCookieJar.py",
+     "line": 20
+    },
+    {
+     "path": "test/test_YoutubeDLCookieJar.py",
+     "line": 35
+    },
+    {
+     "path": "test/test_YoutubeDLCookieJar.py",
+     "line": 45
+    },
+    {
+     "path": "test/test_YoutubeDLCookieJar.py",
+     "line": 52
+    },
+    {
+     "path": "test/test_YoutubeDLCookieJar.py",
+     "line": 58
+    },
+    {
+     "path": "yt_dlp/cookies.py",
+     "line": 108
+    },
+    {
+     "path": "yt_dlp/cache.py",
+     "line": 56,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/cookies.py",
+     "line": 1215,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/cookies.py",
+     "line": 1354,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "YoutubeDLCookieJar.load",
+   "path": "yt_dlp/cookies.py",
+   "line": 1354,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-yt-dlp-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "yt-dlp",
+  "base": "525b8ebc637f3b8c85172755d6a606bd741b4080",
+  "statement": "I plan to change the behaviour of the method `InfoExtractor._parse_ism_formats_and_subtitles` (declared in `yt_dlp/extractor/common.py`, line 3244). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "start": 3244,
+     "end": 3360,
+     "name": "InfoExtractor._parse_ism_formats_and_subtitles",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "test/test_InfoExtractor.py",
+     "start": 1495,
+     "end": 1925,
+     "name": "TestInfoExtractor.test_parse_ism_formats",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "start": 3227,
+     "end": 3242,
+     "name": "InfoExtractor._extract_ism_formats_and_subtitles",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/extractor/generic.py",
+     "start": 762,
+     "end": 982,
+     "name": "GenericIE._real_extract",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "start": 2606,
+     "end": 2730,
+     "name": "InfoExtractor._parse_smil_formats_and_subtitles",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/extractor/common.py",
+     "start": 3221,
+     "end": 3225,
+     "name": "InfoExtractor._extract_ism_formats",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/extractor/eurosport.py",
+     "start": 129,
+     "end": 165,
+     "name": "EurosportIE._real_extract",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/extractor/redbee.py",
+     "start": 48,
+     "end": 80,
+     "name": "RedBeeBaseIE._get_formats_and_subtitles",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/extractor/tv4.py",
+     "start": 117,
+     "end": 174,
+     "name": "TV4IE._real_extract",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/extractor/vrt.py",
+     "start": 55,
+     "end": 90,
+     "name": "VRTBaseIE._extract_formats_and_subtitles",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "InfoExtractor._parse_ism_formats_and_subtitles",
+   "path": "yt_dlp/extractor/common.py",
+   "line": 3244,
+   "direct": 3,
+   "total": 9
+  }
+ },
+ {
+  "id": "qa-arena-yt-dlp-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "yt-dlp",
+  "base": "525b8ebc637f3b8c85172755d6a606bd741b4080",
+  "statement": "I plan to change the behaviour of the method `FlvReader.read_bytes` (declared in `yt_dlp/downloader/f4m.py`, line 24). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 24,
+     "end": 30,
+     "name": "FlvReader.read_bytes",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 118,
+     "end": 167,
+     "name": "FlvReader.read_abst",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 33,
+     "end": 34,
+     "name": "FlvReader.read_unsigned_long_long",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 36,
+     "end": 37,
+     "name": "FlvReader.read_unsigned_int",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 39,
+     "end": 40,
+     "name": "FlvReader.read_unsigned_char",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 42,
+     "end": 49,
+     "name": "FlvReader.read_string",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 51,
+     "end": 61,
+     "name": "FlvReader.read_box_info",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 63,
+     "end": 82,
+     "name": "FlvReader.read_asrt",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 84,
+     "end": 116,
+     "name": "FlvReader.read_afrt",
+     "level": 1
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 169,
+     "end": 172,
+     "name": "FlvReader.read_bootstrap_info",
+     "level": 2
+    },
+    {
+     "path": "yt_dlp/downloader/f4m.py",
+     "start": 309,
+     "end": 427,
+     "name": "F4mFD.real_download",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "FlvReader.read_bytes",
+   "path": "yt_dlp/downloader/f4m.py",
+   "line": 24,
+   "direct": 8,
+   "total": 10
+  }
+ },
+ {
+  "id": "qa-arena-stable-diffusion-webui-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "stable-diffusion-webui",
+  "base": "82a973c04367123ae98bd9abdf80d9eda9b910e2",
+  "statement": "Find every place in this repository where the method `Options.save` (declared in `modules/options.py`, line 182) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `save`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "modules/api/api.py",
+     "line": 686
+    },
+    {
+     "path": "modules/config_states.py",
+     "line": 191
+    },
+    {
+     "path": "modules/initialize_util.py",
+     "line": 83
+    },
+    {
+     "path": "modules/ui.py",
+     "line": 226
+    },
+    {
+     "path": "modules/ui_extensions.py",
+     "line": 51
+    },
+    {
+     "path": "modules/ui_extensions.py",
+     "line": 90
+    },
+    {
+     "path": "modules/ui_settings.py",
+     "line": 86
+    },
+    {
+     "path": "modules/ui_settings.py",
+     "line": 98
+    },
+    {
+     "path": "modules/hypernetworks/hypernetwork.py",
+     "line": 213,
+     "optional": true
+    },
+    {
+     "path": "modules/options.py",
+     "line": 182,
+     "optional": true
+    },
+    {
+     "path": "modules/textual_inversion/textual_inversion.py",
+     "line": 54,
+     "optional": true
+    },
+    {
+     "path": "modules/ui_prompt_styles.py",
+     "line": 80,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "Options.save",
+   "path": "modules/options.py",
+   "line": 182,
+   "sameName": 3
+  }
+ },
+ {
+  "id": "qa-arena-stable-diffusion-webui-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "stable-diffusion-webui",
+  "base": "82a973c04367123ae98bd9abdf80d9eda9b910e2",
+  "statement": "Find every place in this repository where the function `natural_sort_key` (declared in `modules/util.py`, line 8) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `natural_sort_key`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "modules/shared.py",
+     "line": 80
+    },
+    {
+     "path": "modules/util.py",
+     "line": 13
+    },
+    {
+     "path": "modules/util.py",
+     "line": 39
+    },
+    {
+     "path": "modules/util.py",
+     "line": 42
+    },
+    {
+     "path": "modules/util.py",
+     "line": 8,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "natural_sort_key",
+   "path": "modules/util.py",
+   "line": 8,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-stable-diffusion-webui-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "stable-diffusion-webui",
+  "base": "82a973c04367123ae98bd9abdf80d9eda9b910e2",
+  "statement": "I plan to change the behaviour of the function `get_filename` (declared in `modules/sd_vae.py`, line 68). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "modules/sd_vae.py",
+     "start": 68,
+     "end": 69,
+     "name": "get_filename",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "modules/sd_vae.py",
+     "start": 72,
+     "end": 106,
+     "name": "refresh_vae_list",
+     "level": 1
+    },
+    {
+     "path": "modules/sd_vae.py",
+     "start": 194,
+     "end": 234,
+     "name": "load_vae",
+     "level": 1
+    },
+    {
+     "path": "modules/initialize.py",
+     "start": 78,
+     "end": 169,
+     "name": "initialize_rest",
+     "level": 2
+    },
+    {
+     "path": "modules/shared_items.py",
+     "start": 31,
+     "end": 34,
+     "name": "refresh_vae_list",
+     "level": 2
+    },
+    {
+     "path": "modules/ui_checkpoint_merger.py",
+     "start": 30,
+     "end": 84,
+     "name": "UiCheckpointMerger.__init__",
+     "level": 2,
+     "optional": true
+    },
+    {
+     "path": "modules/ui_extra_networks_checkpoints_user_metadata.py",
+     "start": 34,
+     "end": 65,
+     "name": "CheckpointUserMetadataEditor.create_editor",
+     "level": 2,
+     "optional": true
+    },
+    {
+     "path": "modules/sd_models.py",
+     "start": 410,
+     "end": 539,
+     "name": "load_model_weights",
+     "level": 2
+    },
+    {
+     "path": "modules/sd_vae.py",
+     "start": 251,
+     "end": 283,
+     "name": "reload_vae_weights",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "get_filename",
+   "path": "modules/sd_vae.py",
+   "line": 68,
+   "direct": 2,
+   "total": 6
+  }
+ },
+ {
+  "id": "qa-arena-stable-diffusion-webui-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "stable-diffusion-webui",
+  "base": "82a973c04367123ae98bd9abdf80d9eda9b910e2",
+  "statement": "I plan to change the behaviour of the method `EmbeddingDatabase.load_textual_inversion_embeddings` (declared in `modules/textual_inversion/textual_inversion.py`, line 212). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "modules/textual_inversion/textual_inversion.py",
+     "start": 212,
+     "end": 243,
+     "name": "EmbeddingDatabase.load_textual_inversion_embeddings",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "modules/api/api.py",
+     "start": 771,
+     "end": 773,
+     "name": "Api.refresh_embeddings",
+     "level": 1
+    },
+    {
+     "path": "modules/api/api.py",
+     "start": 783,
+     "end": 792,
+     "name": "Api.create_embedding",
+     "level": 1
+    },
+    {
+     "path": "modules/processing.py",
+     "start": 863,
+     "end": 1150,
+     "name": "process_images_inner",
+     "level": 1
+    },
+    {
+     "path": "modules/sd_models.py",
+     "start": 786,
+     "end": 875,
+     "name": "load_model",
+     "level": 1
+    },
+    {
+     "path": "modules/textual_inversion/ui.py",
+     "start": 9,
+     "end": 14,
+     "name": "create_embedding",
+     "level": 1
+    },
+    {
+     "path": "modules/ui.py",
+     "start": 253,
+     "end": 1175,
+     "name": "create_ui",
+     "level": 1,
+     "optional": true
+    },
+    {
+     "path": "modules/ui_extra_networks_textual_inversion.py",
+     "start": 12,
+     "end": 13,
+     "name": "ExtraNetworksPageTextualInversion.refresh",
+     "level": 1
+    },
+    {
+     "path": "modules/api/api.py",
+     "start": 200,
+     "end": 270,
+     "name": "Api.__init__",
+     "level": 2,
+     "optional": true
+    },
+    {
+     "path": "modules/processing.py",
+     "start": 819,
+     "end": 860,
+     "name": "process_images",
+     "level": 2
+    },
+    {
+     "path": "modules/sd_models.py",
+     "start": 683,
+     "end": 701,
+     "name": "SdModelData.get_sd_model",
+     "level": 2
+    },
+    {
+     "path": "modules/sd_models.py",
+     "start": 878,
+     "end": 937,
+     "name": "reuse_model_from_already_loaded",
+     "level": 2
+    },
+    {
+     "path": "modules/sd_models.py",
+     "start": 940,
+     "end": 1002,
+     "name": "reload_model_weights",
+     "level": 2
+    },
+    {
+     "path": "webui.py",
+     "start": 48,
+     "end": 153,
+     "name": "webui",
+     "level": 2,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "EmbeddingDatabase.load_textual_inversion_embeddings",
+   "path": "modules/textual_inversion/textual_inversion.py",
+   "line": 212,
+   "direct": 7,
+   "total": 10
+  }
+ },
+ {
+  "id": "qa-arena-ollama-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "ollama",
+  "base": "01e16e34323215cfaa20e58ff1bac4785997b9c7",
+  "statement": "Find every place in this repository where the method `Router.Forward` (declared in `mlxrunner/model/gemma4/gemma4.go`, line 1464) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `Forward`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1334
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4_moe_test.go",
+     "line": 105
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4_moe_test.go",
+     "line": 320
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4_moe_test.go",
+     "line": 58
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4_moe_test.go",
+     "line": 82
+    },
+    {
+     "path": "mlx/nn.go",
+     "line": 9,
+     "optional": true
+    },
+    {
+     "path": "mlx/nn.go",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/collective_replay_test.go",
+     "line": 40,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/dflash_test.go",
+     "line": 53,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/embed_test.go",
+     "line": 29,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/embed_test.go",
+     "line": 202,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/embed_test.go",
+     "line": 330,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/evaluation_test.go",
+     "line": 23,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/evaluation_test.go",
+     "line": 152,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/evaluation_test.go",
+     "line": 173,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/grounding_interface_test.go",
+     "line": 69,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 79,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 87,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 94,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 129,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 673,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 701,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 728,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 747,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 799,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/cohere2_moe/cohere2_moe.go",
+     "line": 806,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/d1/model.go",
+     "line": 111,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/d3/model.go",
+     "line": 77,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/deepseek_v41/model.go",
+     "line": 242,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/dflash/dflash.go",
+     "line": 685,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/dflash/dflash.go",
+     "line": 917,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/dflash/dflash.go",
+     "line": 1000,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/dflash/dflash2_test.go",
+     "line": 87,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/flint.go",
+     "line": 251,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/flint.go",
+     "line": 289,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/flint.go",
+     "line": 298,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/moe.go",
+     "line": 13,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/moe.go",
+     "line": 77,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/moe.go",
+     "line": 152,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/moe.go",
+     "line": 225,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/flint/moe.go",
+     "line": 257,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/assistant.go",
+     "line": 276,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/assistant.go",
+     "line": 337,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/assistant.go",
+     "line": 354,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/audio.go",
+     "line": 388,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/audio.go",
+     "line": 404,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/audio.go",
+     "line": 461,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/audio.go",
+     "line": 482,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1104,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1318,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1368,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1456,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1464,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4.go",
+     "line": 1497,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/gemma4_moe_test.go",
+     "line": 400,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/media.go",
+     "line": 110,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4/vision.go",
+     "line": 344,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4embedding/forward.go",
+     "line": 32,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4embedding/forward.go",
+     "line": 142,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4embedding/forward.go",
+     "line": 168,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/gemma4embedding/forward.go",
+     "line": 206,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/glimmer.go",
+     "line": 531,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/glimmer.go",
+     "line": 620,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/glimmer.go",
+     "line": 634,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/glimmer.go",
+     "line": 670,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/vision.go",
+     "line": 192,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/vision.go",
+     "line": 200,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/vision.go",
+     "line": 219,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glimmer/vision.go",
+     "line": 223,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 101,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 163,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 174,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 229,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 293,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 305,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 332,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 349,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 359,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm4_moe_lite/glm4_moe_lite.go",
+     "line": 791,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/glm5/model.go",
+     "line": 222,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/grounding.go",
+     "line": 26,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/inkling2/draft.go",
+     "line": 268,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/inkling2/model.go",
+     "line": 190,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 117,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1063,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1102,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1120,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1212,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1245,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laguna/laguna.go",
+     "line": 1257,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/laya/model.go",
+     "line": 137,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3.go",
+     "line": 313,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3.go",
+     "line": 373,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3.go",
+     "line": 392,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3.go",
+     "line": 430,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3.go",
+     "line": 463,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 302,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 317,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 350,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 354,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 368,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 382,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3audio/encoder.go",
+     "line": 426,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3speech/embed.go",
+     "line": 34,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/lfm3speech/layers.go",
+     "line": 46,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/media.go",
+     "line": 247,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/vision.go",
+     "line": 216,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/vision.go",
+     "line": 228,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/vision.go",
+     "line": 245,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/lfm3/vision.go",
+     "line": 266,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/llama/llama.go",
+     "line": 216,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/llama/llama.go",
+     "line": 254,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/llama/llama.go",
+     "line": 259,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/llama/llama.go",
+     "line": 290,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/model.go",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/model.go",
+     "line": 72,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/grounding.go",
+     "line": 358,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/molmo3.go",
+     "line": 96,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/text.go",
+     "line": 138,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/text.go",
+     "line": 143,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/text.go",
+     "line": 172,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/vision.go",
+     "line": 288,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/vision.go",
+     "line": 294,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/molmo3/vision.go",
+     "line": 306,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/attention.go",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/moe.go",
+     "line": 69,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/mtp.go",
+     "line": 68,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/nemochonk.go",
+     "line": 96,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/nemochonk.go",
+     "line": 129,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/nemochonk.go",
+     "line": 169,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/nemochonk.go",
+     "line": 211,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemochonk/nemochonk.go",
+     "line": 230,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1174,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1265,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1292,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1412,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1512,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1532,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/nemotron_h.go",
+     "line": 1591,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotron_h/vision.go",
+     "line": 529,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/nemotrondecision/model.go",
+     "line": 123,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/phonon/model.go",
+     "line": 270,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/pplxdecider/model.go",
+     "line": 104,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3/qwen3.go",
+     "line": 254,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3/qwen3.go",
+     "line": 292,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3/qwen3.go",
+     "line": 297,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3/qwen3.go",
+     "line": 330,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 166,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1093,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1143,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1210,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1214,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1296,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1392,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1405,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen3_5/qwen3_5.go",
+     "line": 1472,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/engram.go",
+     "line": 411,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/hc_kernels_test.go",
+     "line": 137,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/hyper_connection.go",
+     "line": 261,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/linear_attention.go",
+     "line": 94,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/moe.go",
+     "line": 26,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/moe.go",
+     "line": 55,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/moe.go",
+     "line": 169,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/mtp.go",
+     "line": 67,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/qsa.go",
+     "line": 79,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/qwen4_exp.go",
+     "line": 233,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/qwen4_exp/qwen4_exp.go",
+     "line": 498,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/ripple/forward.go",
+     "line": 12,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/ripple/forward.go",
+     "line": 38,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/ripple/forward.go",
+     "line": 46,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/ripple/forward.go",
+     "line": 89,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/model/ripple/ripple_test.go",
+     "line": 163,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/mtp_test.go",
+     "line": 56,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/mtp_test.go",
+     "line": 116,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/mtp_test.go",
+     "line": 175,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/mtp_test.go",
+     "line": 1514,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/mtp_test.go",
+     "line": 1706,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/conv.go",
+     "line": 35,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/embedding.go",
+     "line": 8,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/embedding.go",
+     "line": 21,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/embedding.go",
+     "line": 41,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/linear.go",
+     "line": 7,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/linear.go",
+     "line": 24,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/linear.go",
+     "line": 69,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/multilinear.go",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/norm.go",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/nn/norm.go",
+     "line": 29,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/pipeline_panic_test.go",
+     "line": 47,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/pipeline_test.go",
+     "line": 27,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/ripple_test.go",
+     "line": 491,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/scheduler_test.go",
+     "line": 29,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/scheduler_test.go",
+     "line": 306,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/scheduler_test.go",
+     "line": 750,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/score_hidden_test.go",
+     "line": 110,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/score_test.go",
+     "line": 43,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "line": 337,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/speculate_ragged_test.go",
+     "line": 293,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/speculate_ragged_test.go",
+     "line": 343,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "Router.Forward",
+   "path": "mlxrunner/model/gemma4/gemma4.go",
+   "line": 1464,
+   "sameName": 194
+  }
+ },
+ {
+  "id": "qa-arena-ollama-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "ollama",
+  "base": "01e16e34323215cfaa20e58ff1bac4785997b9c7",
+  "statement": "Find every place in this repository where the method `llamaServerRunner.tokenize` (declared in `llm/llama_server.go`, line 2819) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `tokenize`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "llm/llama_server.go",
+     "line": 2231
+    },
+    {
+     "path": "llm/llama_server.go",
+     "line": 2915
+    },
+    {
+     "path": "llm/llama_server.go",
+     "line": 2922
+    },
+    {
+     "path": "llm/llama_server.go",
+     "line": 329
+    },
+    {
+     "path": "llm/llama_server_speech.go",
+     "line": 58
+    },
+    {
+     "path": "llm/llama_server.go",
+     "line": 2819,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/client.go",
+     "line": 695,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "llamaServerRunner.tokenize",
+   "path": "llm/llama_server.go",
+   "line": 2819,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-ollama-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "ollama",
+  "base": "01e16e34323215cfaa20e58ff1bac4785997b9c7",
+  "statement": "I plan to change the behaviour of the method `lazy.rest` (declared in `fs/gguf/lazy.go`, line 87). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "fs/gguf/lazy.go",
+     "start": 87,
+     "end": 97,
+     "name": "lazy.rest",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 466,
+     "end": 482,
+     "name": "File.TensorInfo",
+     "level": 1
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 491,
+     "end": 495,
+     "name": "File.TensorDataOffset",
+     "level": 1
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 504,
+     "end": 508,
+     "name": "File.TensorInfos",
+     "level": 1
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 510,
+     "end": 534,
+     "name": "File.TensorReader",
+     "level": 1
+    },
+    {
+     "path": "fs/gguf/lazy.go",
+     "start": 61,
+     "end": 85,
+     "name": "lazy.All",
+     "level": 1
+    },
+    {
+     "path": "compatmigrate/migrate.go",
+     "start": 372,
+     "end": 374,
+     "name": "sourceTensorExists",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/migrate.go",
+     "start": 376,
+     "end": 379,
+     "name": "sourceTensorShape",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/migrate_test.go",
+     "start": 238,
+     "end": 384,
+     "name": "TestEnsureLocalCompatibilityMigrationGemma4",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/migrate_test.go",
+     "start": 468,
+     "end": 553,
+     "name": "TestEnsureLocalCompatibilityMigrationLaguna",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_test.go",
+     "start": 91,
+     "end": 231,
+     "name": "TestRead",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/llama3.go",
+     "start": 72,
+     "end": 105,
+     "name": "RewriteLlama3MetadataLayer",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/migrate_test.go",
+     "start": 1056,
+     "end": 1081,
+     "name": "fixtureSourceModel",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/source_model.go",
+     "start": 15,
+     "end": 88,
+     "name": "loadSourceModelFromManifest",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/tensor_row.go",
+     "start": 46,
+     "end": 80,
+     "name": "sourceTensorRow.WriteTo",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/migrate.go",
+     "start": 363,
+     "end": 370,
+     "name": "sourceTensorHasPrefix",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/qwen3next.go",
+     "start": 10,
+     "end": 20,
+     "name": "qwen3NextMigrator.NeedsMigration",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/source_tensor.go",
+     "start": 31,
+     "end": 47,
+     "name": "readSourceTensors",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 536,
+     "end": 552,
+     "name": "File.validateTensorData",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_test.go",
+     "start": 282,
+     "end": 327,
+     "name": "FuzzOpen",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_test.go",
+     "start": 340,
+     "end": 360,
+     "name": "BenchmarkRead",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/metadata.go",
+     "start": 24,
+     "end": 57,
+     "name": "ReadFileMetadata",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/source_tensor.go",
+     "start": 130,
+     "end": 177,
+     "name": "sourceTensor.WriteTo",
+     "level": 2
+    },
+    {
+     "path": "compatmigrate/tensor_ops.go",
+     "start": 303,
+     "end": 327,
+     "name": "readSourceTensorFloatData",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_internal_test.go",
+     "start": 247,
+     "end": 270,
+     "name": "TestTensorReaderReturnsLazyParseError",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_internal_test.go",
+     "start": 272,
+     "end": 298,
+     "name": "TestTensorReaderRejectsInvalidOffset",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf_internal_test.go",
+     "start": 300,
+     "end": 321,
+     "name": "TestTensorReaderRejectsMissingTensor",
+     "level": 2
+    },
+    {
+     "path": "fs/gguf/gguf.go",
+     "start": 462,
+     "end": 464,
+     "name": "File.KeyValues",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "lazy.rest",
+   "path": "fs/gguf/lazy.go",
+   "line": 87,
+   "direct": 5,
+   "total": 27
+  }
+ },
+ {
+  "id": "qa-arena-ollama-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "ollama",
+  "base": "01e16e34323215cfaa20e58ff1bac4785997b9c7",
+  "statement": "I plan to change the behaviour of the function `commitSpeculation` (declared in `mlxrunner/speculate.go`, line 546). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 546,
+     "end": 575,
+     "name": "commitSpeculation",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "mlxrunner/dflash.go",
+     "start": 272,
+     "end": 278,
+     "name": "dflashDraftSession.commitBlock",
+     "level": 1
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 191,
+     "end": 203,
+     "name": "speculationSession.deferRollback",
+     "level": 1
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 208,
+     "end": 219,
+     "name": "speculationSession.drainRollback",
+     "level": 1
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 630,
+     "end": 940,
+     "name": "Runner.acceptDrafts",
+     "level": 1
+    },
+    {
+     "path": "mlxrunner/speculate_replay_test.go",
+     "start": 20,
+     "end": 106,
+     "name": "TestSpeculationReplayMatchesSnapshots",
+     "level": 1
+    },
+    {
+     "path": "mlxrunner/dflash.go",
+     "start": 125,
+     "end": 157,
+     "name": "dflashDraftSession.proposeAhead",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/dflash.go",
+     "start": 282,
+     "end": 305,
+     "name": "dflashDraftSession.flush",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/dflash.go",
+     "start": 337,
+     "end": 350,
+     "name": "dflashDraftSession.forwardVerified",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/dflash.go",
+     "start": 373,
+     "end": 381,
+     "name": "dflashDraftSession.prepareBlock",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/scheduler.go",
+     "start": 964,
+     "end": 1135,
+     "name": "batchScheduler.decode",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/scheduler.go",
+     "start": 1248,
+     "end": 1256,
+     "name": "batchScheduler.flushPending",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/scheduler_test.go",
+     "start": 319,
+     "end": 574,
+     "name": "TestBatchSchedulerDraftHandoffs",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 450,
+     "end": 459,
+     "name": "speculativeDecoder.pipeline",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 461,
+     "end": 469,
+     "name": "speculativeDecoder.batched",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 480,
+     "end": 495,
+     "name": "speculativeDecoder.close",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_ragged_test.go",
+     "start": 395,
+     "end": 475,
+     "name": "TestBatchSchedulerRaggedSharedVerify",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/collective_replay_test.go",
+     "start": 96,
+     "end": 137,
+     "name": "TestCollectiveReplayAbortBeforeResolve",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/collective_replay_test.go",
+     "start": 139,
+     "end": 219,
+     "name": "TestCollectiveReplayAcceptanceContinuation",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/scheduler.go",
+     "start": 1150,
+     "end": 1216,
+     "name": "batchScheduler.verifyPending",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate.go",
+     "start": 585,
+     "end": 588,
+     "name": "speculationSession.accept",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 98,
+     "end": 173,
+     "name": "TestAcceptDraftBatchGrammarFailureIsolated",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 175,
+     "end": 222,
+     "name": "TestAcceptDraftBatchGrammarFailureRecurrent",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 231,
+     "end": 287,
+     "name": "TestAcceptDraftBatchPreservesSampling",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 291,
+     "end": 329,
+     "name": "TestAcceptDraftBatchMaterializesParkedState",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 344,
+     "end": 428,
+     "name": "TestAcceptDraftBatchOwnsRetainedFeatures",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 15,
+     "end": 70,
+     "name": "TestAcceptDraftBatch",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_batch_test.go",
+     "start": 72,
+     "end": 96,
+     "name": "TestAcceptDraftBatchRejectsMismatchedLengths",
+     "level": 2
+    },
+    {
+     "path": "mlxrunner/speculate_ragged_test.go",
+     "start": 62,
+     "end": 112,
+     "name": "runRaggedVerify",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "commitSpeculation",
+   "path": "mlxrunner/speculate.go",
+   "line": 546,
+   "direct": 5,
+   "total": 28
+  }
+ },
+ {
+  "id": "qa-arena-caveman-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "caveman",
+  "base": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+  "statement": "Find every place in this repository where the method `responsesStream.fail` (declared in `proxy/internal/translate/responses_stream.go`, line 289) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `fail`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 599
+    },
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 609
+    },
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 713
+    },
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 785
+    },
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 835
+    },
+    {
+     "path": "proxy/internal/translate/translate.go",
+     "line": 696
+    },
+    {
+     "path": "engine/evals/graders.go",
+     "line": 46,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/translate/chat_stream.go",
+     "line": 210,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/translate/messages_stream.go",
+     "line": 275,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/translate/responses_stream.go",
+     "line": 289,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "responsesStream.fail",
+   "path": "proxy/internal/translate/responses_stream.go",
+   "line": 289,
+   "sameName": 3
+  }
+ },
+ {
+  "id": "qa-arena-caveman-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "caveman",
+  "base": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+  "statement": "Find every place in this repository where the function `itoa` (declared in `proxy/internal/gateway/server.go`, line 860) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `itoa`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "proxy/internal/gateway/cache_warm.go",
+     "line": 742
+    },
+    {
+     "path": "proxy/internal/gateway/cache_warm_policy_test.go",
+     "line": 382
+    },
+    {
+     "path": "proxy/internal/gateway/cache_warm_policy_test.go",
+     "line": 391
+    },
+    {
+     "path": "proxy/internal/gateway/cache_warm_policy_test.go",
+     "line": 565
+    },
+    {
+     "path": "proxy/internal/gateway/cache_warm_table_test.go",
+     "line": 176
+    },
+    {
+     "path": "proxy/internal/gateway/server.go",
+     "line": 814
+    },
+    {
+     "path": "proxy/internal/gateway/server.go",
+     "line": 816
+    },
+    {
+     "path": "engine/cmd/caveman-engine/pixel_density_test.go",
+     "line": 264,
+     "optional": true
+    },
+    {
+     "path": "engine/pixel/transform_anthropic_test.go",
+     "line": 503,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/gateway/server.go",
+     "line": 860,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/store/learn_loops.go",
+     "line": 219,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "itoa",
+   "path": "proxy/internal/gateway/server.go",
+   "line": 860,
+   "sameName": 3
+  }
+ },
+ {
+  "id": "qa-arena-caveman-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "caveman",
+  "base": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+  "statement": "I plan to change the behaviour of the function `randomToken` (declared in `proxy/internal/pool/chatgpt.go`, line 354). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "proxy/internal/pool/chatgpt.go",
+     "start": 354,
+     "end": 358,
+     "name": "randomToken",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/pool/chatgpt.go",
+     "start": 71,
+     "end": 165,
+     "name": "Store.LoginChatGPT",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/pool/pool.go",
+     "start": 323,
+     "end": 360,
+     "name": "lockIndex",
+     "level": 1
+    },
+    {
+     "path": "proxy/cmd/caveman-proxy/provider_login.go",
+     "start": 17,
+     "end": 38,
+     "name": "runProviderLogin",
+     "level": 2
+    },
+    {
+     "path": "proxy/internal/pool/pool.go",
+     "start": 237,
+     "end": 306,
+     "name": "Store.saveIf",
+     "level": 2
+    },
+    {
+     "path": "proxy/internal/pool/pool_test.go",
+     "start": 309,
+     "end": 340,
+     "name": "TestIndexLockIsSharedAndStaleLocksBreak",
+     "level": 2
+    },
+    {
+     "path": "proxy/internal/pool/pool_test.go",
+     "start": 356,
+     "end": 368,
+     "name": "TestUnlockRemovesOnlyItsOwnLock",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "randomToken",
+   "path": "proxy/internal/pool/chatgpt.go",
+   "line": 354,
+   "direct": 2,
+   "total": 6
+  }
+ },
+ {
+  "id": "qa-arena-caveman-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "caveman",
+  "base": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+  "statement": "I plan to change the behaviour of the function `configTrendSink` (declared in `proxy/internal/store/detect_config_trend.go`, line 107). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "proxy/internal/store/detect_config_trend.go",
+     "start": 107,
+     "end": 173,
+     "name": "configTrendSink",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "proxy/internal/store/detect_config_trend_test.go",
+     "start": 96,
+     "end": 111,
+     "name": "TestConfigTrendIgnoresDriftAndShrinkage",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/store/detect_config_trend_test.go",
+     "start": 29,
+     "end": 74,
+     "name": "TestConfigTrendComparesAgainstTheUsersOwnHistory",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/store/detect_config_trend_test.go",
+     "start": 78,
+     "end": 92,
+     "name": "TestConfigTrendSilentWithoutHistory",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/store/learn.go",
+     "start": 171,
+     "end": 335,
+     "name": "Store.buildLearnPlan",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/store/learn_v2_p0_test.go",
+     "start": 563,
+     "end": 585,
+     "name": "TestConfigGrowthChargesEachFileAtItsOwnSessionsRate",
+     "level": 1
+    },
+    {
+     "path": "proxy/internal/store/learn.go",
+     "start": 160,
+     "end": 162,
+     "name": "Store.BuildLearnPlanWithRetro",
+     "level": 2
+    },
+    {
+     "path": "proxy/internal/store/learn.go",
+     "start": 167,
+     "end": 169,
+     "name": "Store.BuildLearnPlanFilteredWithRetro",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "configTrendSink",
+   "path": "proxy/internal/store/detect_config_trend.go",
+   "line": 107,
+   "direct": 5,
+   "total": 7
+  }
+ },
+ {
+  "id": "qa-arena-termux-app-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "termux-app",
+  "base": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
+  "statement": "Find every place in this repository where the method `ExecutionCommand.Runner.runnerOf` (declared in `termux-shared/src/main/java/com/termux/shared/shell/command/ExecutionCommand.java`, line 90) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `runnerOf`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "app/src/main/java/com/termux/app/RunCommandService.java",
+     "line": 110
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/TermuxService.java",
+     "line": 373
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/shell/command/ExecutionCommand.java",
+     "line": 102
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/shell/command/environment/ShellCommandShellEnvironment.java",
+     "line": 51
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/shell/command/ExecutionCommand.java",
+     "line": 90,
+     "optional": true
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/shell/command/ExecutionCommand.java",
+     "line": 101,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "ExecutionCommand.Runner.runnerOf",
+   "path": "termux-shared/src/main/java/com/termux/shared/shell/command/ExecutionCommand.java",
+   "line": 90,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-termux-app-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "termux-app",
+  "base": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
+  "statement": "Find every place in this repository where the method `TerminalRow.setChar` (declared in `terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java`, line 156) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `setChar`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalBuffer.java",
+     "line": 530
+    },
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java",
+     "line": 187
+    },
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java",
+     "line": 190
+    },
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java",
+     "line": 85
+    },
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalBuffer.java",
+     "line": 526,
+     "optional": true
+    },
+    {
+     "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java",
+     "line": 156,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "TerminalRow.setChar",
+   "path": "terminal-emulator/src/main/java/com/termux/terminal/TerminalRow.java",
+   "line": 156,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-termux-app-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "termux-app",
+  "base": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
+  "statement": "I plan to change the behaviour of the method `TerminalRenderer.getFontWidth` (declared in `terminal-view/src/main/java/com/termux/view/TerminalRenderer.java`, line 406). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalRenderer.java",
+     "start": 406,
+     "end": 408,
+     "name": "TerminalRenderer.getFontWidth",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalView.java",
+     "start": 985,
+     "end": 1019,
+     "name": "TerminalView.updateSize",
+     "level": 1
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/textselection/TextSelectionCursorController.java",
+     "start": 110,
+     "end": 215,
+     "name": "TextSelectionCursorController.setActionModeCallBacks",
+     "level": 1
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalView.java",
+     "start": 290,
+     "end": 306,
+     "name": "TerminalView.attachSession",
+     "level": 2
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalView.java",
+     "start": 515,
+     "end": 518,
+     "name": "TerminalView.setTextSize",
+     "level": 2
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalView.java",
+     "start": 520,
+     "end": 524,
+     "name": "TerminalView.setTypeface",
+     "level": 2
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/TerminalView.java",
+     "start": 979,
+     "end": 982,
+     "name": "TerminalView.onSizeChanged",
+     "level": 2
+    },
+    {
+     "path": "terminal-view/src/main/java/com/termux/view/textselection/TextSelectionCursorController.java",
+     "start": 45,
+     "end": 54,
+     "name": "TextSelectionCursorController.show",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "TerminalRenderer.getFontWidth",
+   "path": "terminal-view/src/main/java/com/termux/view/TerminalRenderer.java",
+   "line": 406,
+   "direct": 2,
+   "total": 7
+  }
+ },
+ {
+  "id": "qa-arena-termux-app-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "termux-app",
+  "base": "e61a5bec9cb0a4b69476c35d08381a3ab94c6c4d",
+  "statement": "I plan to change the behaviour of the method `TermuxFileUtils.isTermuxFilesDirectoryAccessible` (declared in `termux-shared/src/main/java/com/termux/shared/termux/file/TermuxFileUtils.java`, line 257). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/termux/file/TermuxFileUtils.java",
+     "start": 257,
+     "end": 270,
+     "name": "TermuxFileUtils.isTermuxFilesDirectoryAccessible",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/TermuxApplication.java",
+     "start": 24,
+     "end": 74,
+     "name": "TermuxApplication.onCreate",
+     "level": 1
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/TermuxInstaller.java",
+     "start": 65,
+     "end": 240,
+     "name": "TermuxInstaller.setupBootstrapIfNeeded",
+     "level": 1
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/event/SystemEventReceiver.java",
+     "start": 58,
+     "end": 66,
+     "name": "SystemEventReceiver.onActionPackageUpdated",
+     "level": 1
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java",
+     "start": 474,
+     "end": 498,
+     "name": "TermuxUtils.getAppInfoMarkdownStringInner",
+     "level": 1
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/TermuxActivity.java",
+     "start": 386,
+     "end": 430,
+     "name": "TermuxActivity.onServiceConnected",
+     "level": 2
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/TermuxInstaller.java",
+     "start": 242,
+     "end": 264,
+     "name": "TermuxInstaller.showBootstrapErrorDialog",
+     "level": 2
+    },
+    {
+     "path": "app/src/main/java/com/termux/app/event/SystemEventReceiver.java",
+     "start": 32,
+     "end": 52,
+     "name": "SystemEventReceiver.onReceive",
+     "level": 2
+    },
+    {
+     "path": "termux-shared/src/main/java/com/termux/shared/termux/TermuxUtils.java",
+     "start": 431,
+     "end": 466,
+     "name": "TermuxUtils.getAppInfoMarkdownString",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "TermuxFileUtils.isTermuxFilesDirectoryAccessible",
+   "path": "termux-shared/src/main/java/com/termux/shared/termux/file/TermuxFileUtils.java",
+   "line": 257,
+   "direct": 4,
+   "total": 8
+  }
+ },
+ {
+  "id": "qa-arena-jadx-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "jadx",
+  "base": "63356dd4742b4703e991d12e261ce2eb35bd5a77",
+  "statement": "Find every place in this repository where the method `SSAVar.getImmutableType` (declared in `jadx-core/src/main/java/jadx/core/dex/instructions/args/SSAVar.java`, line 89) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `getImmutableType`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/RegisterArg.java",
+     "line": 62
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/SSAVar.java",
+     "line": 112
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/SSAVar.java",
+     "line": 244
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/InitCodeVariables.java",
+     "line": 98
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/regions/variables/ProcessVariables.java",
+     "line": 182
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/typeinference/FixTypesVisitor.java",
+     "line": 955
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/typeinference/TypeInferenceVisitor.java",
+     "line": 109
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/typeinference/TypeSearch.java",
+     "line": 212
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/typeinference/TypeUpdate.java",
+     "line": 272
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/RegisterArg.java",
+     "line": 60,
+     "optional": true
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/SSAVar.java",
+     "line": 89,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "SSAVar.getImmutableType",
+   "path": "jadx-core/src/main/java/jadx/core/dex/instructions/args/SSAVar.java",
+   "line": 89,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-jadx-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "jadx",
+  "base": "63356dd4742b4703e991d12e261ce2eb35bd5a77",
+  "statement": "Find every place in this repository where the method `JadxWrapper.getResources` (declared in `jadx-gui/src/main/java/jadx/gui/JadxWrapper.java`, line 298) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `getResources`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/treemodel/ApkSignatureNode.java",
+     "line": 52
+    },
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/treemodel/JRoot.java",
+     "line": 48
+    },
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/ui/MainWindow.java",
+     "line": 1266
+    },
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/ui/export/ExportProjectDialog.java",
+     "line": 139
+    },
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/ui/treenodes/SummaryNode.java",
+     "line": 114
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/api/JadxDecompiler.java",
+     "line": 473,
+     "optional": true
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/xmlgen/ResourceStorage.java",
+     "line": 77,
+     "optional": true
+    },
+    {
+     "path": "jadx-gui/src/main/java/jadx/gui/JadxWrapper.java",
+     "line": 298,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "JadxWrapper.getResources",
+   "path": "jadx-gui/src/main/java/jadx/gui/JadxWrapper.java",
+   "line": 298,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-jadx-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "jadx",
+  "base": "63356dd4742b4703e991d12e261ce2eb35bd5a77",
+  "statement": "I plan to change the behaviour of the method `BlockUtils.visitDFS` (declared in `jadx-core/src/main/java/jadx/core/utils/BlockUtils.java`, line 615). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "jadx-core/src/main/java/jadx/core/utils/BlockUtils.java",
+     "start": 615,
+     "end": 617,
+     "name": "BlockUtils.visitDFS",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/codegen/SimpleModeHelper.java",
+     "start": 146,
+     "end": 150,
+     "name": "SimpleModeHelper.getSortedBlocks",
+     "level": 1
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/blocks/BlockExceptionHandler.java",
+     "start": 51,
+     "end": 75,
+     "name": "BlockExceptionHandler.process",
+     "level": 1
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/blocks/DominatorTree.java",
+     "start": 29,
+     "end": 38,
+     "name": "DominatorTree.sortBlocks",
+     "level": 1
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/codegen/SimpleModeHelper.java",
+     "start": 36,
+     "end": 84,
+     "name": "SimpleModeHelper.prepareBlocks",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/blocks/BlockProcessor.java",
+     "start": 414,
+     "end": 434,
+     "name": "BlockProcessor.independentBlockTreeMod",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/blocks/DominatorTree.java",
+     "start": 23,
+     "end": 27,
+     "name": "DominatorTree.compute",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "BlockUtils.visitDFS",
+   "path": "jadx-core/src/main/java/jadx/core/utils/BlockUtils.java",
+   "line": 615,
+   "direct": 3,
+   "total": 6
+  }
+ },
+ {
+  "id": "qa-arena-jadx-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "jadx",
+  "base": "63356dd4742b4703e991d12e261ce2eb35bd5a77",
+  "statement": "I plan to change the behaviour of the method `SignatureParser.consumeUntil` (declared in `jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java`, line 128). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 127,
+     "end": 131,
+     "name": "SignatureParser.consumeUntil",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 133,
+     "end": 170,
+     "name": "SignatureParser.consumeType",
+     "level": 1
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 276,
+     "end": 298,
+     "name": "SignatureParser.consumeGenericTypeParameters",
+     "level": 1
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 172,
+     "end": 188,
+     "name": "SignatureParser.consumeTypeList",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 248,
+     "end": 269,
+     "name": "SignatureParser.consumeGenericArgs",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 305,
+     "end": 325,
+     "name": "SignatureParser.consumeExtendsTypesList",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+     "start": 327,
+     "end": 347,
+     "name": "SignatureParser.consumeMethodArgs",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/SignatureProcessor.java",
+     "start": 154,
+     "end": 178,
+     "name": "SignatureProcessor.parseFieldSignature",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/SignatureProcessor.java",
+     "start": 180,
+     "end": 207,
+     "name": "SignatureProcessor.parseMethodSignature",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/SignatureProcessor.java",
+     "start": 45,
+     "end": 59,
+     "name": "SignatureProcessor.parseClassSignature",
+     "level": 2
+    },
+    {
+     "path": "jadx-core/src/main/java/jadx/core/dex/visitors/debuginfo/DebugInfoAttachVisitor.java",
+     "start": 153,
+     "end": 169,
+     "name": "DebugInfoAttachVisitor.getVarType",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "SignatureParser.consumeUntil",
+   "path": "jadx-core/src/main/java/jadx/core/dex/nodes/parser/SignatureParser.java",
+   "line": 128,
+   "direct": 2,
+   "total": 10
+  }
+ },
+ {
+  "id": "qa-arena-claw-code-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "claw-code",
+  "base": "6a06b72e51927f88d99bb3f28439f028816d3849",
+  "statement": "Find every place in this repository where the method `OpenAiCompatClient.from_env` (declared in `rust/crates/api/src/providers/openai_compat.rs`, line 157) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `from_env`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "rust/crates/api/src/client.rs",
+     "line": 135
+    },
+    {
+     "path": "rust/crates/api/src/client.rs",
+     "line": 160
+    },
+    {
+     "path": "rust/crates/api/src/client.rs",
+     "line": 181
+    },
+    {
+     "path": "rust/crates/api/src/client.rs",
+     "line": 92
+    },
+    {
+     "path": "rust/crates/api/src/providers/openai_compat.rs",
+     "line": 2500
+    },
+    {
+     "path": "rust/crates/api/src/providers/openai_compat.rs",
+     "line": 2519
+    },
+    {
+     "path": "rust/crates/api/src/http_client.rs",
+     "line": 40,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/api/src/http_client.rs",
+     "line": 87,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/api/src/providers/anthropic.rs",
+     "line": 42,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/api/src/providers/anthropic.rs",
+     "line": 161,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/api/src/providers/openai_compat.rs",
+     "line": 157,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/claw-rag-service/src/embed.rs",
+     "line": 14,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/runtime/src/remote.rs",
+     "line": 68,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/runtime/src/remote.rs",
+     "line": 91,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "OpenAiCompatClient.from_env",
+   "path": "rust/crates/api/src/providers/openai_compat.rs",
+   "line": 157,
+   "sameName": 7
+  }
+ },
+ {
+  "id": "qa-arena-claw-code-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "claw-code",
+  "base": "6a06b72e51927f88d99bb3f28439f028816d3849",
+  "statement": "Find every place in this repository where the method `PluginTool.definition` (declared in `rust/crates/plugins/src/lib.rs`, line 298) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `definition`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 3671
+    },
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 825
+    },
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 829
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 158
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 186
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 292
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 297
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 298
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 299
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 330
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 336
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 350
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 425
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 443
+    },
+    {
+     "path": "rust/crates/tools/src/lib.rs",
+     "line": 444
+    },
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 263,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 298,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/plugins/src/lib.rs",
+     "line": 601,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "PluginTool.definition",
+   "path": "rust/crates/plugins/src/lib.rs",
+   "line": 298,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-claw-code-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "claw-code",
+  "base": "6a06b72e51927f88d99bb3f28439f028816d3849",
+  "statement": "I plan to change the behaviour of the function `find_model` (declared in `rust/crates/runtime/src/usage.rs`, line 259). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "rust/crates/runtime/src/usage.rs",
+     "start": 259,
+     "end": 272,
+     "name": "find_model",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/runtime/src/usage.rs",
+     "start": 236,
+     "end": 253,
+     "name": "pricing_for_request",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/usage.rs",
+     "start": 255,
+     "end": 257,
+     "name": "openai_compatible_pricing",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/api/src/types.rs",
+     "start": 213,
+     "end": 222,
+     "name": "Usage.estimated_cost_usd",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/usage.rs",
+     "start": 599,
+     "end": 622,
+     "name": "applies_long_context_tiers_per_request",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/usage.rs",
+     "start": 70,
+     "end": 130,
+     "name": "pricing_for_model",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "find_model",
+   "path": "rust/crates/runtime/src/usage.rs",
+   "line": 259,
+   "direct": 2,
+   "total": 5
+  }
+ },
+ {
+  "id": "qa-arena-claw-code-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "claw-code",
+  "base": "6a06b72e51927f88d99bb3f28439f028816d3849",
+  "statement": "I plan to change the behaviour of the method `McpServerManager.server_mut` (declared in `rust/crates/runtime/src/mcp_stdio.rs`, line 767). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 767,
+     "end": 776,
+     "name": "McpServerManager.server_mut",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 1012,
+     "end": 1024,
+     "name": "McpServerManager.reset_server",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 1073,
+     "end": 1165,
+     "name": "McpServerManager.ensure_server_ready",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 650,
+     "end": 700,
+     "name": "McpServerManager.call_tool",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 749,
+     "end": 760,
+     "name": "McpServerManager.shutdown",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 801,
+     "end": 807,
+     "name": "McpServerManager.server_process_exited",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 832,
+     "end": 898,
+     "name": "McpServerManager.discover_tools_for_server_once",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 900,
+     "end": 961,
+     "name": "McpServerManager.list_resources_once",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 963,
+     "end": 1010,
+     "name": "McpServerManager.read_resource_once",
+     "level": 1
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 702,
+     "end": 723,
+     "name": "McpServerManager.list_resources",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 725,
+     "end": 747,
+     "name": "McpServerManager.read_resource",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 809,
+     "end": 830,
+     "name": "McpServerManager.discover_tools_for_server",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2297,
+     "end": 2357,
+     "name": "manager_routes_tool_calls_to_correct_server",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2359,
+     "end": 2413,
+     "name": "manager_times_out_slow_tool_calls",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2415,
+     "end": 2468,
+     "name": "manager_surfaces_parse_errors_from_tool_calls",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2470,
+     "end": 2546,
+     "name": "given_child_exits_after_discovery_when_calling_twice_then_second_call_succeeds_after_reset",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2597,
+     "end": 2690,
+     "name": "given_tool_call_disconnects_once_when_calling_twice_then_manager_resets_and_next_call_succeeds",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2757,
+     "end": 2854,
+     "name": "manager_discovery_report_keeps_healthy_servers_when_one_server_fails",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2936,
+     "end": 2980,
+     "name": "manager_reuses_spawned_server_between_discovery_and_call",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2982,
+     "end": 3015,
+     "name": "manager_reports_unknown_qualified_tool_name",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_tool_bridge.rs",
+     "start": 177,
+     "end": 238,
+     "name": "McpToolRegistry.spawn_tool_call",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/rusty-claude-cli/src/main.rs",
+     "start": 7681,
+     "end": 7703,
+     "name": "RuntimeMcpState.call_tool",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2267,
+     "end": 2295,
+     "name": "manager_discovers_tools_from_stdio_config",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2548,
+     "end": 2595,
+     "name": "given_initialize_hangs_once_when_discover_tools_then_manager_retries_and_succeeds",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2692,
+     "end": 2728,
+     "name": "manager_lists_and_reads_resources_from_stdio_servers",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/runtime/src/mcp_stdio.rs",
+     "start": 2912,
+     "end": 2934,
+     "name": "manager_shutdown_terminates_spawned_children_and_is_idempotent",
+     "level": 2
+    },
+    {
+     "path": "rust/crates/rusty-claude-cli/src/main.rs",
+     "start": 7664,
+     "end": 7667,
+     "name": "RuntimeMcpState.shutdown",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "McpServerManager.server_mut",
+   "path": "rust/crates/runtime/src/mcp_stdio.rs",
+   "line": 767,
+   "direct": 8,
+   "total": 26
+  }
+ },
+ {
+  "id": "qa-arena-clash-verge-rev-uses-1",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "clash-verge-rev",
+  "base": "9ad3c7c8e206ab1203ef507e0ead9f4bbdca8bdd",
+  "statement": "Find every place in this repository where the method `CoreManager.core_stopped` (declared in `src-tauri/src/core/manager/mod.rs`, line 166) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `core_stopped`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "src-tauri/src/core/manager/lifecycle.rs",
+     "line": 1287
+    },
+    {
+     "path": "src-tauri/src/core/manager/lifecycle.rs",
+     "line": 344
+    },
+    {
+     "path": "src-tauri/src/core/manager/lifecycle.rs",
+     "line": 642
+    },
+    {
+     "path": "src-tauri/src/core/manager/mod.rs",
+     "line": 302
+    },
+    {
+     "path": "src-tauri/src/core/manager/state.rs",
+     "line": 198
+    },
+    {
+     "path": "src-tauri/src/core/manager/state.rs",
+     "line": 324
+    },
+    {
+     "path": "src-tauri/src/core/manager/state.rs",
+     "line": 357
+    },
+    {
+     "path": "src-tauri/src/core/manager/state.rs",
+     "line": 414
+    },
+    {
+     "path": "src-tauri/src/core/manager/state.rs",
+     "line": 430
+    },
+    {
+     "path": "src-tauri/src/core/service.rs",
+     "line": 1686
+    },
+    {
+     "path": "src-tauri/src/core/manager/mod.rs",
+     "line": 166,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/core/runstate/mod.rs",
+     "line": 396,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/feat/window.rs",
+     "line": 36,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "CoreManager.core_stopped",
+   "path": "src-tauri/src/core/manager/mod.rs",
+   "line": 166,
+   "sameName": 2
+  }
+ },
+ {
+  "id": "qa-arena-clash-verge-rev-uses-2",
+  "kind": "uses",
+  "family": "qa",
+  "repo": "clash-verge-rev",
+  "base": "9ad3c7c8e206ab1203ef507e0ead9f4bbdca8bdd",
+  "statement": "Find every place in this repository where the function `validate` (declared in `crates/clash-verge-profile-script/src/lib.rs`, line 28) is used: called, or passed or assigned as a value, in tests too. Leave out its own declaration and the lines that only import or export it. Other declarations share the name `validate`; what uses those must not be listed.",
+  "answerFormat": "One use per line as `path:LINE`, where path is relative to the repository root and LINE is the line containing the name. Nothing else.",
+  "gold": {
+   "type": "lines",
+   "tolerance": 1,
+   "items": [
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 331
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 334
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 335
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 341
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 349
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 352
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 353
+    },
+    {
+     "path": "src-tauri/src/core/validate.rs",
+     "line": 257
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 278,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/clash.rs",
+     "line": 12,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/profile.rs",
+     "line": 2,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/profile.rs",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/profile.rs",
+     "line": 519,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/save_profile.rs",
+     "line": 4,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/save_profile.rs",
+     "line": 9,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/validate.rs",
+     "line": 4,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/config/config.rs",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/config/port.rs",
+     "line": 10,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/core/manager/config.rs",
+     "line": 11,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/feat/listener.rs",
+     "line": 15,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/feat/subscription.rs",
+     "line": 9,
+     "optional": true
+    },
+    {
+     "path": "crates/clash-verge-profile-script/src/lib.rs",
+     "line": 28,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/core/listener.rs",
+     "line": 114,
+     "optional": true
+    }
+   ]
+  },
+  "meta": {
+   "target": "validate",
+   "path": "crates/clash-verge-profile-script/src/lib.rs",
+   "line": 28,
+   "sameName": 1
+  }
+ },
+ {
+  "id": "qa-arena-clash-verge-rev-callers-1",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "clash-verge-rev",
+  "base": "9ad3c7c8e206ab1203ef507e0ead9f4bbdca8bdd",
+  "statement": "I plan to change the behaviour of the function `merge_default_config` (declared in `crates/clash-verge-config-render/src/lib.rs`, line 456). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 455,
+     "end": 521,
+     "name": "merge_default_config",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1082,
+     "end": 1094,
+     "name": "merge",
+     "level": 1
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1096,
+     "end": 1108,
+     "name": "merge_without_optional_listeners",
+     "level": 1
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 740,
+     "end": 824,
+     "name": "render",
+     "level": 1
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1110,
+     "end": 1118,
+     "name": "the_merge_config_overwrites_the_profile",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1120,
+     "end": 1127,
+     "name": "keys_the_merge_config_says_nothing_about_survive",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1141,
+     "end": 1149,
+     "name": "an_enabled_listener_takes_the_merge_config_value",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1151,
+     "end": 1163,
+     "name": "a_disabled_external_controller_is_blanked_rather_than_dropped",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1165,
+     "end": 1175,
+     "name": "an_enabled_external_controller_keeps_its_address",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1177,
+     "end": 1196,
+     "name": "tun_settings_are_merged_key_by_key_rather_than_replaced",
+     "level": 2
+    },
+    {
+     "path": "crates/clash-verge-config-render/src/lib.rs",
+     "start": 1129,
+     "end": 1139,
+     "name": "a_disabled_listener_is_removed_rather_than_merged",
+     "level": 2
+    },
+    {
+     "path": "src-tauri/src/enhance/mod.rs",
+     "start": 182,
+     "end": 217,
+     "name": "render_runtime_config",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "merge_default_config",
+   "path": "crates/clash-verge-config-render/src/lib.rs",
+   "line": 456,
+   "direct": 3,
+   "total": 11
+  }
+ },
+ {
+  "id": "qa-arena-clash-verge-rev-callers-2",
+  "kind": "callers-2",
+  "family": "qa",
+  "repo": "clash-verge-rev",
+  "base": "9ad3c7c8e206ab1203ef507e0ead9f4bbdca8bdd",
+  "statement": "I plan to change the behaviour of the function `patch_verge` (declared in `src-tauri/src/feat/config.rs`, line 18). List every function or method of this repository that calls it directly, plus every function or method that calls one of those direct callers (two levels in all), tests included. A call inside an anonymous function counts for the named function or method around it.",
+  "answerFormat": "One function or method per line as `path:LINE`, where LINE is the line on which that function or method is declared. Nothing else.",
+  "gold": {
+   "type": "spans",
+   "items": [
+    {
+     "path": "src-tauri/src/feat/config.rs",
+     "start": 17,
+     "end": 24,
+     "name": "patch_verge",
+     "level": 0,
+     "optional": true
+    },
+    {
+     "path": "src-tauri/src/cmd/verge.rs",
+     "start": 16,
+     "end": 25,
+     "name": "patch_verge_config",
+     "level": 1
+    },
+    {
+     "path": "src-tauri/src/feat/backup.rs",
+     "start": 27,
+     "end": 91,
+     "name": "finalize_restored_verge_config",
+     "level": 1
+    },
+    {
+     "path": "src-tauri/src/feat/proxy.rs",
+     "start": 19,
+     "end": 56,
+     "name": "toggle_system_proxy",
+     "level": 1
+    },
+    {
+     "path": "src-tauri/src/feat/proxy.rs",
+     "start": 74,
+     "end": 97,
+     "name": "toggle_tun_mode",
+     "level": 1
+    },
+    {
+     "path": "src-tauri/src/feat/backup.rs",
+     "start": 135,
+     "end": 159,
+     "name": "restore_backup_archive",
+     "level": 2
+    },
+    {
+     "path": "src-tauri/src/core/hotkey.rs",
+     "start": 120,
+     "end": 205,
+     "name": "Hotkey.execute_function",
+     "level": 2
+    },
+    {
+     "path": "src-tauri/src/core/tray/mod.rs",
+     "start": 866,
+     "end": 920,
+     "name": "on_tray_icon_event",
+     "level": 2
+    },
+    {
+     "path": "src-tauri/src/core/tray/mod.rs",
+     "start": 922,
+     "end": 1015,
+     "name": "on_menu_event",
+     "level": 2
+    }
+   ]
+  },
+  "meta": {
+   "target": "patch_verge",
+   "path": "src-tauri/src/feat/config.rs",
+   "line": 18,
+   "direct": 4,
+   "total": 8
+  }
+ }
+]

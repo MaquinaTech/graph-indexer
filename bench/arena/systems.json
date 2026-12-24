@@ -2,7 +2,7 @@
   "_comment": "Arena entries, written from each server's own tool list (`node bench/arena/arena.mjs tools --system NAME --repo DIR`). Tools live under bench/arena/.tools (git-ignored); docs/BENCHMARKS.md says how to install the pinned versions.",
   "systems": [
     {
-      "name": "graph-indexer (MCP)",
+      "name": "graph-indexer",
       "command": "node",
       "args": [
         "{gi}/bin/graph-indexer.mjs",
@@ -22,15 +22,17 @@
       "references": {
         "tool": "find_references",
         "arguments": {
-          "symbol": "{path}:{qname}",
+          "symbol": "{path}:{line}:{name}",
           "limit": 500
         },
-        "stopAt": "^(Possibly missed|Unbound:|Also named as a string|Other references named|Indirect subtypes|No references of kind|Dependency injection)",
-        "ignoreLines": "^(note:|References to )"
-      }
+        "rows": "^(?<head>[^\\s:]+\\.\\w+)(?:  \\(test\\))?$|^ +(?<line>\\d+)  [a-z]|^ +(?<file>[^\\s:]+\\.\\w+):(?<lines>\\d+\\??(?:,\\d+\\??)*)",
+        "through": "^ +\\d+  \\S+ .*? via \\S+(?: \\[\\w+\\])?  │",
+        "stopAt": "^(?!References to |… )\\S+ \\S"
+      },
+      "indexDir": "{repo}/.graph-indexer"
     },
     {
-      "name": "CodeGraph 1.6.2",
+      "name": "CodeGraph 1.6.7",
       "command": "{gi}/bench/arena/.tools/codegraph/node_modules/.bin/codegraph",
       "args": [
         "serve",
@@ -57,17 +59,29 @@
         "arguments": {
           "symbol": "{name}",
           "file": "{path}",
-          "limit": 500
+          "limit": 100
         },
-        "enclosing": true
+        "rows": "^- .* - (?<file>\\S+):(?<lines>\\d+(?:, \\d+)*)",
+        "pages": {
+          "argument": "offset",
+          "step": 100,
+          "more": "pass `offset: \\d+` for the next page|`offset: \\d+` for the next page"
+        },
+        "definition": "^\\*\\*.+\\*\\* \\(\\w+\\) — (?<file>\\S+):(?<line>\\d+)"
+      },
+      "fresh": {
+        "env": {
+          "CODEGRAPH_TELEMETRY": "0",
+          "CODEGRAPH_MCP_TOOLS": "explore,node,search,callers,callees,impact,files,status"
+        }
       }
     },
     {
-      "name": "codebase-memory-mcp 0.11.0",
+      "name": "codebase-memory-mcp 0.13.0",
       "command": "{gi}/bench/arena/.tools/cbm/x/codebase-memory-mcp",
       "args": [],
       "env": {
-        "CBM_CACHE_DIR": "{gi}/bench/arena/.tools/cbm/cache"
+        "CBM_CACHE_DIR": "{repo}/.codebase-memory"
       },
       "index": {
         "command": "{gi}/bench/arena/.tools/cbm/x/codebase-memory-mcp",
@@ -81,7 +95,7 @@
           "{repoName}"
         ]
       },
-      "indexDir": "{gi}/bench/arena/.tools/cbm/cache",
+      "indexDir": "{repo}/.codebase-memory",
       "references": {
         "tool": "query_graph",
         "arguments": {
@@ -89,9 +103,202 @@
           "format": "json",
           "max_rows": 5000,
           "max_output_tokens": 1000000,
-          "query": "MATCH (c)-[r:CALLS|USAGE|CALL_REFERENCE|INHERITS|IMPLEMENTS]->(n) WHERE n.file_path = '{path}' AND n.name = '{name}' AND n.qualified_name ENDS WITH '.{qname}' RETURN c.file_path, r.line, c.start_line, c.end_line"
+          "query": "MATCH (c)-[r:CALLS|USAGE|CALL_REFERENCE|WRITES|RAISES|THROWS|INHERITS|IMPLEMENTS]->(n) WHERE n.file_path = '{path}' AND n.name = '{name}' AND n.start_line <= {line} AND n.end_line >= {line} RETURN c.file_path, r.line, c.start_line, c.end_line"
+        },
+        "around": true
+      }
+    },
+    {
+      "name": "Graphify 0.9.132",
+      "command": "{gi}/bench/arena/.tools/graphify/venv/bin/graphify-mcp",
+      "args": [
+        "{repo}/graphify-out/graph.json"
+      ],
+      "index": {
+        "command": "{gi}/bench/arena/.tools/graphify/venv/bin/graphify",
+        "args": [
+          "extract",
+          "{repo}",
+          "--code-only"
+        ]
+      },
+      "indexDir": "{repo}/graphify-out",
+      "references": {
+        "lookup": {
+          "tool": "get_node",
+          "arguments": {
+            "label": "{path}::{name}"
+          },
+          "rows": "^  (?:L(?<line>\\d+)\\n    id|ID): (?<id>\\S+)"
+        },
+        "tool": "get_neighbors",
+        "arguments": {
+          "node_id": "{id}",
+          "token_budget": 500000
+        },
+        "rows": "^\\s*<-- .*\\[(?!contains|method|imports|imports_from|re_exports|dispatches_to)\\w+\\].* at=(?<file>\\S+):L(?<line>\\d+)",
+        "around": true
+      },
+      "fresh": {
+        "skip": "its watcher needs a package that is not installed here (graphifyy[watch])"
+      }
+    },
+    {
+      "name": "GitNexus 1.6.12",
+      "command": "{gi}/bench/arena/.tools/gitnexus/node_modules/.bin/gitnexus",
+      "args": [
+        "mcp"
+      ],
+      "index": {
+        "command": "{gi}/bench/arena/.tools/gitnexus/node_modules/.bin/gitnexus",
+        "args": [
+          "analyze",
+          "--index-only",
+          "{repo}"
+        ]
+      },
+      "indexDir": "{repo}/.gitnexus",
+      "references": {
+        "tool": "cypher",
+        "arguments": {
+          "repo": "{repo}",
+          "params": {
+            "path": "{path}",
+            "name": "{name}"
+          },
+          "statement": "MATCH (a)-[r:CodeRelation]->(b) WHERE b.filePath = $path AND b.name = $name AND b.startLine <= {line} AND b.endLine >= {line} - 1 AND r.type IN ['CALLS', 'ACCESSES', 'USES', 'EXTENDS', 'IMPLEMENTS'] RETURN DISTINCT a.filePath, a.startLine, a.endLine"
+        },
+        "rows": "\\| (?<file>[^|\\s]+) \\| (?<start>\\d*) \\| (?<end>\\d*) \\|",
+        "zeroBased": true
+      },
+      "fresh": {
+        "alongside": {
+          "command": "{gi}/bench/arena/.tools/gitnexus/node_modules/.bin/gitnexus",
+          "args": [
+            "analyze",
+            "--index-only",
+            "--watch",
+            "{repo}"
+          ]
         }
       }
+    },
+    {
+      "name": "code-review-graph 2.4.0.1",
+      "command": "{gi}/bench/arena/.tools/code-review-graph/venv/bin/code-review-graph",
+      "args": [
+        "serve",
+        "--repo",
+        "{repo}"
+      ],
+      "index": {
+        "command": "{gi}/bench/arena/.tools/code-review-graph/venv/bin/code-review-graph",
+        "args": [
+          "build",
+          "--repo",
+          "{repo}"
+        ]
+      },
+      "indexDir": "{repo}/.code-review-graph",
+      "references": {
+        "calls": [
+          {
+            "tool": "query_graph_tool",
+            "arguments": {
+              "pattern": "callers_of",
+              "target": "{path}::{qname}",
+              "max_results": 500
+            }
+          },
+          {
+            "tool": "query_graph_tool",
+            "arguments": {
+              "pattern": "references_to",
+              "target": "{path}::{qname}",
+              "max_results": 500
+            }
+          },
+          {
+            "tool": "query_graph_tool",
+            "arguments": {
+              "pattern": "inheritors_of",
+              "target": "{path}::{qname}",
+              "max_results": 500
+            }
+          }
+        ],
+        "rows": "\"file_path\":\"(?<file>[^\"]+)\",\"line_start\":(?<start>\\d+),\"line_end\":(?<end>\\d+)"
+      },
+      "fresh": {
+        "args": [
+          "serve",
+          "--repo",
+          "{repo}",
+          "--auto-watch"
+        ]
+      }
+    },
+    {
+      "name": "Serena 2.1.0",
+      "command": "{gi}/bench/arena/.tools/serena/venv/bin/serena",
+      "args": [
+        "start-mcp-server",
+        "--context",
+        "ide-assistant",
+        "--agent-interface",
+        "tools",
+        "--project",
+        "{repo}",
+        "--enable-web-dashboard",
+        "false",
+        "--open-web-dashboard",
+        "false",
+        "--enable-gui-log-window",
+        "false"
+      ],
+      "references": {
+        "lookup": {
+          "tool": "find_symbol",
+          "arguments": {
+            "name_path_pattern": "{name}",
+            "relative_path": "{path}",
+            "max_answer_chars": 2000000
+          },
+          "rows": "\"name_path\": \"(?<id>[^\"]+)\".*?\"start_line\": (?<start>\\d+), \"end_line\": (?<end>\\d+)",
+          "zeroBased": true
+        },
+        "tool": "find_referencing_symbols",
+        "arguments": {
+          "name_path": "{id}",
+          "relative_path": "{path}",
+          "max_answer_chars": 2000000
+        },
+        "rows": "\"(?<head>[^\"\\s]+\\.\\w+)\": \\{\"|(?:\\\\n|\": \")  > *(?<line>\\d+):",
+        "zeroBased": true
+      },
+      "pass": [
+        "PATH",
+        "GOMODCACHE",
+        "GOFLAGS",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "RUSTUP_TOOLCHAIN"
+      ],
+      "index": {
+        "command": "{gi}/bench/arena/.tools/serena/venv/bin/serena",
+        "args": [
+          "project",
+          "index",
+          "{repo}",
+          "--ls",
+          "{lang}"
+        ]
+      },
+      "indexDir": "{repo}/.serena",
+      "env": {
+        "JDK_JAVA_OPTIONS": "-XX:+IgnoreUnrecognizedVMOptions"
+      },
+      "keepHome": true
     }
   ]
 }
