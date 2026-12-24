@@ -232,19 +232,18 @@ export class McpServer {
                         slot = this.slot;
                         if (!slot) {
                             const why = this.openError;
-                            this.openError = null;
-                            if (why) this.choosing = null;   // the next call tries again
+                            // the next call tries again (with one folder, #folderSettled sees to it, and calls made together are all told why)
+                            if (this.followRoots) { this.openError = null; if (why) this.choosing = null; }
                             done({ content: [{ type: 'text', text: why ? safeText(`graph-indexer: the index of the project folder could not be opened: ${why}`) : this.noRoot }], isError: true });
                             return;
                         }
                         slot.inflight++;
                         const intel = slot.intel;
-                        let note = await this.#awaitReady(slot);
+                        const note = await this.#awaitReady(slot);
                         try { await intel.ensureFresh(); } catch (e) {
-                            // another process (a session in the same checkout) holds the index for its own
-                            // update of the same tree: a read answers from the index as it is; an edit waits
-                            if (!isBusy(e) || !tool.annotations?.readOnlyHint) throw e;
-                            note = 'note: another graph-indexer process is updating this index; answered from the index as it was.';
+                            // the last edits are not in the index yet: an answer from it could say "Complete" without them
+                            if (!isBusy(e)) throw e;
+                            throw new Error(`another process is writing the index, and it does not have the last edits yet (${e.message}); try again in a moment`);
                         }
                         const text = await callTool(intel, name, args, { readOnly: this.readOnly });
                         // (said again with the folder known: an argument that only names it is not worth a note)
@@ -380,7 +379,12 @@ export class McpServer {
         const within = async (p) => { let t; const ok = await Promise.race([p.then(() => true), new Promise(r => { t = setTimeout(() => r(false), ROOTS_WAIT_MS); })]); clearTimeout(t); return ok; };
         const waiting = (what) => `graph-indexer: ${what}; the answer comes from the folder the client names, so try again in a moment.`;
         // one folder, whatever the client has open: its opening is waited for, however long the index takes to open
-        if (!this.followRoots) { if (!this.slot && !this.openError) await this.#chooseRoot(); return null; }
+        if (!this.followRoots) {
+            // an opening that failed before this call is tried again: what stopped it may be gone
+            if (!this.slot && this.openError) { this.openError = null; this.choosing = null; }
+            if (!this.slot) await this.#chooseRoot();
+            return null;
+        }
         if (this.changing && !await within(this.changing)) return waiting('the client said that its open folders changed and has not yet answered which they are now');
         if (!this.slot && !this.openError) {
             if (!await within(this.#chooseRoot()) && !this.followed) {

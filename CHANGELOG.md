@@ -22,7 +22,9 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   server exited: the session reported `CONNECTION_CLOSED`. The server now answers the handshake first, as it already did when it
   follows the client's folders, and opens the index once the client goes quiet, or at the first tool call. An opening refused
   because the index is busy is tried again after a moment, then reported by the call and tried again by the next one, without the
-  server exiting. A read whose update meets another process writing the index answers from the index as it was, with a note.
+  server exiting. A call that cannot bring the index up to date because another process is writing it says so, and is not answered from
+  before the last edits. Thanks to @jhernandez-movicoders (#13).
+- An update that failed because another process was writing the index could leave a file created meanwhile out of the next answer.
 - The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
 
 ---

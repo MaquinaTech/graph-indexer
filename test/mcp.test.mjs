@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeRepo, rmrf } from './helpers.mjs';
+import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 import { indexFile } from '../src/index/fingerprint.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
@@ -220,4 +220,61 @@ test('the handshake is answered while another process holds the index, and the t
         assert.match(out, /lib\/math\.js/, out);
         assert.deepEqual(s.stray, []);
     } finally { if (other.isOpen) other.close(); await s.close(); rmrf(dir); }
+});
+
+test('a call made while another process writes the index is not answered from before the last edits', async () => {
+    const dir = makeRepo(REPO);
+    assert.equal(spawnSync(process.execPath, [BIN, 'index', '--repo', dir]).status, 0);
+    const s = startServer(dir);
+    let other = null;
+    try {
+        await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        const refs = () => s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        assert.doesNotMatch(text(await refs()), /late\.js/);
+        other = new DatabaseSync(indexFile(dir));
+        other.exec("BEGIN IMMEDIATE; INSERT OR REPLACE INTO meta(key, value) VALUES ('held', '1')");
+        writeFile(dir, 'src/late.js', "import { add } from '../lib/math.js';\nexport const twice = (x) => add(x, x);\n");
+        // "Complete: every call is bound" without the call just written would be a false answer
+        const held = await refs();
+        assert.equal(held.result.isError, true, text(held));
+        assert.match(text(held), /another process is writing the index.*try again/s);
+        assert.doesNotMatch(text(held), /Complete/);
+        other.exec('ROLLBACK'); other.close();
+        assert.match(text(await refs()), /src\/late\.js/);
+    } finally { if (other?.isOpen) other.close(); await s.close(); rmrf(dir); }
+});
+
+test('an index that could not be opened before the first call is opened by it; calls made together are all told why it cannot', async () => {
+    const dir = makeRepo(REPO);
+    const blocker = path.join(dir, '.graph-indexer');   // a file where the index's folder goes
+    fs.writeFileSync(blocker, '');
+    const s = startServer(dir);
+    try {
+        await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        const refs = () => s.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        for (const r of await Promise.all([refs(), refs(), refs()])) {
+            assert.equal(r.result.isError, true);
+            assert.match(text(r), /could not be opened/);
+        }
+        fs.rmSync(blocker);
+        const out = await refs();
+        assert.ok(!out.result.isError, text(out));
+        assert.match(text(out), /lib\/math\.js/);
+    } finally { await s.close(); rmrf(dir); }
+
+    // the opening that fails is the one started by itself, before any call
+    const later = makeRepo(REPO);
+    const file = path.join(later, '.graph-indexer');
+    fs.writeFileSync(file, '');
+    const t = startServer(later);
+    try {
+        let log = '';
+        const failed = new Promise((resolve) => t.child.stderr.on('data', (d) => { log += d; if (/opening the index failed/.test(log)) resolve(); }));
+        await t.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        await failed;
+        fs.rmSync(file);
+        const out = await t.request('tools/call', { name: 'find_references', arguments: { symbol: 'add' } });
+        assert.ok(!out.result.isError, text(out));
+        assert.match(text(out), /lib\/math\.js/);
+    } finally { await t.close(); rmrf(later); }
 });
