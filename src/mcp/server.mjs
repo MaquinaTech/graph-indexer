@@ -79,9 +79,11 @@ export class McpServer {
      *
      * `repos` ([{ name, root }]) serves a folder of projects instead (a workspace, a task's clones):
      * every tool takes `repo`, the checkout's name under the folder, and `openRepo(root)` (resolving
-     * like `openRoot`) opens that checkout's own index the first time it is asked about.
+     * like `openRoot`) opens that checkout's own index the first time it is asked about. `moreRepos`:
+     * the folder holds more checkouts than `repos`, which are not served. `findRepos()` looks for them
+     * again (`{ checkouts, more }`) when a call names none of them: one cloned since the start.
      */
-    constructor({ intel = null, openRoot = null, followRoots = true, openAfterMs = 300, repos = null, openRepo = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
+    constructor({ intel = null, openRoot = null, followRoots = true, openAfterMs = 300, repos = null, moreRepos = false, findRepos = null, openRepo = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
         // the open index and what is running on it: a call keeps the slot it started on until it ends
         this.slot = intel ? { intel, ready, inflight: 0, retired: false, close: null } : null;
         this.retiredSlots = new Map();        // intel -> slot, moved away from and not closed yet
@@ -91,6 +93,8 @@ export class McpServer {
         this.openAfterMs = openAfterMs;
         this.openTimer = null;
         this.repos = repos?.length ? repos : null;
+        this.moreRepos = !!moreRepos;
+        this.findRepos = findRepos;
         this.openRepo = openRepo;
         this.repoSlots = new Map();    // root -> the slot of a checkout of `repos`, while it opens a promise of it
         this.clientCaps = {};
@@ -146,12 +150,21 @@ export class McpServer {
         if (!this.repos) return text;
         text = text.replace(/^An exact, live index of this repository's structure/, 'An exact, live index of the structure of each checkout in this folder of projects');
         // the one place the checkouts are listed up front: the tools' schemas stay the same size however many there are
-        const head = `Every tool takes \`repo\`: the checkout to ask, by its folder here (${this.repos.length}): `;
-        const more = ', … (a call without `repo` lists them all)';
+        const n = this.repos.length;
+        const head = `Every tool takes \`repo\`: the checkout to ask, by its folder here (${this.moreRepos ? `the first ${n} in name order; the folder holds more, which are not served` : n}): `;
+        const more = `, … (a call without \`repo\` lists all ${n})`;
         let names = this.repos.map(r => r.name).join(', ');
         const room = 2048 - text.length - head.length - 2;
         if (names.length > room) names = names.slice(0, Math.max(0, names.lastIndexOf(', ', room - more.length))) + more;
         return `${head}${names}.\n${text}`.slice(0, 2048);
+    }
+
+    /** The checkouts served, as a call that names none of them is told. */
+    #reposText() {
+        const names = this.repos.map(r => r.name).join(', ');
+        return this.moreRepos
+            ? `The first ${this.repos.length} checkouts in this folder, in name order: ${names}. It holds more, which are not served.`
+            : `The checkouts in this folder: ${names}.`;
     }
 
     /** The tool as listed in a folder of projects: `repo` names the checkout it asks (the instructions list them, not each tool). */
@@ -244,9 +257,16 @@ export class McpServer {
                         const { repo: repoName, ...rest } = given && typeof given === 'object' && !Array.isArray(given) ? given : {};
                         given = rest;
                         repo = this.repos.find(r => r.name === repoName);
+                        if (!repo && this.findRepos) {
+                            // a checkout cloned since the start, or one gone: looked for again before failing
+                            ({ checkouts: this.repos, more: this.moreRepos } = this.findRepos());
+                            repo = this.repos.find(r => r.name === repoName);
+                        }
                         if (!repo) {
-                            const names = this.repos.map(r => r.name).join(', ');
-                            done({ content: [{ type: 'text', text: safeText(`${repoName ? `No checkout named "${repoName}" here.` : 'Missing required argument(s): repo.'} The checkouts in this folder: ${names}.`) }], isError: true });
+                            const unknown = !repoName ? 'Missing required argument(s): repo.'
+                                : this.moreRepos ? `No checkout named "${repoName}" among the first ${this.repos.length} in this folder; it holds more, which are not served, and "${repoName}" may be one of them.`
+                                : `No checkout named "${repoName}" here.`;
+                            done({ content: [{ type: 'text', text: safeText(`${unknown} ${this.#reposText()}`) }], isError: true });
                             return;
                         }
                     }

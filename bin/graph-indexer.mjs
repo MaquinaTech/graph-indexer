@@ -214,16 +214,24 @@ async function main() {
             const { pickRoot, gitRootOf, tooBroad, NO_ROOT_MESSAGE, NO_REPOSITORY_MESSAGE } = await import('../src/mcp/roots.mjs');
             // --workspace: started in a folder of projects that is no checkout (a workspace of links, a task's clones),
             // serve the checkouts in it, each tool taking `repo`
-            let repos = null;
+            let repos = null, findRepos = null;
             if (flag('--workspace') && !repoArg && !gitRootOf(process.cwd()) && !tooBroad(process.cwd())) {
                 const { findCheckouts } = await import('../src/util/paths.mjs');
-                // a link to the home directory (or above it) is never served, even when it is a git repository
-                repos = findCheckouts(process.cwd()).filter((r) => {
-                    if (!tooBroad(r.root)) return true;
-                    log(`${r.name} is the home directory or above it: not served`);
-                    return false;
-                });
-                if (!repos.length) { repos = null; log('no git checkout in this folder, nor within 3 levels of it: served as any other folder'); }
+                // looked for at the start, and again when a call names none of them (a checkout cloned since)
+                findRepos = () => {
+                    const found = findCheckouts(process.cwd(), {
+                        // a link to the home directory (or above it) is never served, even when it is a git repository
+                        keep: (r) => {
+                            if (!tooBroad(r.root)) return true;
+                            log(`${r.name} is the home directory or above it: not served`);
+                            return false;
+                        },
+                    });
+                    if (found.more) log(`more than ${found.checkouts.length} checkouts in this folder: only the first ${found.checkouts.length}, in name order, are served`);
+                    return found;
+                };
+                repos = findRepos();
+                if (!repos.checkouts.length) { repos = null; log('no git checkout in this folder, nor within 3 levels of it: served as any other folder'); }
             }
             // one index at a time: the folder named with --repo, else the one the client says is open
             // (MCP roots), else the working directory's repository; never the home directory
@@ -266,7 +274,7 @@ async function main() {
             let server;
             if (repos) {
                 // each checkout's own index, the one its own sessions use, opened the first time a tool asks about it
-                server = new McpServer({ version: pkg.version, log, readOnly, repos, openRepo: openIndex });
+                server = new McpServer({ version: pkg.version, log, readOnly, repos: repos.checkouts, moreRepos: repos.more, findRepos, openRepo: openIndex });
                 // answers `ping` for this folder, so a hook can tell that graph-indexer serves it
                 const { startResident } = await import('../src/cli/resident.mjs');
                 startResident({ root: process.cwd(), version: pkg.version, log, handle: async () => null }).catch((e) => log(`resident: ${e.message}`));

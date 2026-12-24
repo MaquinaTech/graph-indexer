@@ -348,10 +348,11 @@ test('--workspace: tools/list is the same size with 300 checkouts as with one; t
     assert.ok(many.tools.length < 13_000, String(many.tools.length));
     assert.ok(many.instructions.length <= 2048);
     assert.match(many.instructions, /^Every tool takes `repo`: the checkout to ask, by its folder here \(300\): client-0\/project-000, /);
-    assert.match(many.instructions, /, … \(a call without `repo` lists them all\)\.\n/);
+    assert.match(many.instructions, /, … \(a call without `repo` lists all 300\)\.\n/);
     const all = many.none.match(/The checkouts in this folder: (.*)\.$/)?.[1].split(', ');
     assert.equal(all?.length, 300, many.none);
     assert.ok(all.includes('client-19/project-299'));
+    assert.doesNotMatch(many.none + many.instructions, /holds more/, 'exactly 300: none left out');
 });
 
 test('--workspace: a link to the home directory is not served, even when it is a git repository', { skip: process.platform === 'win32' && 'links need privileges on Windows' }, async () => {
@@ -373,4 +374,48 @@ test('--workspace: a link to the home directory is not served, even when it is a
         assert.match(log, /home is the home directory or above it: not served/);
         assert.equal(fs.existsSync(path.join(home, '.graph-indexer')), false);
     } finally { await s.close(); rmrf(ws); rmrf(home); rmrf(app); }
+});
+
+test('--workspace: with more checkouts than it serves, the instructions, the error and the log say so', async () => {
+    const ws = makeRepo({}, { git: false });
+    for (let i = 0; i < 305; i++) fs.mkdirSync(path.join(ws, `p${String(i).padStart(3, '0')}`, '.git'), { recursive: true });
+    const s = startServer(null, ['--workspace'], ws);
+    let log = '';
+    s.child.stderr.on('data', (d) => { log += d; });
+    try {
+        const init = await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        assert.match(init.result.instructions, /^Every tool takes `repo`: the checkout to ask, by its folder here \(the first 300 in name order; the folder holds more, which are not served\): p000, p001, /);
+        assert.match(init.result.instructions, /, … \(a call without `repo` lists all 300\)\.\n/);
+        assert.ok(init.result.instructions.length <= 2048);
+        const none = text(await s.request('tools/call', { name: 'outline', arguments: {} }));
+        assert.match(none, /^Missing required argument\(s\): repo\. The first 300 checkouts in this folder, in name order: p000, .*, p299\. It holds more, which are not served\.$/);
+        assert.doesNotMatch(none, /p300/);
+        // one it does not serve is not said not to be there
+        const left = text(await s.request('tools/call', { name: 'outline', arguments: { repo: 'p304' } }));
+        assert.match(left, /^No checkout named "p304" among the first 300 in this folder; it holds more, which are not served, and "p304" may be one of them\. The first 300 checkouts/);
+        assert.match(log, /more than 300 checkouts in this folder: only the first 300, in name order, are served/);
+    } finally { await s.close(); rmrf(ws); }
+});
+
+test('--workspace: a checkout cloned after the start is found when a call names it; a link to the home directory made since is not', async () => {
+    const ws = makeRepo({}, { git: false }), home = makeRepo({ 'secret.js': 'export function diary() {}\n' });
+    fs.renameSync(makeRepo({ 'src/one.js': 'export function first() {}\n' }), path.join(ws, 'one'));
+    const links = process.platform !== 'win32';
+    const s = startServer(null, ['--workspace'], ws, { HOME: home, USERPROFILE: home });
+    let log = '';
+    s.child.stderr.on('data', (d) => { log += d; });
+    try {
+        const init = await s.request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+        assert.match(init.result.instructions, /by its folder here \(1\): one\.\n/);
+        fs.renameSync(makeRepo({ 'src/two.js': 'export function second() {}\nsecond();\n' }), path.join(ws, 'two'));
+        if (links) fs.symlinkSync(home, path.join(ws, 'home'), 'dir');
+        const two = await s.request('tools/call', { name: 'find_references', arguments: { repo: 'two', symbol: 'second' } });
+        assert.ok(!two.result.isError, text(two));
+        assert.match(text(two), /src\/two\.js/);
+        const out = await s.request('tools/call', { name: 'find_references', arguments: { repo: 'home', symbol: 'diary' } });
+        assert.equal(out.result.isError, true);
+        assert.match(text(out), /^No checkout named "home" here\. The checkouts in this folder: one, two\.$/);
+        if (links) assert.match(log, /home is the home directory or above it: not served/);
+        assert.equal(fs.existsSync(path.join(home, '.graph-indexer')), false);
+    } finally { await s.close(); rmrf(ws); rmrf(home); }
 });
