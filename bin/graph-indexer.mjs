@@ -217,7 +217,12 @@ async function main() {
             let repos = null;
             if (flag('--workspace') && !repoArg && !gitRootOf(process.cwd()) && !tooBroad(process.cwd())) {
                 const { findCheckouts } = await import('../src/util/paths.mjs');
-                repos = findCheckouts(process.cwd());
+                // a link to the home directory (or above it) is never served, even when it is a git repository
+                repos = findCheckouts(process.cwd()).filter((r) => {
+                    if (!tooBroad(r.root)) return true;
+                    log(`${r.name} is the home directory or above it: not served`);
+                    return false;
+                });
                 if (!repos.length) { repos = null; log('no git checkout in this folder, nor within 3 levels of it: served as any other folder'); }
             }
             // one index at a time: the folder named with --repo, else the one the client says is open

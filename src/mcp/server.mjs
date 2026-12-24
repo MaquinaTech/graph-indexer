@@ -145,17 +145,19 @@ export class McpServer {
         let text = this.readOnly ? READ_ONLY_INSTRUCTIONS(SERVER_INSTRUCTIONS) : SERVER_INSTRUCTIONS;
         if (!this.repos) return text;
         text = text.replace(/^An exact, live index of this repository's structure/, 'An exact, live index of the structure of each checkout in this folder of projects');
+        // the one place the checkouts are listed up front: the tools' schemas stay the same size however many there are
         const head = `Every tool takes \`repo\`: the checkout to ask, by its folder here (${this.repos.length}): `;
+        const more = ', … (a call without `repo` lists them all)';
         let names = this.repos.map(r => r.name).join(', ');
-        const room = 2048 - text.length - head.length - 3;
-        if (names.length > room) names = names.slice(0, Math.max(0, names.lastIndexOf(', ', room - 5))) + ', …';
+        const room = 2048 - text.length - head.length - 2;
+        if (names.length > room) names = names.slice(0, Math.max(0, names.lastIndexOf(', ', room - more.length))) + more;
         return `${head}${names}.\n${text}`.slice(0, 2048);
     }
 
-    /** The tool as listed in a folder of projects: `repo` names the checkout it asks. */
+    /** The tool as listed in a folder of projects: `repo` names the checkout it asks (the instructions list them, not each tool). */
     #withRepo(t) {
         if (!this.repos) return t;
-        const repo = { type: 'string', enum: this.repos.map(r => r.name), description: 'The checkout to ask: its folder here.' };
+        const repo = { type: 'string', description: 'The checkout to ask: its folder here, as the server instructions list them.' };
         return { ...t, inputSchema: { ...t.inputSchema, properties: { repo, ...t.inputSchema.properties }, required: ['repo', ...(t.inputSchema.required ?? [])] } };
     }
 
