@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { noteStart, changedInSession, isCode, onlyLooked } from '../src/cli/session.mjs';
+import { askResident } from '../src/cli/resident.mjs';
 import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
 
 // git is given a minute, not a hook's 2 s: on a loaded runner (Windows) a slow git would read as "nothing changed"
@@ -269,6 +270,29 @@ test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, git has that time too,
         writeFile(root, 'cart.js', 'export const n = 2;\n');
         assert.ok(a.stop(), 'the reminder, once git has answered');
     } finally { rmrf(root); rmrf(bin); }
+});
+
+test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, a resident\'s git has that time too', { skip: process.platform === 'win32' }, async () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    const PATH = slowGit(bin, 0.4);
+    // the resident runs without the variable: the time it gives git is the one the hook sends
+    const env = { ...process.env, PATH };
+    delete env.GRAPH_INDEXER_HOOK_DEADLINE_MS;
+    const daemon = spawn(process.execPath, [BIN, 'daemon', '--repo', root], { stdio: 'ignore', env });
+    try {
+        const version = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), '..', 'package.json'), 'utf8')).version;
+        for (let i = 0; i < 300 && !(await askResident(root, { op: 'ping' }, { version })); i++) await new Promise(r => setTimeout(r, 100));
+        // only the resident answers: no fallback to the hook's own git
+        const a = hooks(root, { PATH, GRAPH_INDEXER_RESIDENT: 'require' });
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop(), 'the reminder, once the resident\'s git has answered');
+    } finally {
+        const gone = new Promise(r => (daemon.exitCode !== null ? r() : daemon.once('exit', r)));
+        daemon.kill('SIGTERM');
+        await gone;
+        rmrf(root); rmrf(bin);
+    }
 });
 
 test('hook stop: a deadline past what a timer can wait is the longest one, not none', () => {

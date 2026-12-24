@@ -653,6 +653,16 @@ export function gitBudget(env = process.env) {
     return ms ? Math.max(GIT_BUDGET_MS, ms - 1000) : GIT_BUDGET_MS;
 }
 
+/**
+ * How long a hook waits for a resident: 2.8 s for `stop`, which is not answered again without it (the resident may have
+ * said it), and 2 s for the rest, which leaves time to answer without one; with GRAPH_INDEXER_HOOK_DEADLINE_MS set, the
+ * same margins before that deadline. The resident's git gets the hook's own time (the `until` it is sent).
+ */
+export function residentWait(event, env = process.env) {
+    const ms = deadlineSet(env), wait = event === 'stop' ? 2800 : 2000;
+    return ms ? Math.max(wait, ms - (hookDeadline(event, {}) - wait)) : wait;
+}
+
 // the longest a deadline can be: past it, setTimeout fires at once (after 1 ms), and every hook would say nothing
 export const MAX_DEADLINE_MS = 2 ** 31 - 1;
 
@@ -715,7 +725,7 @@ export async function runHook(event, { repo = null, version = null, acted = fals
         // has nothing to look up: nothing to add, and no resident or index to ask
         const skip = event === 'prompt' && (programDriven() || !(await namesCode(input)));
         const outcome = {};
-        const reply = skip ? null : await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 2800 : 2000, outcome });
+        const reply = skip ? null : await askResident(root, { op: 'hook', event, input, until }, { version, totalMs: residentWait(event), outcome });
         let out = null, via = 'none';
         if (reply) { out = reply.out; via = 'resident'; }
         // a resident that took too long with `stop` may have said it by now: the work is not done again here

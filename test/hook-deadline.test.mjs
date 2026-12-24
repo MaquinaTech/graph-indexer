@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
-import { hookDeadline, gitBudget } from '../src/cli/hook.mjs';
+import { hookDeadline, gitBudget, residentWait } from '../src/cli/hook.mjs';
 import { indexFile } from '../src/index/fingerprint.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
@@ -194,6 +194,16 @@ test('GRAPH_INDEXER_HOOK_DEADLINE_MS sets every hook\'s deadline', () => {
     // past 2^31 - 1 ms setTimeout fires at once, and every hook would say nothing
     assert.equal(hookDeadline('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' }), 2 ** 31 - 1);
     assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' }), 2 ** 31 - 1 - 1000);
+});
+
+test('GRAPH_INDEXER_HOOK_DEADLINE_MS gives the wait for a resident the same margins before it', () => {
+    assert.equal(residentWait('stop', {}), 2800);
+    assert.equal(residentWait('prompt', {}), 2000);
+    assert.equal(residentWait('post-tool', {}), 2000);
+    assert.equal(residentWait('stop', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }), 59800);
+    assert.equal(residentWait('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }), 59000);
+    assert.equal(residentWait('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }), 58000);
+    assert.equal(residentWait('stop', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '1000' }), 2800, 'never less than without it');
 });
 
 test('GRAPH_INDEXER_HOOK_DEADLINE_MS gives git more time too, never less than the 2 s it has without it', () => {

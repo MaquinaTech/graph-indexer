@@ -140,8 +140,10 @@ async function serveResident(intel, { idleMs = 0, onIdle = null, readOnly = fals
         wanted: () => fs.existsSync(intel.dbPath),
         handle: async (req) => {
             if (req.op === 'hook') {
-                const { handleHook } = await import('../src/cli/hook.mjs');
-                return handleHook(String(req.event ?? ''), req.input ?? {}, { root: intel.root, acquire: hold });
+                const { handleHook, MAX_DEADLINE_MS } = await import('../src/cli/hook.mjs');
+                // the time the hook that asks gives its git (GRAPH_INDEXER_HOOK_DEADLINE_MS), never more than the longest deadline
+                const until = Number.isFinite(req.until) ? Math.min(req.until, Date.now() + MAX_DEADLINE_MS) : undefined;
+                return handleHook(String(req.event ?? ''), req.input ?? {}, { root: intel.root, acquire: hold, until });
             }
             if (req.op === 'tool' && Array.isArray(req.calls)) {
                 // the first index is still being built: wait for it a while, and say so if it is not ready (never "no such symbol")
