@@ -15,7 +15,7 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   holds more, the instructions, that call's answer and the log say so. A link to the home directory or above it is never
   served, even when it is a git repository. Each checkout keeps its own index, the one its own sessions use,
   opened the first time a tool asks about it. The folder answers `ping` on its own socket, so a hook can tell that graph-indexer
-  serves it. Without the flag, or where there is no checkout, nothing changes.
+  serves it. Without the flag, or where there is no checkout, nothing changes. Thanks to @jhernandez-movicoders (#19).
 
 ### Changed
 - **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
