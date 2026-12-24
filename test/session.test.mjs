@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { noteStart, changedInSession, isCode, onlyLooked } from '../src/cli/session.mjs';
 import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
 
+// git is given a minute, not a hook's 2 s: on a loaded runner (Windows) a slow git would read as "nothing changed"
+const later = () => Date.now() + 60_000;
 const WHO = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'merge.conflictStyle=merge'];
 /** A repository on branch `work`, one commit past `main`, and git in it. */
 function scene() {
@@ -22,7 +24,7 @@ function scene() {
     git('checkout', '-q', '-b', 'work');
     writeFile(root, 'long.js', `one before the session\n${'x\n'.repeat(20)}last\n`);
     commit('b.js', 'b before the session\n');
-    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: async (start) => (await changedInSession(root, start)).sort() };
+    return { root, git, commit, write: (f, t) => writeFile(root, f, t), changes: async (start) => (await changedInSession(root, start, later())).sort() };
 }
 /** Somebody else commits `files` to main, in a working tree of their own. */
 function mainMoves(s, files = { 'c.js': 'c of somebody else\n' }) {
@@ -39,7 +41,7 @@ test('a session: what it wrote and committed, not what was edited before it', as
     const s = scene();
     try {
         s.write('notes.md', 'edited before\n'); s.write('draft.js', 'new before\n');
-        const start = await noteStart(s.root);
+        const start = await noteStart(s.root, later());
         assert.deepEqual(await s.changes(start), []);
         s.write('a.js', 'a now\n'); s.write('new.js', 'x\n');
         s.git('add', 'a.js'); // staged or not is the same
@@ -71,7 +73,7 @@ test('a session: moves of HEAD bring the work of others, and lose none of its ow
     for (const [name, move] of Object.entries(moves)) {
         const s = scene();
         try {
-            const start = await noteStart(s.root);
+            const start = await noteStart(s.root, later());
             move(s);
             assert.deepEqual(await s.changes(start), ['a.js'], name);
         } finally { rmrf(s.root); }
@@ -95,7 +97,7 @@ test('a session that changed nothing is not given the work of others', async () 
         const s = scene();
         try {
             s.write('notes.md', 'the user was here\n');
-            const start = await noteStart(s.root);
+            const start = await noteStart(s.root, later());
             move(s);
             assert.deepEqual(await s.changes(start), [], name);
         } finally { rmrf(s.root); }
@@ -105,20 +107,20 @@ test('a session that changed nothing is not given the work of others', async () 
 test('a session whose start cannot be known is not followed', async () => {
     const s = scene(), other = makeRepo({ 'a.js': 'a\n' }), unborn = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-unborn-'));
     try {
-        const start = await noteStart(s.root);
+        const start = await noteStart(s.root, later());
         s.commit('a.js', 'mine\n');
-        assert.deepEqual(await changedInSession(s.root, null), []);
-        assert.deepEqual(await changedInSession(other, start), [], 'it moved to another repository');
+        assert.deepEqual(await changedInSession(s.root, null, later()), []);
+        assert.deepEqual(await changedInSession(other, start, later()), [], 'it moved to another repository');
         const clone = path.join(other, 'clone');
         s.git('clone', '-q', s.root, clone); writeFile(clone, 'b.js', 'of the user, in the clone\n');
-        assert.deepEqual(await changedInSession(clone, start), [], 'and to a clone of this one');
+        assert.deepEqual(await changedInSession(clone, start, later()), [], 'and to a clone of this one');
         rmrf(clone);
         fs.rmSync(path.join(s.root, '.git/logs'), { recursive: true });
         assert.deepEqual(await s.changes(start), [], 'no log of HEAD');
         spawnSync('git', ['init', '-q', unborn]);
-        assert.equal(await noteStart(unborn), null);
+        assert.equal(await noteStart(unborn, later()), null);
         for (let i = 0; i < 301; i++) fs.writeFileSync(path.join(other, `f${i}.js`), 'x');
-        assert.equal(await noteStart(other), null, 'too much was edited before it');
+        assert.equal(await noteStart(other, later()), null, 'too much was edited before it');
     } finally { rmrf(s.root); rmrf(other); rmrf(unborn); }
 });
 
