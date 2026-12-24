@@ -39,6 +39,7 @@ tool reply.
 | `src/query/rename.mjs` | rename on bound references: the definition, its method family, its uses and imports |
 | `src/mcp/*.mjs` | MCP server, tool definitions and text rendering |
 | `src/cli/init.mjs` | agent configuration writer |
+| `src/cli/hook.mjs`, `src/cli/hook-local.mjs`, `src/cli/prompt.mjs` | agent hooks: the edit checker, lookups while the agent crawls, the reminder at the end of a change and, opt-in, the tools' answers for the code a request names; without a resident, a detached child process opens the index, so the hook returns at its deadline while the child finishes its update |
 | `src/viz/*.mjs` | the drawings: what each view shows, as one page with no network, served or written to a file, or as Mermaid |
 | `src/viz/client/*` | that page's script: `gfx.js` draws every view on the GPU (WebGL2, no library; Canvas 2D, at rest, without it) and works out all movement there, so that a frame costs the same few calls whatever the size of the graph, and an idle page draws none |
 

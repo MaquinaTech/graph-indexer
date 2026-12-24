@@ -36,8 +36,24 @@ export function writeFile(root, rel, content) {
     fs.utimesSync(abs, t, t);
 }
 
-/** (Windows does not remove a file another process has open: one that is ending is given a moment) */
-export function rmrf(p) { fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+/**
+ * Remove a temporary directory. A hook's child left at its deadline may still have the index open
+ * (src/cli/hook.mjs): it is waited for (it takes its mark down when it exits), since Windows cannot
+ * remove a directory a process holds a file of, and removal is retried for the moment it takes the
+ * system to let go of them.
+ */
+export function rmrf(p) {
+    const mark = path.join(p, '.graph-indexer', 'hook-child.pid');
+    for (let i = 0; i < 600; i++) {
+        let pid = 0;
+        try { pid = Number(fs.readFileSync(mark, 'utf8')); } catch { break; }
+        if (!(pid > 0 && alive(pid))) break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+    fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+}
 
 /** Commit everything in a repository made by makeRepo. */
 export function commitAll(root, message) {

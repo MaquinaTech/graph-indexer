@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { noteStart, changedInSession, isCode, onlyLooked } from '../src/cli/session.mjs';
+import { askResident } from '../src/cli/resident.mjs';
 import { makeRepo, writeFile, commitAll, rmrf } from './helpers.mjs';
 
 // git is given a minute, not a hook's 2 s: on a loaded runner (Windows) a slow git would read as "nothing changed"
@@ -152,11 +153,15 @@ test('isCode: neither tests, nor documents, data or pictures, whatever the langu
 });
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
-/** A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing). */
-function hooks(root) {
+/**
+ * A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing).
+ * (A long deadline: on a loaded machine a `stop` past its 3 s says nothing, which these tests would read as a wrong answer.)
+ * `env`: more of the hooks' environment.
+ */
+function hooks(root, env = {}) {
     const id = `reminder-${process.pid}-${Math.random().toString(36).slice(2)}`;
     const hook = (event, name, more) => {
-        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' } });
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000', ...env } });
         assert.equal(r.status, 0, r.stderr);
         return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
     };
@@ -213,7 +218,8 @@ test('hook stop: once a session, which goes on when it is compacted, and starts 
 test('hook stop: said by one hook only when several run at once, as the ones of `init` and of the plugin do', async () => {
     const root = makeRepo({ 'cart.js': 'export const n = 0;\n' }), id = `at-once-${process.pid}-${Math.random().toString(36).slice(2)}`;
     const hook = (event, more) => new Promise((resolve) => {
-        const child = spawn(process.execPath, [BIN, 'hook', event], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' }, stdio: ['pipe', 'pipe', 'ignore'] });
+        // (a long deadline: five at once on a loaded runner can pass the 3 s, and then none says anything)
+        const child = spawn(process.execPath, [BIN, 'hook', event], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }, stdio: ['pipe', 'pipe', 'ignore'] });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
         child.on('close', () => resolve(out.trim()));
@@ -253,6 +259,49 @@ test('hooks: when git is slow they end within their time and say nothing, sessio
             assert.ok(ms < 4000, `${event} took ${ms} ms`);
         }
     } finally { rmrf(root); rmrf(bin); }
+});
+
+test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, git has that time too, and a slow one still gets its reminder', { skip: process.platform === 'win32' }, () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    try {
+        // each call 0.4 s slower: the git work of `stop` takes past the 2 s it has without the variable
+        const a = hooks(root, { PATH: slowGit(bin, 0.4) });
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop(), 'the reminder, once git has answered');
+    } finally { rmrf(root); rmrf(bin); }
+});
+
+test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, a resident\'s git has that time too', { skip: process.platform === 'win32' }, async () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    const PATH = slowGit(bin, 0.4);
+    // the resident runs without the variable: the time it gives git is the one the hook sends
+    const env = { ...process.env, PATH };
+    delete env.GRAPH_INDEXER_HOOK_DEADLINE_MS;
+    const daemon = spawn(process.execPath, [BIN, 'daemon', '--repo', root], { stdio: 'ignore', env });
+    try {
+        const version = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), '..', 'package.json'), 'utf8')).version;
+        for (let i = 0; i < 300 && !(await askResident(root, { op: 'ping' }, { version })); i++) await new Promise(r => setTimeout(r, 100));
+        // only the resident answers: no fallback to the hook's own git
+        const a = hooks(root, { PATH, GRAPH_INDEXER_RESIDENT: 'require' });
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop(), 'the reminder, once the resident\'s git has answered');
+    } finally {
+        const gone = new Promise(r => (daemon.exitCode !== null ? r() : daemon.once('exit', r)));
+        daemon.kill('SIGTERM');
+        await gone;
+        rmrf(root); rmrf(bin);
+    }
+});
+
+test('hook stop: a deadline past what a timer can wait is the longest one, not none', () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), a = hooks(root, { GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' });
+    try {
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop());
+    } finally { rmrf(root); }
 });
 
 test('hooks: the process that answers them goes on answering while their git runs', { skip: process.platform === 'win32' }, async () => {

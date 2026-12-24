@@ -19,6 +19,9 @@
  *   acted           says nothing: marks that the session called a tool that can change files (see `runHook`)
  *   stop            when the agent is about to finish a session that changed code: a fixed reminder to go over the change,
  *                   once a session
+ *   prompt          (UserPromptSubmit, opt-in) find_references on the code a request names, and
+ *                   call_graph's callers when it asks about paths or impact, as the tools answer
+ *                   (src/cli/prompt.mjs); nothing while the index is being built
  *
  * `init` writes `session-start` and `stop`; the Claude Code plugin, those and `acted`. What `post-tool` adds is for hosts without a hook at the
  * end (the OpenCode plugin) and for installations of earlier versions: told where to look while they work, agents read
@@ -36,7 +39,7 @@ import { safeText } from '../util/safe-text.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findRepoRoot, dataDir, DATA_DIR_NAME } from '../util/paths.mjs';
 import { indexFile } from '../index/fingerprint.mjs';
@@ -46,6 +49,11 @@ import { GIT_BUDGET_MS } from './session.mjs';
 import { codeSpecForPath as specForPath } from '../parse/languages.mjs'; // hooks report on code files only
 
 const MAX_CONTEXT = 1500;
+// a request answered by the tools replaces calls the agent would otherwise make, so it may say more,
+// though not much more: in local use, 95% of the answers for names written as code took under
+// 3,000 characters, and agents still searched for the same names after one in six of them. A
+// longer answer lists fewer lines, as the tool does with a smaller `limit`
+const MAX_PROMPT_CONTEXT = 3000;
 // a list item, and the end of a question (with what may close a sentence after it: a quote, a bracket, an emphasis mark, an emoji)
 const LIST_ITEM = /^\s*(?:[-*+•]|\d+[.)])\s/;
 const ASKS = /[?？؟][\s*_)\]"'”’»`~\p{Extended_Pictographic}\uFE0F\u200D]*$/u;
@@ -70,10 +78,10 @@ async function readStdin() {
 const isCursor = (input) => /^[a-z]/.test(input.hook_event_name ?? '') || input.cursor_version != null;
 
 /** What the hook prints for `context` in the calling host's format, or null for nothing. */
-function format(event, context, input = {}) {
+function format(event, context, input = {}, max = MAX_CONTEXT) {
     if (!context) return null;
     context = safeText(context);
-    const text = context.length > MAX_CONTEXT ? context.slice(0, MAX_CONTEXT - 1) + '…' : context;
+    const text = context.length > max ? context.slice(0, max - 1) + '…' : context;
     const out = isCursor(input) ? { additional_context: text } : { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
     return JSON.stringify(out);
 }
@@ -222,7 +230,7 @@ export function grepPattern(command) {
 const hasIndex = (root) => { try { return fs.existsSync(indexFile(root)); } catch { return false; } };
 
 /** The index for one hook call when no resident process answers: opened, synced, closed after. */
-function localIndex(root) {
+export function localIndex(root) {
     return async () => {
         if (!hasIndex(root)) return null; // never build a whole index inside a tool hook
         const { CodeIntel } = await import('../query/intel.mjs');
@@ -390,6 +398,64 @@ async function shellEdits(root, state, until) {
     return changed;
 }
 
+/**
+ * A session a program drives (`claude -p`, the Agent SDK): Claude Code says so to its hooks in
+ * CLAUDE_CODE_ENTRYPOINT (`sdk-cli`, `sdk-ts`, `sdk-py`). Its prompts are briefs a program wrote,
+ * not requests the user typed, so the prompt hook skips them; GRAPH_INDEXER_PROMPT_HOOK=all reads
+ * them too (benchmark runs).
+ */
+export const programDriven = (env = process.env) => /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT ?? '') && env.GRAPH_INDEXER_PROMPT_HOOK !== 'all';
+
+/** Whether the request may name code (promptNames), before anything opens the index. */
+async function namesCode(input) {
+    const { userText, promptNames } = await import('./prompt.mjs');
+    return promptNames(userText(input.prompt ?? input.user_prompt)).length > 0;
+}
+
+/**
+ * Before the first turn: the tools' answers for the code the request names. Never waits for the
+ * index: while its first build runs this says nothing, and otherwise it brings the index up to
+ * date first, as the MCP server does before every tool call.
+ */
+async function beforePrompt(input, acquire) {
+    if (!(await namesCode(input))) return null; // nothing that may name code: do not open the index
+    const { userText, promptContext } = await import('./prompt.mjs');
+    const text = userText(input.prompt ?? input.user_prompt);
+    const ix = await acquire();
+    if (!ix) return null;
+    const { intel } = ix;
+    try {
+        if (intel.initialDone === false) return null;
+        await intel.ensureFresh();
+        return await promptContext(intel, text, { budget: MAX_PROMPT_CONTEXT });
+    } finally { ix.release(); }
+}
+
+/**
+ * What GRAPH_INDEXER_PROMPT_LOG (an absolute path; opt-in) records of each prompt the hook reads, one
+ * JSON line on this machine, never the prompt: how many names it looks up, the single words it
+ * leaves out that a definition carries (Router, TIMEOUT: CODE_SHAPE in src/cli/prompt.mjs), the
+ * length of the context it gave, who answered and its own time from the process's start. Null when
+ * it is off. The lookup reads the index in about 2 ms.
+ */
+async function promptEntry(root, input) {
+    const file = process.env.GRAPH_INDEXER_PROMPT_LOG;
+    if (!file || !path.isAbsolute(file) || programDriven()) return null;
+    const { userText, promptNames, loneWords, definedWords } = await import('./prompt.mjs');
+    const text = userText(input.prompt ?? input.user_prompt);
+    let db = null;
+    try { db = indexFile(root); } catch { /* counted as unknown: definedWords gives null */ }
+    const lone = await definedWords(db, loneWords(text));
+    return { file, rec: { at: new Date().toISOString(), root, session: input.session_id ?? null, names: promptNames(text).length, lone } };
+}
+
+function logPrompt(entry, out, via) {
+    if (!entry) return;
+    let chars = 0;
+    try { chars = out ? (JSON.parse(out).hookSpecificOutput?.additionalContext ?? out).length : 0; } catch { chars = out.length; }
+    try { fs.appendFileSync(entry.file, JSON.stringify({ ...entry.rec, chars, via, ms: Math.round(performance.now()) }) + '\n', { mode: 0o600 }); } catch { /* optional */ }
+}
+
 // The words are the ones that were measured. With Sonnet 5.6, naming what the history and the index of the repository point to, in
 // place of the general list or after it, settled no more of what a maintainer would still ask for (docs/AGENTIC-BENCHMARK.md)
 const REMINDER = `Before you finish. Go over the change as a maintainer of this repository would:
@@ -451,6 +517,9 @@ export async function handleHook(event, input, { root, acquire, until = Date.now
             state.save();
             if (changed.length) text = await afterEdit(root, input, acquire, changed);
         }
+    } else if (event === 'prompt') {
+        name ??= 'UserPromptSubmit';
+        text = await beforePrompt(input, acquire);
     } else if (event === 'stop') {
         name ??= 'Stop';
         text = await beforeStop(root, input, until);
@@ -466,7 +535,7 @@ export async function handleHook(event, input, { root, acquire, until = Date.now
         state.save();
         return null;
     }
-    return format(name, text, input);
+    return format(name, text, input, event === 'prompt' ? MAX_PROMPT_CONTEXT : MAX_CONTEXT);
 }
 
 /**
@@ -489,6 +558,121 @@ function spawnResident(root, event) {
     } catch { /* optional */ }
 }
 
+// the pid of a child that was still updating the index at a hook's deadline (runHook); the child
+// takes it down when it exits (src/cli/hook-local.mjs)
+export const finishingMark = (root) => path.join(root, DATA_DIR_NAME, 'hook-child.pid');
+
+// how long a mark is trusted at most where its pid's command line cannot be read (Windows): only a
+// child that died without taking it down (killed, a reboot) leaves one behind, and the system may
+// give its pid to another process. Elsewhere a child is trusted while it runs, however long it takes
+const FINISHING_MS = 2 * 60_000;
+
+const alive = (pid) => {
+    try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } // EPERM: it runs, as another user
+};
+
+/**
+ * Whether `pid` runs src/cli/hook-local.mjs, so a reused pid is not taken for a child, or null where
+ * the system cannot tell without a slow call (Windows): the window above bounds that.
+ */
+function runsHookLocal(pid) {
+    let cmd = null;
+    try {
+        if (process.platform === 'linux') cmd = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+        else if (process.platform !== 'win32') {
+            const r = spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 1000 });
+            if (r.status === 0 || r.status === 1) cmd = r.stdout; // 1: no such process
+        }
+    } catch { /* cannot tell */ }
+    return cmd == null ? null : cmd.includes('hook-local.mjs');
+}
+
+/**
+ * The pid of a child an earlier hook left at its deadline, while it still runs, or null. Its update
+ * would be done again by a new child (or a resident) at the same time: the store takes it, one
+ * write transaction after the other, but each would wait on the other's and repeat its work.
+ */
+function finishingChild(root) {
+    const mark = finishingMark(root);
+    try {
+        const pid = Number(fs.readFileSync(mark, 'utf8'));
+        // 0 would be this process's group
+        if (Number.isInteger(pid) && pid > 0 && alive(pid)) {
+            const runs = runsHookLocal(pid);
+            if (runs || (runs === null && Date.now() - fs.statSync(mark).mtimeMs < FINISHING_MS)) return pid;
+        }
+    } catch { /* no mark */ }
+    try { fs.rmSync(mark, { force: true }); } catch { /* gone */ }
+    return null;
+}
+
+/** Resolves once the finishing child `pid` has exited (it takes its mark down then). */
+async function childExit(root, pid) {
+    const mark = finishingMark(root);
+    while (alive(pid) && fs.existsSync(mark)) await new Promise(r => setTimeout(r, 50));
+}
+
+/**
+ * handleHook on an index opened by a child process (src/cli/hook-local.mjs): opening and syncing an
+ * index can take seconds on a large or stale one, or wait on another process's lock, and the hook
+ * can return at its deadline while a process works on, a thread blocked in SQLite cannot. The child
+ * is detached, so it outlives the hook (finishing: see runHook). Resolves to what the hook prints,
+ * or null; `started(child)` gets the process.
+ */
+function handleInChild(event, input, root, until, started) {
+    return new Promise((resolve) => {
+        const child = spawn(process.execPath, [fileURLToPath(new URL('./hook-local.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'ignore'], detached: true, windowsHide: true });
+        started(child);
+        let out = '';
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (d) => { out += d; });
+        child.on('error', () => resolve(null));
+        child.on('close', (code) => resolve(code === 0 && out ? out : null));
+        child.stdin.on('error', () => { /* it went away; 'close' resolves */ });
+        child.stdin.end(JSON.stringify({ event, input, root, until }));
+    });
+}
+
+// the hooks whose answer opens the index, in a child (handleInChild); the others only ask git, which
+// does not hold the process, and answer in it: a `stop` whose reminder a child noted as said after
+// the deadline would never say it
+const IN_CHILD = new Set(['post-tool', 'prompt']);
+
+/**
+ * How long a hook may take: 3 s, 4 s after a tool, or GRAPH_INDEXER_HOOK_DEADLINE_MS for every hook
+ * (a slow machine; kept under the hook's own timeout in the host's settings, which cancels it).
+ */
+export function hookDeadline(event, env = process.env) {
+    return deadlineSet(env) ?? (event === 'post-tool' ? 4000 : 3000);
+}
+
+/**
+ * The time all the git work of a hook has: GIT_BUDGET_MS, or with GRAPH_INDEXER_HOOK_DEADLINE_MS set, up to 1 s before
+ * that deadline, the margin the 3 s leave it (a slow machine's git is slow too, and cut off `stop` says nothing).
+ */
+export function gitBudget(env = process.env) {
+    const ms = deadlineSet(env);
+    return ms ? Math.max(GIT_BUDGET_MS, ms - 1000) : GIT_BUDGET_MS;
+}
+
+/**
+ * How long a hook waits for a resident: 2.8 s for `stop`, which is not answered again without it (the resident may have
+ * said it), and 2 s for the rest, which leaves time to answer without one; with GRAPH_INDEXER_HOOK_DEADLINE_MS set, the
+ * same margins before that deadline. The resident's git gets the hook's own time (the `until` it is sent).
+ */
+export function residentWait(event, env = process.env) {
+    const ms = deadlineSet(env), wait = event === 'stop' ? 2800 : 2000;
+    return ms ? Math.max(wait, ms - (hookDeadline(event, {}) - wait)) : wait;
+}
+
+// the longest a deadline can be: past it, setTimeout fires at once (after 1 ms), and every hook would say nothing
+export const MAX_DEADLINE_MS = 2 ** 31 - 1;
+
+function deadlineSet(env) {
+    const ms = Number(env.GRAPH_INDEXER_HOOK_DEADLINE_MS);
+    return Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_DEADLINE_MS) : null;
+}
+
 /**
  * The folder a hook serves, or null for none: the explicit `--repo`, else the git repository around the session's directory.
  * Never the home directory or the filesystem root (indexing those reads the whole disk): a session in a folder of its own
@@ -508,11 +692,22 @@ export function hookRoot(repo, cwd, { gitOnly = false } = {}) {
  * `gitOnly`: nothing is done in a folder that is in no git repository (the plugin again: it runs wherever Claude Code is opened).
  */
 export async function runHook(event, { repo = null, version = null, acted = false, gitOnly = false } = {}) {
-    const until = Date.now() + GIT_BUDGET_MS; // one clock for all the git work of this hook
-    const deadlineMs = event === 'post-tool' ? 4000 : 3000;
-    let served = null;
-    // fail open: never hold the agent up. What this hook had no time for, a resident started now has done by the next one
-    const timer = setTimeout(() => { if (served) spawnResident(served, event); process.exit(0); }, deadlineMs);
+    const until = Date.now() + gitBudget(); // one clock for all the git work of this hook
+    const deadlineMs = hookDeadline(event);
+    let served = null, local = null, entry = null, waiting = false;
+    // fail open: never hold the agent up. The index is opened in a child process, so this fires on
+    // time. The child is left to finish: stopped half way, its update would leave the whole
+    // repository to resolve again at the next open (resolve_pending), a pass that on a large one
+    // would be stopped too, and the index would never catch up. Its answer comes too late and is
+    // dropped. Without a child, what this hook had no time for, a resident started now has done by
+    // the next one, unless an earlier child is still finishing: the resident would do its update again
+    const timer = setTimeout(() => {
+        if (local && local.exitCode === null && local.signalCode === null) {
+            try { fs.writeFileSync(finishingMark(served), String(local.pid)); } catch { /* best effort */ }
+        } else if (served && !waiting && !finishingChild(served)) spawnResident(served, event);
+        logPrompt(entry, null, waiting ? 'busy' : 'deadline');
+        process.exit(0);
+    }, deadlineMs);
     try {
         const input = await readStdin();
         if (event === 'acted') {
@@ -526,18 +721,34 @@ export async function runHook(event, { repo = null, version = null, acted = fals
         // the repository added to it)
         const root = hookRoot(repo, input.cwd || process.cwd(), { gitOnly });
         if (!root) { clearTimeout(timer); return; }
+        if (event === 'prompt') entry = await promptEntry(root, input);
         const { askResident, residentRequired } = await import('./resident.mjs');
+        // a prompt in a session a program drives is a brief it wrote, and one that names no code
+        // has nothing to look up: nothing to add, and no resident or index to ask
+        const skip = event === 'prompt' && (programDriven() || !(await namesCode(input)));
         const outcome = {};
-        const reply = await askResident(root, { op: 'hook', event, input }, { version, totalMs: event === 'stop' ? 2800 : 2000, outcome });
-        let out = null;
-        if (reply) out = reply.out;
+        const reply = skip ? null : await askResident(root, { op: 'hook', event, input, until }, { version, totalMs: residentWait(event), outcome });
+        let out = null, via = 'none';
+        if (reply) { out = reply.out; via = 'resident'; }
         // a resident that took too long with `stop` may have said it by now: the work is not done again here
-        else if (!residentRequired() && !(event === 'stop' && outcome.timedOut)) {
+        else if (!skip && !residentRequired() && !(event === 'stop' && outcome.timedOut)) {
             served = root;
-            out = await handleHook(event, input, { root, acquire: localIndex(root), until });
-            spawnResident(root, event);
+            if (IN_CHILD.has(event)) {
+                // a child an earlier hook left at its deadline: this call waits for it (the deadline
+                // ends the wait), then answers from the index it brought up to date, instead of saying
+                // nothing until it is done
+                const pid = finishingChild(root);
+                if (pid) { waiting = true; await childExit(root, pid); waiting = false; }
+                via = 'child';
+                out = await handleInChild(event, input, root, until, (c) => { local = c; });
+            } else {
+                via = 'local';
+                out = await handleHook(event, input, { root, acquire: localIndex(root), until });
+            }
+            if (!finishingChild(root)) spawnResident(root, event);
         }
         if (out) process.stdout.write(out + '\n');
+        logPrompt(entry, out, via);
     } catch { /* fail open */ }
     clearTimeout(timer);
 }

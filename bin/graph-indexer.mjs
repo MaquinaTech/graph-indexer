@@ -140,8 +140,10 @@ async function serveResident(intel, { idleMs = 0, onIdle = null, readOnly = fals
         wanted: () => fs.existsSync(intel.dbPath),
         handle: async (req) => {
             if (req.op === 'hook') {
-                const { handleHook } = await import('../src/cli/hook.mjs');
-                return handleHook(String(req.event ?? ''), req.input ?? {}, { root: intel.root, acquire: hold });
+                const { handleHook, MAX_DEADLINE_MS } = await import('../src/cli/hook.mjs');
+                // the time the hook that asks gives its git (GRAPH_INDEXER_HOOK_DEADLINE_MS), never more than the longest deadline
+                const until = Number.isFinite(req.until) ? Math.min(req.until, Date.now() + MAX_DEADLINE_MS) : undefined;
+                return handleHook(String(req.event ?? ''), req.input ?? {}, { root: intel.root, acquire: hold, until });
             }
             if (req.op === 'tool' && Array.isArray(req.calls)) {
                 // the first index is still being built: wait for it a while, and say so if it is not ready (never "no such symbol")
@@ -193,7 +195,7 @@ Usage:
   graph-indexer rename <symbol> <new-name> [--write] [--min-confidence exact|high]
   graph-indexer outline [path] [--focus TEXT] [--max-tokens N]
   graph-indexer check [--files x,y] [--base REV] [--format mermaid|json]   verify uncommitted edits
-  graph-indexer hook session-start|stop|post-tool   agent hook (JSON on stdin)
+  graph-indexer hook session-start|stop|post-tool|prompt   agent hook (JSON on stdin)
   graph-indexer semantic install|status        optional static code-embedding model (32 MB, MIT) for
                                                    search in words; used with GRAPH_INDEXER_SEMANTIC=1
   graph-indexer daemon [--idle-minutes N]           keep the index open for hooks and CLI queries
