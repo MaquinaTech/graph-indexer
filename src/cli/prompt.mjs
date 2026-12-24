@@ -18,6 +18,7 @@
  *            skips sessions a program drives (programDriven in src/cli/hook.mjs)
  */
 import { analyzeQuery } from '../search/tokenize.mjs';
+import { wholeWord } from '../util/regex.mjs';
 import { codeSpecForPath, specForPath } from '../parse/languages.mjs';
 
 const MAX_TARGETS = 3;
@@ -70,7 +71,8 @@ export function promptNames(text) {
     // a request is prose: a single word is a lookup only when written as code, `render` or
     // render() (namedInQuery for lowercase words, CODE_SHAPE for the rest)
     for (const id of analyzeQuery(text).identifiers) {
-        const call = text.includes(`${id}()`);
+        // a whole name, not the end of a longer one (`Render` in preRender())
+        const call = new RegExp(`${wholeWord(id)}\\(\\)`, 'u').test(text);
         // a file name (HANDOFF.md, check.sh) is a file, not a member of a type
         if (call || (CODE_SHAPE.test(id) && !(/^[^.]+\.[^.]+$/.test(id) && specForPath(id)))) add(id, call);
     }

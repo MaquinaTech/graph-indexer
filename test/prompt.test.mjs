@@ -112,6 +112,11 @@ test('names: lowerCamelCase, CONSTANTS, Type::m, foo() and a plain word in backt
     assert.deepEqual(promptNames('Who calls `review` and getUserById()?').map(n => n.id), ['review', 'getUserById']);
 });
 
+test('names: the end of a longer call is not a call of its own', () => {
+    assert.deepEqual(promptNames('who calls preRender() and what is Render for').map(n => n.id), ['preRender']);
+    assert.deepEqual(promptNames('who calls Render() and what is preRender for').map(n => n.id), ['Render', 'preRender']);
+});
+
 test('prose words that look like code are not looked up', async () => {
     // "Review" names a section of the docs and, in another case, a function; "README.md" ends in a
     // variable `md`; "review" and "store" are plain words of the sentence; "e.g" is an abbreviation
