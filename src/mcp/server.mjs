@@ -48,6 +48,9 @@ export function boundArgs(schema, raw, cut = null) {
     return args;
 }
 
+/** SQLite's busy or locked: another process is writing the index. */
+export const isBusy = (e) => e?.errcode === 5 || e?.errcode === 6 || /database is (locked|busy)|SQLITE_BUSY/i.test(String(e?.message ?? ''));
+
 export const SUPPORTED_VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const LATEST_HANDSHAKE = '2025-11-25';
 const META_VERSION = 'io.modelcontextprotocol/protocolVersion';
@@ -67,13 +70,22 @@ export class McpServer {
      * falling back to the working directory. `openRoot` resolves to `{ intel, ready, close }`, or null
      * when there is no folder it may index; it is called again when the client's roots change. The
      * server calls `close()` for an index it has moved away from, once its last call has finished.
+     *
+     * `followRoots: false` serves one folder whatever the client has open (--repo): `openRoot()` is
+     * called without asking for roots, once the client goes quiet for `openAfterMs` or at the first
+     * tool call, so the handshake is answered first. Opening holds the event loop (0.5–3 s on a large
+     * index, up to SQLite's busy timeout while another process writes it), and a client that hears
+     * nothing for a few seconds restarts the server and then gives up on it.
      */
-    constructor({ intel = null, openRoot = null, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
+    constructor({ intel = null, openRoot = null, followRoots = true, openAfterMs = 300, name = 'graph-indexer', version = '0.0.0', log = () => {}, ready = Promise.resolve(), readOnly = false, noRoot = NO_ROOT_MESSAGE }) {
         // the open index and what is running on it: a call keeps the slot it started on until it ends
         this.slot = intel ? { intel, ready, inflight: 0, retired: false, close: null } : null;
         this.retiredSlots = new Map();        // intel -> slot, moved away from and not closed yet
         this.switching = Promise.resolve();   // folder switches run one after another
         this.openRoot = intel ? null : openRoot;
+        this.followRoots = !!followRoots;
+        this.openAfterMs = openAfterMs;
+        this.openTimer = null;
         this.clientCaps = {};
         this.pending = new Map();      // our requests to the client (roots/list) by id
         this.nextId = 0;
@@ -96,7 +108,9 @@ export class McpServer {
     listen(input = process.stdin, output = process.stdout) {
         this.out = output;
         const rl = readline.createInterface({ input, crlfDelay: Infinity });
+        this.#openWhenQuiet();
         rl.on('line', (line) => {
+            this.#openWhenQuiet();
             const text = line.trim();
             if (!text) return;
             let msg;
@@ -112,6 +126,13 @@ export class McpServer {
     }
 
     #maybeEnd() { if (this.closing && !this.handling) this.onClose?.(); }
+
+    /** Without roots to follow, the folder is opened once the client has said nothing for a moment (or at the first call). */
+    #openWhenQuiet() {
+        if (!this.openRoot || this.followRoots || this.choosing) return;
+        clearTimeout(this.openTimer);
+        this.openTimer = setTimeout(() => this.#chooseRoot(), this.openAfterMs);
+    }
 
     #send(obj) { this.out.write(JSON.stringify(obj) + '\n'); }
     #result(id, result) { if (id !== undefined && id !== null && !this.cancelled.has(id)) this.#send({ jsonrpc: '2.0', id, result }); this.cancelled.delete(id); }
@@ -134,8 +155,8 @@ export class McpServer {
         const { id, method, params } = msg;
         const isNotification = id === undefined;
         if (method === 'notifications/cancelled') { if (params?.requestId !== undefined) this.cancelled.add(params.requestId); return; }
-        if (method === 'notifications/initialized') { if (this.openRoot && !this.choosing) this.#chooseRoot(); return; }
-        if (method === 'notifications/roots/list_changed') { if (this.openRoot) { if (this.choosing) this.#rootsChanged(); else this.#chooseRoot(); } return; }
+        if (method === 'notifications/initialized') { if (this.openRoot && this.followRoots && !this.choosing) this.#chooseRoot(); return; }
+        if (method === 'notifications/roots/list_changed') { if (this.openRoot && this.followRoots) { if (this.choosing) this.#rootsChanged(); else this.#chooseRoot(); } return; }
         if (isNotification) return; // progress, …
 
         const reqVersion = params?._meta?.[META_VERSION];
@@ -211,15 +232,19 @@ export class McpServer {
                         slot = this.slot;
                         if (!slot) {
                             const why = this.openError;
-                            this.openError = null;
-                            if (why) this.choosing = null;   // the next call tries again
+                            // the next call tries again (with one folder, #folderSettled sees to it, and calls made together are all told why)
+                            if (this.followRoots) { this.openError = null; if (why) this.choosing = null; }
                             done({ content: [{ type: 'text', text: why ? safeText(`graph-indexer: the index of the project folder could not be opened: ${why}`) : this.noRoot }], isError: true });
                             return;
                         }
                         slot.inflight++;
                         const intel = slot.intel;
                         const note = await this.#awaitReady(slot);
-                        await intel.ensureFresh();
+                        try { await intel.ensureFresh(); } catch (e) {
+                            // the last edits are not in the index yet: an answer from it could say "Complete" without them
+                            if (!isBusy(e)) throw e;
+                            throw new Error(`another process is writing the index, and it does not have the last edits yet (${e.message}); try again in a moment`);
+                        }
                         const text = await callTool(intel, name, args, { readOnly: this.readOnly });
                         // (said again with the folder known: an argument that only names it is not worth a note)
                         const lead = [note, ...cut, ...normalizeArgs(name, params?.arguments, { root: intel.root }).notes].filter(Boolean).join('\n');
@@ -268,7 +293,7 @@ export class McpServer {
 
     /** The client's roots, or null when it has none to give (no capability, an error). Waits for as long as the client takes. */
     async #listRoots() {
-        if (!this.clientCaps?.roots) return null;
+        if (!this.followRoots || !this.clientCaps?.roots) return null;
         const res = await this.#request('roots/list');
         return Array.isArray(res?.result?.roots) ? res.result.roots : null;
     }
@@ -334,6 +359,7 @@ export class McpServer {
 
     /** Picks the folder once: after the handshake, or at the first tool call of a client without one. */
     #chooseRoot() {
+        clearTimeout(this.openTimer);
         this.choosing ??= this.#follow();
         return this.choosing;
     }
@@ -352,6 +378,13 @@ export class McpServer {
     async #folderSettled() {
         const within = async (p) => { let t; const ok = await Promise.race([p.then(() => true), new Promise(r => { t = setTimeout(() => r(false), ROOTS_WAIT_MS); })]); clearTimeout(t); return ok; };
         const waiting = (what) => `graph-indexer: ${what}; the answer comes from the folder the client names, so try again in a moment.`;
+        // one folder, whatever the client has open: its opening is waited for, however long the index takes to open
+        if (!this.followRoots) {
+            // an opening that failed before this call is tried again: what stopped it may be gone
+            if (!this.slot && this.openError) { this.openError = null; this.choosing = null; }
+            if (!this.slot) await this.#chooseRoot();
+            return null;
+        }
         if (this.changing && !await within(this.changing)) return waiting('the client said that its open folders changed and has not yet answered which they are now');
         if (!this.slot && !this.openError) {
             if (!await within(this.#chooseRoot()) && !this.followed) {

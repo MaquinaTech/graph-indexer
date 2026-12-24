@@ -4,7 +4,7 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 
 ---
 
-## [Unreleased]
+## [3.3.1] — Unreleased
 
 ### Added
 - **`hook prompt`, for Claude Code's `UserPromptSubmit` (opt-in).** Before the agent's first turn,
@@ -43,7 +43,26 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   settings. A call past its deadline says nothing, so the tests that check what a hook says set a
   long one, and only the deadline's own tests keep the default.
 
+### Changed
+- **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
+  MCP server, the hooks and the sub-agent, with graph-indexer itself inside: nothing is downloaded when it starts. Until now it
+  installed the sub-agent and a `setup` skill that asked to connect the server. It is built by
+  `integrations/claude-code/build.mjs` and published in the same folder of the branch `claude-plugin`; `integrations/claude-code-local` is gone.
+- The plugin does not read the session's transcript to know whether Claude did more than look: a hook in the background
+  (`hook acted`) notes it. It works in git repositories only, and does nothing in the other folders Claude Code is opened in. What `init` installs is as it was.
+
 ### Fixed
+- **The MCP server could fail to connect when the index was large, busy or opened by several sessions at once.** Started with
+  `--repo`, `serve` opened the index (synchronous work that also waits on SQLite's lock) before it read its first message. On a
+  106 MB index the handshake took 1.4 s, and 7–13 s with eight servers starting together, past the few seconds Claude Code waits
+  before it restarts a server. While another process wrote the index, opening it failed after SQLite's 5 s busy timeout and the
+  server exited: the session reported `CONNECTION_CLOSED`. The server now answers the handshake first, as it already did when it
+  follows the client's folders, and opens the index once the client goes quiet, or at the first tool call. An opening refused
+  because the index is busy is tried again after a moment, then reported by the call and tried again by the next one, without the
+  server exiting. A call that cannot bring the index up to date because another process is writing it says so, and is not answered from
+  before the last edits. Thanks to @jhernandez-movicoders (#13).
+- An update that failed because another process was writing the index could leave a file created meanwhile out of the next answer.
+- The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
 - **A hook could run past its deadline.** Without a resident, it opened and synced the index on its
   own thread, synchronous work that also waits on SQLite's lock while another process writes, so
   the timer meant to give up (3 s, 4 s after a tool) could not fire and Claude Code cancelled the
@@ -57,21 +76,6 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   its mark (`.graph-indexer/hook-child.pid`) down when it exits, and a mark is trusted only while
   its pid still runs the hook's child (checked on Linux and macOS) and for 2 minutes at most, so a
   pid the system reused does not keep the hooks quiet.
-
----
-
-## [3.3.1] — Unreleased
-
-### Changed
-- **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
-  MCP server, the hooks and the sub-agent, with graph-indexer itself inside: nothing is downloaded when it starts. Until now it
-  installed the sub-agent and a `setup` skill that asked to connect the server. It is built by
-  `integrations/claude-code/build.mjs` and published in the same folder of the branch `claude-plugin`; `integrations/claude-code-local` is gone.
-- The plugin does not read the session's transcript to know whether Claude did more than look: a hook in the background
-  (`hook acted`) notes it. It works in git repositories only, and does nothing in the other folders Claude Code is opened in. What `init` installs is as it was.
-
-### Fixed
-- The reminder at the end of a change was said twice when two installations ran their hooks at once, as those of `init` and of the plugin do.
 
 ---
 

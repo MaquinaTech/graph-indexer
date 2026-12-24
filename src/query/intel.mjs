@@ -161,7 +161,7 @@ export class CodeIntel {
             this.dirty.clear();
             const p = this.indexing = this.#sync();
             try { res = await p; this.lastSweep = Date.now(); this.#readHistory(); }
-            catch (e) { for (const d of kept) this.dirty.add(d); throw e; } // the sweep is due again at the next call
+            catch (e) { for (const d of kept) this.dirty.add(d); this.lastSweep = 0; throw e; } // the sweep is due again at the next call: a new file it was for is announced once
             finally { if (this.indexing === p) this.indexing = null; }
         } else if (this.dirty.size) {
             const paths = [...this.dirty];
