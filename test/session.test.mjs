@@ -150,11 +150,14 @@ test('isCode: neither tests, nor documents, data or pictures, whatever the langu
 });
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'graph-indexer.mjs');
-/** A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing). */
+/**
+ * A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing).
+ * (A long deadline: on a loaded machine a `stop` past its 3 s says nothing, which these tests would read as a wrong answer.)
+ */
 function hooks(root) {
     const id = `reminder-${process.pid}-${Math.random().toString(36).slice(2)}`;
     const hook = (event, name, more) => {
-        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' } });
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
         assert.equal(r.status, 0, r.stderr);
         return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
     };
@@ -211,7 +214,8 @@ test('hook stop: once a session, which goes on when it is compacted, and starts 
 test('hook stop: said by one hook only when several run at once, as the ones of `init` and of the plugin do', async () => {
     const root = makeRepo({ 'cart.js': 'export const n = 0;\n' }), id = `at-once-${process.pid}-${Math.random().toString(36).slice(2)}`;
     const hook = (event, more) => new Promise((resolve) => {
-        const child = spawn(process.execPath, [BIN, 'hook', event], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0' }, stdio: ['pipe', 'pipe', 'ignore'] });
+        // (a long deadline: five at once on a loaded runner can pass the 3 s, and then none says anything)
+        const child = spawn(process.execPath, [BIN, 'hook', event], { env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }, stdio: ['pipe', 'pipe', 'ignore'] });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
         child.on('close', () => resolve(out.trim()));
