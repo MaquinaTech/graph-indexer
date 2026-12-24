@@ -641,8 +641,21 @@ const IN_CHILD = new Set(['post-tool', 'prompt']);
  * (a slow machine; kept under the hook's own timeout in the host's settings, which cancels it).
  */
 export function hookDeadline(event, env = process.env) {
+    return deadlineSet(env) ?? (event === 'post-tool' ? 4000 : 3000);
+}
+
+/**
+ * The time all the git work of a hook has: GIT_BUDGET_MS, or with GRAPH_INDEXER_HOOK_DEADLINE_MS set, up to 1 s before
+ * that deadline, the margin the 3 s leave it (a slow machine's git is slow too, and cut off `stop` says nothing).
+ */
+export function gitBudget(env = process.env) {
+    const ms = deadlineSet(env);
+    return ms ? Math.max(GIT_BUDGET_MS, ms - 1000) : GIT_BUDGET_MS;
+}
+
+function deadlineSet(env) {
     const ms = Number(env.GRAPH_INDEXER_HOOK_DEADLINE_MS);
-    return Number.isInteger(ms) && ms > 0 ? ms : event === 'post-tool' ? 4000 : 3000;
+    return Number.isInteger(ms) && ms > 0 ? ms : null;
 }
 
 /**
@@ -664,7 +677,7 @@ export function hookRoot(repo, cwd, { gitOnly = false } = {}) {
  * `gitOnly`: nothing is done in a folder that is in no git repository (the plugin again: it runs wherever Claude Code is opened).
  */
 export async function runHook(event, { repo = null, version = null, acted = false, gitOnly = false } = {}) {
-    const until = Date.now() + GIT_BUDGET_MS; // one clock for all the git work of this hook
+    const until = Date.now() + gitBudget(); // one clock for all the git work of this hook
     const deadlineMs = hookDeadline(event);
     let served = null, local = null, entry = null, waiting = false;
     // fail open: never hold the agent up. The index is opened in a child process, so this fires on

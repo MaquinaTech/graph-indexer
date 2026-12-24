@@ -122,7 +122,8 @@ fit is named instead. It reads only what the user wrote: blocks Claude Code adds
 (system reminders, task notifications, slash-command expansions) are left out, and so are sessions a
 program drives (`claude -p`, the Agent SDK; `GRAPH_INDEXER_PROMPT_HOOK=all` includes them). It says
 nothing while the index is missing or its first build runs, and gives up after 3 seconds
-(`GRAPH_INDEXER_HOOK_DEADLINE_MS` sets another, in milliseconds, for every hook), a deadline that
+(`GRAPH_INDEXER_HOOK_DEADLINE_MS` sets another, in milliseconds, for every hook, and gives git up
+to 1 s before it instead of 2 s), a deadline that
 holds while the index is opened (an update it started is finished in the background, and the
 next hook waits for it within its own deadline). On
 graph-indexer's own repository (`node bench/eval-prompt-hook.mjs`, an M3 Pro), the command itself

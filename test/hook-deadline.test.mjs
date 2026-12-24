@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from '../src/store/db.mjs';
 import { Indexer } from '../src/index/indexer.mjs';
 import { dump, compare, divergent } from '../bench/eval-incremental.mjs';
-import { hookDeadline } from '../src/cli/hook.mjs';
+import { hookDeadline, gitBudget } from '../src/cli/hook.mjs';
 import { indexFile } from '../src/index/fingerprint.mjs';
 import { makeRepo, writeFile, rmrf } from './helpers.mjs';
 
@@ -191,4 +191,12 @@ test('GRAPH_INDEXER_HOOK_DEADLINE_MS sets every hook\'s deadline', () => {
     assert.equal(hookDeadline('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
     assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
     for (const v of ['', '0', '-1', '2.5', 'x']) assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: v }), 4000, v);
+});
+
+test('GRAPH_INDEXER_HOOK_DEADLINE_MS gives git more time too, never less than the 2 s it has without it', () => {
+    assert.equal(gitBudget({}), 2000);
+    assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' }), 59000);
+    assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 7000);
+    assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: '1500' }), 2000);
+    for (const v of ['', '0', '-1', '2.5', 'x']) assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: v }), 2000, v);
 });

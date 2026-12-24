@@ -155,11 +155,12 @@ const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin',
 /**
  * A session's hooks in `root`: `start`, which says nothing, and `stop`, what it says when the agent is about to finish (null: nothing).
  * (A long deadline: on a loaded machine a `stop` past its 3 s says nothing, which these tests would read as a wrong answer.)
+ * `env`: more of the hooks' environment.
  */
-function hooks(root) {
+function hooks(root, env = {}) {
     const id = `reminder-${process.pid}-${Math.random().toString(36).slice(2)}`;
     const hook = (event, name, more) => {
-        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000' } });
+        const r = spawnSync(process.execPath, [BIN, 'hook', event], { input: JSON.stringify({ cwd: root, session_id: id, hook_event_name: name, ...more }), encoding: 'utf8', env: { ...process.env, GRAPH_INDEXER_RESIDENT: '0', GRAPH_INDEXER_HOOK_DEADLINE_MS: '60000', ...env } });
         assert.equal(r.status, 0, r.stderr);
         return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
     };
@@ -256,6 +257,17 @@ test('hooks: when git is slow they end within their time and say nothing, sessio
             assert.equal(r.stdout, '', `${event} says nothing`);
             assert.ok(ms < 4000, `${event} took ${ms} ms`);
         }
+    } finally { rmrf(root); rmrf(bin); }
+});
+
+test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, git has that time too, and a slow one still gets its reminder', { skip: process.platform === 'win32' }, () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));
+    try {
+        // each call 0.4 s slower: the git work of `stop` takes past the 2 s it has without the variable
+        const a = hooks(root, { PATH: slowGit(bin, 0.4) });
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop(), 'the reminder, once git has answered');
     } finally { rmrf(root); rmrf(bin); }
 });
 
