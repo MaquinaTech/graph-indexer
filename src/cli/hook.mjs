@@ -653,9 +653,12 @@ export function gitBudget(env = process.env) {
     return ms ? Math.max(GIT_BUDGET_MS, ms - 1000) : GIT_BUDGET_MS;
 }
 
+// the longest a deadline can be: past it, setTimeout fires at once (after 1 ms), and every hook would say nothing
+export const MAX_DEADLINE_MS = 2 ** 31 - 1;
+
 function deadlineSet(env) {
     const ms = Number(env.GRAPH_INDEXER_HOOK_DEADLINE_MS);
-    return Number.isInteger(ms) && ms > 0 ? ms : null;
+    return Number.isInteger(ms) && ms > 0 ? Math.min(ms, MAX_DEADLINE_MS) : null;
 }
 
 /**

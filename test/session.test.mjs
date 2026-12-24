@@ -271,6 +271,15 @@ test('hook stop: with GRAPH_INDEXER_HOOK_DEADLINE_MS set, git has that time too,
     } finally { rmrf(root); rmrf(bin); }
 });
 
+test('hook stop: a deadline past what a timer can wait is the longest one, not none', () => {
+    const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), a = hooks(root, { GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' });
+    try {
+        a.start();
+        writeFile(root, 'cart.js', 'export const n = 2;\n');
+        assert.ok(a.stop());
+    } finally { rmrf(root); }
+});
+
 test('hooks: the process that answers them goes on answering while their git runs', { skip: process.platform === 'win32' }, async () => {
     const { handleHook } = await import('../src/cli/hook.mjs');
     const root = makeRepo({ 'cart.js': 'export const n = 1;\n' }), bin = fs.mkdtempSync(path.join(os.tmpdir(), 'gi-slow-git-'));

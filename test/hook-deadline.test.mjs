@@ -191,6 +191,9 @@ test('GRAPH_INDEXER_HOOK_DEADLINE_MS sets every hook\'s deadline', () => {
     assert.equal(hookDeadline('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
     assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '8000' }), 8000);
     for (const v of ['', '0', '-1', '2.5', 'x']) assert.equal(hookDeadline('post-tool', { GRAPH_INDEXER_HOOK_DEADLINE_MS: v }), 4000, v);
+    // past 2^31 - 1 ms setTimeout fires at once, and every hook would say nothing
+    assert.equal(hookDeadline('prompt', { GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' }), 2 ** 31 - 1);
+    assert.equal(gitBudget({ GRAPH_INDEXER_HOOK_DEADLINE_MS: '3000000000' }), 2 ** 31 - 1 - 1000);
 });
 
 test('GRAPH_INDEXER_HOOK_DEADLINE_MS gives git more time too, never less than the 2 s it has without it', () => {

@@ -50,8 +50,9 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 - **`GRAPH_INDEXER_HOOK_DEADLINE_MS`** sets every hook's deadline, in milliseconds, for a machine
   too slow for the default (3 s, 4 s after a tool); keep it under the hook's `timeout` in the host's
   settings. Its git work then has up to 1 s before that deadline instead of 2 s, so a slow `git`
-  no longer leaves `stop` silent; unset, the 2 s stay. A call past its deadline says nothing, so the tests that check what a hook says set a
-  long one, and only the deadline's own tests keep the default.
+  no longer leaves `stop` silent; unset, the 2 s stay. A value past what a timer can wait
+  (2^31 - 1 ms) counts as that longest one. A call past its deadline says nothing, so the tests
+  that check what a hook says set a long one, and only the deadline's own tests keep the default.
 
 ### Changed
 - **The Claude Code plugin works on its own.** `/plugin install graph-indexer --marketplace MaquinaTech/graph-indexer` installs the
