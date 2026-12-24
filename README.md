@@ -398,6 +398,7 @@ The CLI runs the same tools, which is handy for scripts and for checking what an
 ```text
 graph-indexer init [--repo DIR] [--agents …] [--all] [--local] [--dry-run] [--no-hooks] [--no-instructions] [--no-helper] [--hooks]
 graph-indexer serve [--repo DIR]            MCP server on stdio
+graph-indexer serve --workspace             in a folder of projects: its checkouts, each tool taking `repo`
 graph-indexer index [--repo DIR]            build or update the index
 graph-indexer status [--repo DIR]
 graph-indexer search <query> [--path P] [--kind K] [--limit N]
