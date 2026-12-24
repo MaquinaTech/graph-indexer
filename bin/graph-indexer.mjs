@@ -165,8 +165,9 @@ const HELP = `graph-indexer ${pkg.version} — live code graph & search for AI c
 
 Usage:
   graph-indexer init [--repo DIR] [--agents claude,cursor,vscode,gemini,codex,opencode,junie,zed,devin] [--all] [--local] [--dry-run] [--no-hooks] [--no-instructions] [--no-helper] [--no-demo] [--hooks]
-  graph-indexer serve [--repo DIR] [--read-only]
-                                                   start the MCP server on stdio (--read-only: no tool writes)
+  graph-indexer serve [--repo DIR] [--read-only] [--workspace]
+                                                   start the MCP server on stdio (--read-only: no tool writes;
+                                                   --workspace: in a folder of projects, serve its checkouts)
   graph-indexer index [--repo DIR]          build or update the index
   graph-indexer status [--repo DIR]
   graph-indexer explore <task in words> [--or QUERY]… [--symbols a,b] [--path P] [--max-tokens N]
@@ -210,18 +211,34 @@ async function main() {
             const { McpServer, isBusy } = await import('../src/mcp/server.mjs');
             // --git-only: a folder that is in no repository is not indexed (the Claude Code plugin, which runs in every folder)
             const gitOnly = flag('--git-only');
-            const { pickRoot, NO_ROOT_MESSAGE, NO_REPOSITORY_MESSAGE } = await import('../src/mcp/roots.mjs');
+            const { pickRoot, gitRootOf, tooBroad, NO_ROOT_MESSAGE, NO_REPOSITORY_MESSAGE } = await import('../src/mcp/roots.mjs');
+            // --workspace: started in a folder of projects that is no checkout (a workspace of links, a task's clones),
+            // serve the checkouts in it, each tool taking `repo`
+            let repos = null, findRepos = null;
+            if (flag('--workspace') && !repoArg && !gitRootOf(process.cwd()) && !tooBroad(process.cwd())) {
+                const { findCheckouts } = await import('../src/util/paths.mjs');
+                // looked for at the start, and again when a call names none of them (a checkout cloned since)
+                findRepos = () => {
+                    const found = findCheckouts(process.cwd(), {
+                        // a link to the home directory (or above it) is never served, even when it is a git repository
+                        keep: (r) => {
+                            if (!tooBroad(r.root)) return true;
+                            log(`${r.name} is the home directory or above it: not served`);
+                            return false;
+                        },
+                    });
+                    if (found.more) log(`more than ${found.checkouts.length} checkouts in this folder: only the first ${found.checkouts.length}, in name order, are served`);
+                    return found;
+                };
+                repos = findRepos();
+                if (!repos.checkouts.length) { repos = null; log('no git checkout in this folder, nor within 3 levels of it: served as any other folder'); }
+            }
             // one index at a time: the folder named with --repo, else the one the client says is open
             // (MCP roots), else the working directory's repository; never the home directory
             let current = null;     // { root, intel, resident, close }
             const records = new Map(); // root -> record, until closed: a root has one index at a time, even while retired
-            const openAt = async (root) => {
-                const known = records.get(root);
-                if (known) {   // the current index, or one the client left and has come back to (not closed yet): reuse it
-                    const prev = current; current = known;
-                    if (prev && prev !== known) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
-                    return { intel: known.intel, ready: known.intel.ready, close: known.close };
-                }
+            // a new index of `root`, kept in `records` until it is closed
+            const openIndex = async (root) => {
                 // servers started together in one checkout (several sessions) open its index at the same
                 // moment, and SQLite refuses some at once instead of waiting: tried again after a moment
                 let intel;
@@ -231,20 +248,37 @@ async function main() {
                         await new Promise((r) => setTimeout(r, 150 * attempt + Math.random() * 250));
                     }
                 }
-                intel.ready.then((r) => r && log(`index ready: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
-                const prev = current;
+                intel.ready.then((r) => r && log(`index ready${repos ? ` for ${root}` : ''}: ${r.total} files (${r.added} added, ${r.changed} changed, ${r.removed} removed) in ${r.ms} ms`)).catch((e) => log(`indexing failed: ${e.stack || e.message}`));
                 const mine = { root, intel, resident: null, closed: false };
                 // the server calls this when it has moved away from this index and its last call has finished
                 mine.close = () => { if (mine.closed) return; mine.closed = true; if (records.get(root) === mine) records.delete(root); mine.resident?.close?.(); intel.close(); };
-                current = mine; records.set(root, mine);
+                records.set(root, mine);
                 // a read-only server answers CLI queries over its socket read-only too: it never writes for a client that asks it to
                 serveResident(intel, { readOnly }).then((r) => { if (mine.closed) r?.close?.(); else mine.resident = r; }).catch((e) => log(`resident: ${e.message}`));
-                if (prev) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
                 return { intel, ready: intel.ready, close: mine.close };
             };
-            const close = () => { current?.close(); process.exit(0); };
+            const openAt = async (root) => {
+                const known = records.get(root);
+                if (known) {   // the current index, or one the client left and has come back to (not closed yet): reuse it
+                    const prev = current; current = known;
+                    if (prev && prev !== known) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
+                    return { intel: known.intel, ready: known.intel.ready, close: known.close };
+                }
+                const prev = current;
+                const opened = await openIndex(root);
+                current = records.get(root);
+                if (prev) log(`the client opened ${root}; indexing it instead of ${prev.root}`);
+                return opened;
+            };
+            const close = () => { for (const r of [...records.values()]) r.close(); process.exit(0); };
             let server;
-            if (repoArg) {
+            if (repos) {
+                // each checkout's own index, the one its own sessions use, opened the first time a tool asks about it
+                server = new McpServer({ version: pkg.version, log, readOnly, repos: repos.checkouts, moreRepos: repos.more, findRepos, openRepo: openIndex });
+                // answers `ping` for this folder, so a hook can tell that graph-indexer serves it
+                const { startResident } = await import('../src/cli/resident.mjs');
+                startResident({ root: process.cwd(), version: pkg.version, log, handle: async () => null }).catch((e) => log(`resident: ${e.message}`));
+            } else if (repoArg) {
                 // the handshake is answered before the index opens (see McpServer): opening it holds the
                 // process, and waits on SQLite's lock while another process writes it
                 const root = path.resolve(repoArg);

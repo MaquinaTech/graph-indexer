@@ -7,6 +7,15 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
 ## [3.3.1] — Unreleased
 
 ### Added
+- **`serve --workspace`, for a folder of projects.** Started in a folder that is not a checkout but holds some (a workspace of links
+  to repositories, a task's clones), the server lists the checkouts within three levels, links included, and every tool takes
+  `repo`, the checkout's folder there. The checkouts are named once, in the server's instructions, and a call without `repo` or
+  with an unknown one lists them all: `tools/list` stays the same size however many there are. Such a call first looks for the
+  checkouts again, so one cloned since the start is found. At most 300 are served, the first in name order; when the folder
+  holds more, the instructions, that call's answer and the log say so. A link to the home directory or above it is never
+  served, even when it is a git repository. Each checkout keeps its own index, the one its own sessions use,
+  opened the first time a tool asks about it. The folder answers `ping` on its own socket, so a hook can tell that graph-indexer
+  serves it. Without the flag, or where there is no checkout, nothing changes. Thanks to @jhernandez-movicoders (#19).
 - **`hook prompt`, for Claude Code's `UserPromptSubmit` (opt-in).** Before the agent's first turn,
   it adds the answers graph-indexer's own tools give for the code a request names, so a "who calls
   X" question starts from them instead of a search (#7).
