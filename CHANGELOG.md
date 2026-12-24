@@ -87,8 +87,9 @@ All notable changes to graph-indexer are documented here. Dates are in YYYY-MM-D
   open the index wait for it, within their own deadline, and answer from the index it brought up
   to date. The child takes
   its mark (`.graph-indexer/hook-child.pid`) down when it exits, and a mark is trusted only while
-  its pid still runs the hook's child (checked on Linux and macOS) and for 2 minutes at most, so a
-  pid the system reused does not keep the hooks quiet.
+  its pid still runs the hook's child, so a pid the system reused does not keep the hooks quiet:
+  on Linux and macOS, which read its command line, for as long as it runs; on Windows, which
+  cannot, for 2 minutes at most.
 
 ---
 

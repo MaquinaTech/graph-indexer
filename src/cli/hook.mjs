@@ -562,8 +562,9 @@ function spawnResident(root, event) {
 // takes it down when it exits (src/cli/hook-local.mjs)
 export const finishingMark = (root) => path.join(root, DATA_DIR_NAME, 'hook-child.pid');
 
-// how long a mark is trusted at most: only a child that died without taking it down (killed, a
-// reboot) leaves one behind, and the system may give its pid to another process
+// how long a mark is trusted at most where its pid's command line cannot be read (Windows): only a
+// child that died without taking it down (killed, a reboot) leaves one behind, and the system may
+// give its pid to another process. Elsewhere a child is trusted while it runs, however long it takes
 const FINISHING_MS = 2 * 60_000;
 
 const alive = (pid) => {
@@ -571,8 +572,8 @@ const alive = (pid) => {
 };
 
 /**
- * Whether `pid` runs src/cli/hook-local.mjs, so a reused pid is not taken for a child. Where the
- * system cannot tell without a slow call (Windows), it is assumed to: the window above bounds that.
+ * Whether `pid` runs src/cli/hook-local.mjs, so a reused pid is not taken for a child, or null where
+ * the system cannot tell without a slow call (Windows): the window above bounds that.
  */
 function runsHookLocal(pid) {
     let cmd = null;
@@ -583,7 +584,7 @@ function runsHookLocal(pid) {
             if (r.status === 0 || r.status === 1) cmd = r.stdout; // 1: no such process
         }
     } catch { /* cannot tell */ }
-    return cmd == null || cmd.includes('hook-local.mjs');
+    return cmd == null ? null : cmd.includes('hook-local.mjs');
 }
 
 /**
@@ -594,10 +595,11 @@ function runsHookLocal(pid) {
 function finishingChild(root) {
     const mark = finishingMark(root);
     try {
-        if (Date.now() - fs.statSync(mark).mtimeMs < FINISHING_MS) {
-            const pid = Number(fs.readFileSync(mark, 'utf8'));
-            // 0 would be this process's group
-            if (Number.isInteger(pid) && pid > 0 && alive(pid) && runsHookLocal(pid)) return pid;
+        const pid = Number(fs.readFileSync(mark, 'utf8'));
+        // 0 would be this process's group
+        if (Number.isInteger(pid) && pid > 0 && alive(pid)) {
+            const runs = runsHookLocal(pid);
+            if (runs || (runs === null && Date.now() - fs.statSync(mark).mtimeMs < FINISHING_MS)) return pid;
         }
     } catch { /* no mark */ }
     try { fs.rmSync(mark, { force: true }); } catch { /* gone */ }

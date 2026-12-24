@@ -185,6 +185,34 @@ test('a mark is trusted only while its pid runs a hook\'s child, and for minutes
     }
 });
 
+test('a mark is trusted for as long as its child runs where its command line can be read', { skip: process.platform === 'win32' }, async () => {
+    const root = makeRepo(FILES);
+    const mark = path.join(root, '.graph-indexer', 'hook-child.pid');
+    // a live process that runs hook-local.mjs, as a child that has been updating a large index for minutes
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', 'hook-local.mjs'], { stdio: 'ignore' });
+    const hook = (deadline) => spawnSync(process.execPath, [BIN, 'hook', 'prompt'], { input: JSON.stringify({ cwd: root, hook_event_name: 'UserPromptSubmit', prompt: 'Who calls `load`?' }), encoding: 'utf8', env: { ...LOCAL, GRAPH_INDEXER_HOOK_DEADLINE_MS: deadline } });
+    try {
+        const store = new Store(indexFile(root));
+        await new Indexer({ root, store }).sync();
+        store.close();
+        fs.writeFileSync(mark, String(child.pid));
+        const t = new Date(Date.now() - 121_000);
+        fs.utimesSync(mark, t, t);
+        // the hook waits for it until its deadline, and neither takes its mark down nor starts a second update
+        const r = hook('1500');
+        assert.equal(r.status, 0);
+        assert.equal(r.stdout, '', 'it answered next to a child still at work');
+        assert.equal(fs.readFileSync(mark, 'utf8'), String(child.pid), 'the mark of a live child was taken down');
+        child.kill();
+        await new Promise(r => (child.exitCode !== null || child.signalCode !== null ? r() : child.once('exit', r)));
+        assert.match(hook('60000').stdout, /References to load/, 'once it is gone');
+        assert.ok(!fs.existsSync(mark));
+    } finally {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+        rmrf(root);
+    }
+});
+
 test('GRAPH_INDEXER_HOOK_DEADLINE_MS sets every hook\'s deadline', () => {
     assert.equal(hookDeadline('prompt', {}), 3000);
     assert.equal(hookDeadline('post-tool', {}), 4000);
