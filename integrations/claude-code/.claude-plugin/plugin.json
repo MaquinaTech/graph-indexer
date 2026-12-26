@@ -1,0 +1,19 @@
+{
+  "name": "graph-indexer",
+  "version": "3.3.2",
+  "description": "Teaches Claude Code to answer where code is used, who calls it and what a change affects with graph-indexer, a local code index that you install separately.",
+  "author": {
+    "name": "MaquinaTech",
+    "url": "https://github.com/MaquinaTech"
+  },
+  "homepage": "https://graph-indexer.vercel.app",
+  "repository": "https://github.com/MaquinaTech/graph-indexer",
+  "license": "MIT",
+  "keywords": [
+    "code-search",
+    "call-graph",
+    "find-references",
+    "impact-analysis",
+    "refactoring"
+  ]
+}
